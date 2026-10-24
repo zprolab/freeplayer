@@ -1,9 +1,10 @@
 # FreePlayer
 
-本地音乐播放器：macOS 原生 App + iPad 兼容层。没有登录、没有账号、没有遥测，你的音乐文件留在你自己的设备上。
+本地音乐播放器：macOS 原生 App + iPad/iPhone 兼容层。没有登录、没有账号、没有遥测，你的音乐文件留在你自己的设备上。
 
 - macOS 13+（Apple Silicon，M-系列芯片）
-- iPadOS 17+（iPad，从模拟器或 Xcode 直接构建运行）
+- iPadOS 17+（iPad）
+- iOS 17+（iPhone，独立 target，源码复用 iPad 平台层）
 - 默认完全离线。只有在设置里手动打开 "Auto-Fetch Lyrics & Covers" 之后，遇到缺歌词或封面的歌曲，才会把曲目标题、艺人、专辑发到 LRCLIB（歌词）和 iTunes Search API（封面）去查。开关默认关闭。字体从写下这句话开始都是离线加载。
 
 ## 技术栈
@@ -14,7 +15,7 @@
 
 ## 源码结构
 
-所有 Swift 源码共用一棵树（`shell/Sources/`），macOS 和 iPad 各自从里面挑平台层编译：
+所有 Swift 源码共用一棵树（`shell/Sources/`），macOS / iPad / iPhone 各自从里面挑平台层编译：
 
 ```
 shell/Sources/
@@ -24,7 +25,8 @@ shell/Sources/
 ├── App/          跨平台：导航门
 └── Platform/
     ├── macOS/    macOS 平台层（AppDelegate、窗口、托盘、插件 FS）
-    └── iPad/     iPad 平台层（App 入口、WKWebView 容器、平台桥、沙盒导入）
+    ├── iPad/     iPad 平台层（App 入口、WKWebView 容器、平台桥、沙盒导入）
+    └── iPhone/   iPhone 入口（复用 iPad 平台层）
 ```
 
 JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
@@ -34,7 +36,7 @@ JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
 - **平台分配层**（`UI/PlatformBridge.swift` + 各平台实现）：`platformId`/`allowedImportModes` 能力 + 平台专属方法（导入对话框、登录项、插件、媒体键、EQ 窗口）由各平台自己注册
 
 - macOS：CMake + Ninja（`shell/CMakeLists.txt` 只编译 macOS 平台层）
-- iPad：XcodeGen（`shell/project.yml` 引用同一源码树 + `Platform/iPad`）
+- iPad / iPhone：XcodeGen（`shell/project.yml` 引用同一源码树 + `Platform/iPad`，iPhone 复用该平台层）
 
 ## 功能
 
@@ -42,13 +44,18 @@ JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
 - **播放统计**：每次播放记到本地 SQLite（开始/结束时间、播放时长、播放进度），汇总出总播放时长、播放次数、常听曲目/艺人 Top 10、近 30 天每日统计。数据全在本地，随时可以清库重置。
 - **播放列表**：创建、重命名、删除，支持单曲加入、批量加入、拖拽排序。
 - **LRC 歌词**：手动关联 .lrc 文件，自动识别编码（UTF-8 失败后依次尝试 GBK、GB18030、GB2312、Shift_JIS、EUC-KR、Big5），中英日韩歌词都不会乱码。
-- **ReplayGain**：读取音频文件里的 ReplayGain 标签，播放时自动调整音量。
-- **封面**：导入时自动提取内嵌封面，存到专辑目录下的 `.covers` 子目录。
-- **全局媒体键**：播放/暂停、上一首、下一首，窗口在后台也能响应。iPad 上同步到控制中心（Now Playing）。
+- **封面**：导入时自动提取内嵌封面，存到专辑目录下的 `.covers` 子目录；同一专辑目录的封面在内容变化时会刷新。
+- **ReplayGain**：读取内嵌的 ReplayGain 标签（MP3 的 ID3 TXXX、FLAC 的 Vorbis comment 中的 `REPLAYGAIN_TRACK_GAIN/PEAK`），播放时自动调整音量；M4A/OGG 暂未解析（见"已知限制"）。
+- **全局媒体键**：播放/暂停、上一首、下一首，窗口在后台也能响应。iPad/iPhone 上会把正在播放的信息同步到控制中心（锁屏/控制中心的按钮接线见"已知限制"）。
 - **波形可视化**：播放时实时画波形（Web Audio Analyser），自带频谱图。
 - **均衡器**：10 段（31Hz~16kHz），内置几个预设，独立小窗调节，设置全局持久化。
 - **沉浸模式**：全屏无干扰播放界面。
 - 深色主题，标题栏隐藏，界面字体只用本机已装字体（设置里可以选等宽字体）。
+
+## 已知限制
+
+- ReplayGain 只解析 MP3（ID3 TXXX）与 FLAC（Vorbis comment）里的标签；M4A 的 freeform atom、OGG 容器不做解析，这些格式的曲目增益按 0 处理。
+- iPad/iPhone 只写 Now Playing 信息，锁屏/控制中心/耳机键的播放控制尚未注册（`MPRemoteCommandCenter` 只在 macOS 侧接）。
 
 ## 插件
 
@@ -80,7 +87,13 @@ pnpm run install:app  # 可选：构建并安装到 /Applications
 pnpm run dev          # 起 Vite 开发服务器并编译运行原生外壳
 ```
 
-测试：`pnpm test`（vitest，覆盖音频引擎、均衡器、metadata 持久化、播放状态机等）。
+测试与检查：
+
+```sh
+pnpm test                 # vitest：音频引擎、均衡器、metadata、播放状态机、插件、UI token 等
+pnpm lint                 # eslint（CI 里与 test/build 同为门禁）
+bash scripts/test-simulator.sh unit   # iOS 模拟器 XCTest（需要 Xcode）
+```
 
 打包：
 
@@ -95,14 +108,16 @@ pnpm run dist         # build + bundle → zip + dmg，输出到 shell/release/
 ### iPad / iPhone 构建
 
 ```sh
-pnpm build:ipad                  # iPad 模拟器构建
-pnpm build:iphone                # iPhone 模拟器构建
+pnpm build:ipad:sim      # iPad 模拟器
+pnpm build:iphone:sim    # iPhone 模拟器
+pnpm build:ipad:device   # iPad 真机（unsigned）
+pnpm build:iphone:device # iPhone 真机（unsigned）
 ```
 
-自定义构建参数：
+自定义构建参数（详细 flag 见 `scripts/build-ios.sh` 头部注释）：
 
 ```sh
-bash scripts/build-ios.sh --iphone --simulator          # iPhone 模拟器
-bash scripts/build-ios.sh --ipad --no-simulator         # iPad 通用设备 (unsigned)
-bash scripts/build/ipad.sh --iphone --no-simulator --device XXX --team YYY --ipa
+bash scripts/build-ios.sh --iphone --simulator                    # iPhone 模拟器
+bash scripts/build-ios.sh --ipad --no-simulator                   # iPad 通用设备 (unsigned)
+bash scripts/build-ios.sh --iphone --no-simulator --device XXX --team YYY --ipa  # 签名并打 ipa
 ```
