@@ -1,8 +1,9 @@
 #!/bin/bash
 # FreePlayer — build FreePlayer.app in shell/build/.
-# Self-contained: ensures ./dist (vite build), the shell binary (cmake build)
-# and the icon are all current before packing the .app. Shared by `npm run
-# bundle` and the CMake `bundle` target.
+# Rebuilds the web bundle and the shell binary on every run, then packs the
+# .app. The rebuild is cheap (vite is fast; ninja only recompiles changed Swift
+# files), and skipping it is how a release shipped a stale frontend after an
+# edit. Shared by `npm run bundle` and the CMake `bundle` target.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SHELL="$ROOT/shell"
@@ -12,10 +13,9 @@ BIN="${BIN:-$BUILD/FreePlayerShell}"
 BUNDLE="$BUILD/FreePlayer.app"
 
 # ── 1. web assets ──
-if [ ! -d "$DIST" ]; then
-  echo "[bundle] vite build..."
-  (cd "$ROOT" && node_modules/.bin/vite build)
-fi
+# Always rebuild: an existing dist/ says nothing about the current source tree.
+echo "[bundle] vite build..."
+(cd "$ROOT" && node_modules/.bin/vite build)
 
 # ── 2. shell binary ──
 if [ ! -d "$BUILD" ] || [ ! -f "$BUILD/build.ninja" ]; then
@@ -26,10 +26,10 @@ if [ ! -d "$BUILD" ] || [ ! -f "$BUILD/build.ninja" ]; then
   SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)}" \
     cmake -S "$SHELL" -B "$BUILD" -G Ninja
 fi
-if [ ! -f "$BIN" ]; then
-  echo "[bundle] building shell binary..."
-  cmake --build "$BUILD"
-fi
+# Always build: a binary left over from an earlier source tree is
+# indistinguishable from a fresh one once it is inside the .app.
+echo "[bundle] building shell binary..."
+cmake --build "$BUILD"
 [ -f "$BIN" ] || { echo "==> missing $BIN"; exit 2; }
 
 # ── 3. app icon (from the single source of truth assets/logo.svg) ──
