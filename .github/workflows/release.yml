@@ -77,6 +77,13 @@ jobs:
               echo "- iPad \`.ipa\` is an unsigned Release arm64 device build (no signing team) — sideloadable via a jailbreak, Filza, or your own signing tool."
               echo "- iPhone \`.ipa\` is an unsigned Release arm64 device build — same as iPad but for iPhone."
             fi
+            # GPLv3 §6: every release must point at its Corresponding Source.
+            echo ""
+            echo "## License and source"
+            echo ""
+            echo "- FreePlayer is licensed under **GPL-3.0-or-later**; the full text is in \`LICENSE\` (repository and app bundle)."
+            echo "- Corresponding source for this release: https://github.com/zprolab/FreePlayer/tree/${GITHUB_REF_NAME}"
+            echo "- Third-party components and network data sources: \`THIRD-PARTY-NOTICES.txt\` (also shipped inside the app)."
           } > /tmp/release-notes.md
 
       # ── publish ──
