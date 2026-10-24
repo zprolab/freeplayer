@@ -69,9 +69,11 @@
 }
 
 .ui-mode-unified .track-count-badge {
-  /* 1.72:1 as #8ab8f0 — invisible on the soft blue. --fp-info-ink measures 5.26. */
+  /* In unified mode the badge sits on the DARK top bar, so a translucent blue
+     tint composites to a dark navy: --fp-info-ink (#155aa3) on it measured
+     ~2.1:1. The inverse text role is the readable one on that surface. */
   background: var(--fp-info-soft);
-  color: var(--fp-info-ink);
+  color: var(--fp-text-inverse);
 }
 
 .top-bar-right {
@@ -100,7 +102,7 @@
   width: 240px;
   height: 32px;
   padding: 0 32px 0 32px;
-  border: 1px solid var(--fp-border-default);
+  border: 1px solid var(--fp-border-control);
   border-radius: var(--fp-radius-md);
   font-family: var(--fp-font-ui);
   font-size: var(--fp-font-base);
@@ -115,18 +117,20 @@
 }
 
 .ui-mode-unified .search-input {
-  border-color: var(--fp-border-chrome);
-  color: var(--fp-text-inverse);
-  background: var(--fp-surface-sunken);
+  /* A light field on the dark top bar. It used to be sunken (#f0f0f3) with
+     --fp-text-inverse text: 1.38:1, i.e. the typed query was invisible. */
+  border-color: var(--fp-border-control);
+  color: var(--fp-text-default);
+  background: var(--fp-surface-raised);
 }
 
 .ui-mode-unified .search-input::placeholder {
-  color: rgba(255, 255, 255, 0.35);
+  color: var(--fp-text-subtle);
 }
 
 .search-input:focus {
   border-color: var(--fp-info);
-  box-shadow: 0 0 0 3px rgba(31, 117, 203, 0.15);
+  box-shadow: 0 0 0 3px var(--fp-alpha-blue-15);
 }
 
 .search-clear {

@@ -41,7 +41,9 @@
 
 .loading-text {
   font-size: var(--fp-font-base);
-  color: var(--fp-text-subtle);
+  /* On the dark shell. --fp-text-subtle measured 3.28:1 here; the chrome-muted
+     role is the secondary text colour for dark surfaces (6.96:1). */
+  color: var(--fp-text-chrome-muted);
 }
 
 @keyframes spin {

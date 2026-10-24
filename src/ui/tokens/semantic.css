@@ -52,14 +52,27 @@
   --fp-border-strong: var(--fp-grey-325);
   --fp-border-chrome: var(--fp-grey-725);     /* = --gl-border-dark   */
   --fp-border-instrument: rgba(255, 255, 255, 0.10);
+  /* Boundaries of form controls (inputs, selects, segmented control, toggle
+     track): 3.66:1 on white and 3.22:1 on the sunken surface, so the control
+     is identifiable without relying on its fill. --fp-border-default measures
+     1.33:1 and is only a decorative divider. */
+  --fp-border-control: var(--fp-grey-640);
 
   /* ── Accents ──
      `accent` is the primary action / brand colour (orange); `info`,
      `success`, `danger` are semantic status colours. */
   --fp-accent: var(--fp-accent-base);
-  --fp-accent-hover: var(--fp-accent-hover);
+  --fp-accent-hover: var(--fp-accent-base-hover);
   --fp-accent-soft: var(--fp-alpha-accent-08);
   --fp-accent-on: var(--fp-white);
+  /* Accent text/icons that sit on the dark sidebar or instrument panels.
+     The light-surface accent measures 2.1:1 on the chrome; this one 5.5:1. */
+  --fp-accent-on-dark: var(--fp-accent-light);
+  /* EXACT brand orange (the logo's own colour). Reserved for brand marks on the
+     dark chrome where the mark is redundant with a readable label — the active
+     sidebar icon. Do not use it for text or on light surfaces (2.7:1 there;
+     use --fp-accent / --fp-accent-on-dark instead). */
+  --fp-accent-brand: var(--fp-brand-orange);
   --fp-info: var(--fp-blue-base);
   --fp-info-hover: var(--fp-blue-hover);
   --fp-info-soft: var(--fp-alpha-blue-08);

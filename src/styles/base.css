@@ -34,7 +34,9 @@ body {
 
 
 /* Last-resort render-error surface (see components/ErrorBoundary.jsx). Kept
-   deliberately plain: it must render even when app state is broken. */
+   deliberately plain: it must render even when app state is broken. The
+   surface is dark (instrument), so the text comes from the on-instrument
+   role — --fp-text-default measured 1.31:1 there. */
 .app-error {
   display: flex;
   flex-direction: column;
@@ -44,7 +46,7 @@ body {
   height: 100vh;
   padding: 32px;
   text-align: center;
-  color: var(--fp-text-default);
+  color: var(--fp-text-on-instrument);
   background: var(--fp-surface-instrument);
 }
 

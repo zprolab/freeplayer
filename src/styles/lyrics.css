@@ -140,26 +140,29 @@
   transition: all 0.45s cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
-/* Distant future lines — almost invisible */
+/* Distant future lines — deliberately de-emphasised (below AA on purpose:
+   future lyrics are context, not content being read). Raised from 0.28, which
+   rendered them almost invisible, without flattening the active-line focus. */
 .lyrics-line--distant .lyrics-text {
-  color: rgba(48, 48, 48, 0.28);
+  color: rgba(48, 48, 48, 0.4);
   font-size: var(--fp-font-base);
 }
 
 .lyrics-line--distant .lyrics-time {
   /* Same dimming level as the distant lyric text — every line shows its
      timestamp, but future lines fade with the text */
-  color: rgba(48, 48, 48, 0.28);
+  color: rgba(48, 48, 48, 0.4);
 }
 
-/* Past lines — subdued */
+/* Past lines — subdued but readable. A 50%-alpha #303030 measured ~2.9:1 on
+   the canvas; the subtle text role is the same visual weight at 5.06:1. */
 .lyrics-line--past .lyrics-text {
-  color: rgba(48, 48, 48, 0.5);
+  color: var(--fp-text-subtle);
   font-size: var(--fp-font-base);
 }
 
 .lyrics-line--past .lyrics-time {
-  color: rgba(48, 48, 48, 0.3);
+  color: var(--fp-text-subtle);
 }
 
 /* Active line — the focal point */
@@ -178,7 +181,8 @@
 
 .lyrics-line--active .lyrics-time {
   font-size: var(--fp-font-sm);
-  color: rgba(226, 67, 41, 0.7);
+  /* 70%-alpha accent measured 2.77:1 on the canvas; the solid accent is 5.13. */
+  color: var(--fp-accent);
   font-weight: 500;
 }
 
@@ -262,7 +266,7 @@
 }
 
 .lyrics-upload-btn:hover {
-  border-color: rgba(226, 67, 41, 0.35);
+  border-color: rgba(197, 54, 31, 0.4);
   color: var(--fp-accent);
   background: var(--fp-accent-soft);
 }

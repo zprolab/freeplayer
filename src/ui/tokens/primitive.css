@@ -42,6 +42,7 @@
   --fp-grey-575: #9d9da3;
   --fp-grey-600: #999999;
   --fp-grey-625: #8c8c93;
+  --fp-grey-640: #85858d;
   --fp-grey-650: #737278;
   --fp-grey-675: #6b6b73;
   --fp-grey-700: #58585f;
@@ -58,22 +59,36 @@
 
   --fp-white: #ffffff;
 
-  /* ── Accents ── */
-  --fp-accent-base:  #e24329;   /* primary action / brand */
-  --fp-accent-hover: #c5361f;
-  --fp-blue-base:    #1f75cb;
-  --fp-blue-hover:   #1a5ca1;
+  /* ── Accents ──
+     --fp-accent-base is the fill behind white text AND the colour of accent
+     text on light surfaces, so it has to clear 4.5:1 against white both ways:
+     #c5361f measures 5.36 with white and 5.13 on the canvas. The old #e24329
+     measured 4.14/3.97. Surfaces that need the brand hue ON A DARK background
+     use the brighter --fp-accent-light instead: 6.72:1 on the instrument
+     surface and 5.49:1 on the sidebar chrome. It is deliberately a saturated
+     orange (#ff7a4a), not a whitened salmon — a tint light enough for 5:1 on
+     the dark chrome reads pink and stops looking like the brand.
+     The EXACT brand value (the logo's orange) is kept separately as
+     --fp-brand-orange below, for marks that must match the logo on the dark
+     chrome. It is dim (2.7:1) there, so it may only be used where the mark is
+     redundant with a readable label (the active nav icon next to its label). */
+  --fp-accent-base:  #c5361f;   /* primary action / brand, AA on light */
+  --fp-accent-base-hover: #a92e1a;   /* darker fill, AA with white (6.66) */
+  --fp-accent-light: #ff7a4a;   /* accent for text/icons on dark surfaces */
+  --fp-brand-orange: #e24329;   /* exact brand (identical to assets/logo.svg) */
+  --fp-blue-base:    #1a6cbe;
+  --fp-blue-hover:   #145a9e;
   --fp-blue-soft:    #8ab8f0;
   --fp-blue-strong:  #3b73e6;
   /* Ink blue: for blue TEXT on the soft blue surfaces. --fp-blue-base measures
-     3.56:1 there and --fp-blue-soft (the old hardcoded #8ab8f0) only 1.72:1,
+     4.78:1 there and --fp-blue-soft (the old hardcoded #8ab8f0) only 1.72:1,
      so neither can be used as text on --fp-info-soft. */
   --fp-blue-ink:     #155aa3;   /* edit-form.css:111 — a second blue, unified in phase 3 */
-  --fp-alpha-blue-12: rgba(31, 117, 203, 0.12);   /* active row hover (data-table.css:84) */
-  --fp-alpha-blue-15: rgba(59, 115, 230, 0.15);   /* focus ring, second blue (edit-form.css:111) */
-  --fp-green-base:   #108548;
+  --fp-alpha-blue-12: rgba(26, 108, 190, 0.12);   /* active row hover (data-table.css:84) */
+  --fp-alpha-blue-15: rgba(26, 108, 190, 0.15);   /* focus ring, second blue (edit-form.css:111) */
+  --fp-green-base:   #0d7a41;
   --fp-purple-base:  #6e49ec;
-  --fp-red-base:     #dd2c2c;
+  --fp-red-base:     #d02323;
   --fp-text-on-dark: #ceced0;
   /* Visualiser axis labels: rgba(255,255,255,0.25) measured 2.05 on the
      instrument surface. A solid value keeps the drawn labels readable. */
@@ -84,15 +99,15 @@
      Used for focus tints, hover washes and the visualiser glow. Kept as
      primitives because the SAME alpha is reused at very different luminance
      levels; the semantic layer picks which ramp belongs to which role. */
-  --fp-alpha-accent-08: rgba(226, 67, 41, 0.08);
-  --fp-alpha-accent-22: rgba(226, 67, 41, 0.22);
-  --fp-alpha-accent-38: rgba(226, 67, 41, 0.38);
-  --fp-alpha-accent-15: rgba(226, 67, 41, 0.15);
-  --fp-alpha-blue-08:   rgba(31, 117, 203, 0.08);
-  --fp-alpha-green-08:  rgba(16, 133, 72, 0.08);
-  --fp-alpha-green-14:  rgba(16, 133, 72, 0.14);
-  --fp-alpha-green-28:  rgba(16, 133, 72, 0.28);
-  --fp-alpha-red-08:    rgba(221, 44, 44, 0.08);
+  --fp-alpha-accent-08: rgba(197, 54, 31, 0.08);
+  --fp-alpha-accent-22: rgba(197, 54, 31, 0.22);
+  --fp-alpha-accent-38: rgba(197, 54, 31, 0.38);
+  --fp-alpha-accent-15: rgba(197, 54, 31, 0.15);
+  --fp-alpha-blue-08:   rgba(26, 108, 190, 0.08);
+  --fp-alpha-green-08:  rgba(13, 122, 65, 0.08);
+  --fp-alpha-green-14:  rgba(13, 122, 65, 0.14);
+  --fp-alpha-green-28:  rgba(13, 122, 65, 0.28);
+  --fp-alpha-red-08:    rgba(208, 35, 35, 0.08);
 
   /* ── Font stacks ──
      `--fp-font-mono` is also written at runtime by utils/fonts.js when the user

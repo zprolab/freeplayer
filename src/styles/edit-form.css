@@ -26,7 +26,7 @@
 .edit-input {
   height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--fp-border-default);
+  border: 1px solid var(--fp-border-control);
   border-radius: var(--fp-radius-md);
   font-family: var(--fp-font-ui);
   font-size: var(--fp-font-base);
@@ -42,7 +42,7 @@
 
 .edit-input:focus {
   border-color: var(--fp-info);
-  box-shadow: 0 0 0 3px rgba(31, 117, 203, 0.15);
+  box-shadow: 0 0 0 3px var(--fp-alpha-blue-15);
 }
 
 .edit-row {

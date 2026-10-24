@@ -16,6 +16,7 @@ function readTokens(file) {
 
 const primitives = readTokens('primitive.css');
 const semantics = readTokens('semantic.css');
+const semanticCss = readFileSync(join(root, 'ui', 'tokens', 'semantic.css'), 'utf8');
 
 // Resolve a semantic token through the primitive layer.
 function resolve(name) {
@@ -159,19 +160,108 @@ describe('readability (WCAG AA) of the token layer', () => {
     expect(old, `--fp-blue-soft would still fail at ${old.toFixed(2)}`).toBeLessThan(AA_NORMAL);
   });
 
-  it('keeps the brand accent above the AA large/graphics floor on cards', () => {
-    // The orange is used both as a button FILL (large/graphics, 3:1) and as
-    // text/icons. As a fill it is fine; as text it is documented as the one
-    // deliberate exception, so assert the floor it does meet rather than
-    // letting it drift further.
-    const r = contrast(resolve('--fp-accent'), resolve('--fp-surface-raised'));
-    expect(r).toBeGreaterThanOrEqual(AA_LARGE);
+  // The accent is not a "large text" exception any more: it is used as the
+  // label colour for active nav/tabs/lyrics and as the fill behind white text,
+  // so it must clear AA both ways. It used to measure 4.14 as a fill and
+  // 3.97 as text on the canvas.
+  it('accent text passes AA on every light surface', () => {
+    const failures = [];
+    for (const surface of LIGHT_SURFACES) {
+      const r = contrast(resolve('--fp-accent'), resolve(surface));
+      if (r < AA_NORMAL) failures.push(`--fp-accent on ${surface} = ${r.toFixed(2)}`);
+    }
+    expect(failures).toEqual([]);
   });
 
-  it('records the contrast improvements this pass made', () => {
-    // Guards against a silent revert to the washed-out values.
-    expect(resolve('--fp-text-subtle')).toBe('#6b6b73');
-    expect(resolve('--fp-text-chrome-muted')).toBe('#a8a8b0');
-    expect(resolve('--fp-text-on-instrument-muted')).toBe('#b4b4bc');
+  it('white text on the accent fill and its hover state passes AA', () => {
+    for (const fill of ['--fp-accent', '--fp-accent-hover']) {
+      const r = contrast(resolve('--fp-accent-on'), resolve(fill));
+      expect(r, `--fp-accent-on on ${fill} = ${r?.toFixed(2)}`).toBeGreaterThanOrEqual(AA_NORMAL);
+    }
+  });
+
+  it('the on-dark accent passes AA on chrome and instrument surfaces', () => {
+    const failures = [];
+    for (const surface of [...CHROME_SURFACES, ...INSTRUMENT_SURFACES]) {
+      const r = contrast(resolve('--fp-accent-on-dark'), resolve(surface));
+      if (r < AA_NORMAL) failures.push(`--fp-accent-on-dark on ${surface} = ${r.toFixed(2)}`);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  // On the active chrome fill the only consumer is the active nav ICON, which is
+  // redundant with its white label (WCAG 1.4.11 applies to information needed to
+  // identify the control; the label already carries it). It must still clear the
+  // non-text floor so the icon is not a smudge.
+  it('the on-dark accent clears the non-text floor on the active chrome fill', () => {
+    const r = contrast(resolve('--fp-accent-on-dark'), resolve('--fp-surface-chrome-active'));
+    expect(r, `--fp-accent-on-dark on --fp-surface-chrome-active = ${r?.toFixed(2)}`).toBeGreaterThanOrEqual(AA_LARGE);
+  });
+
+  // Status colours are used as text on their own 8% tint (badges, source
+  // labels, notices). The plain colour on a white card passed, but the tinted
+  // chip did not: info 4.24, success 4.23, danger 4.17 before this pass.
+  it('status text passes AA on its own soft surface once composited', () => {
+    const cases = [
+      ['--fp-info', '--fp-info-soft'],
+      ['--fp-success', '--fp-success-soft'],
+      ['--fp-danger', '--fp-danger-soft'],
+      ['--fp-accent', '--fp-accent-soft'],
+    ];
+    const failures = [];
+    for (const [fg, soft] of cases) {
+      for (const base of ['--fp-surface-canvas', '--fp-surface-raised']) {
+        const bg = composite(resolve(soft), resolve(base));
+        expect(bg, `${soft} over ${base} must composite`).not.toBeNull();
+        const r = contrast(resolve(fg), bg);
+        if (r < AA_NORMAL) failures.push(`${fg} on ${soft} over ${base} = ${r.toFixed(2)}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('form-control boundaries clear the 3:1 non-text floor', () => {
+    const failures = [];
+    for (const surface of LIGHT_SURFACES) {
+      const r = contrast(resolve('--fp-border-control'), resolve(surface));
+      if (r < AA_LARGE) failures.push(`--fp-border-control on ${surface} = ${r.toFixed(2)}`);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  // The sidebar's active icon intentionally uses the exact logo orange (the
+  // product wants the brand mark, not a readable-tint approximation). Keep the
+  // token and the logo from drifting apart: if the logo is ever recoloured, the
+  // token must follow in the same change.
+  it('the brand-mark token is the logo\'s own colour', () => {
+    const logo = readFileSync(join(root, '..', 'assets', 'logo.svg'), 'utf8');
+    const logoFills = new Set(
+      [...logo.matchAll(/fill="(#[0-9a-fA-F]{6})"/g)].map((m) => m[1].toLowerCase()),
+    );
+    const brand = resolve('--fp-accent-brand');
+    expect(brand, '--fp-accent-brand must resolve').not.toBeNull();
+    expect(logoFills, `logo fills: ${[...logoFills].join(', ')}`).toContain(brand.toLowerCase());
+  });
+
+  // The class of bug this pass started from: semantic.css declared
+  // `--fp-accent-hover: var(--fp-accent-hover)`. A self-reference is a CSS
+  // cycle, so the token computed to the guaranteed-invalid value and every
+  // `background: var(--fp-accent-hover)` (button hover, progress bar hover)
+  // was dropped by the browser — invisible in a text-based test, invisible in
+  // the build, visible only as a washing-out UI.
+  it('never declares a token as an alias of itself (CSS cycle)', () => {
+    const offenders = [];
+    for (const m of semanticCss.matchAll(/(--fp-[a-z0-9-]+)\s*:\s*var\(\s*(--[a-z0-9-]+)\s*\)/gi)) {
+      if (m[1].toLowerCase() === m[2].toLowerCase()) offenders.push(m[1]);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps the accent and its hover state resolvable and distinct', () => {
+    const accent = resolve('--fp-accent');
+    const hover = resolve('--fp-accent-hover');
+    expect(accent).not.toBeNull();
+    expect(hover).not.toBeNull();
+    expect(hover).not.toBe(accent);
   });
 });

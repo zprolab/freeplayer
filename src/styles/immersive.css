@@ -47,9 +47,9 @@
 }
 .immersive-bg-glow--fallback {
   background:
-    radial-gradient(ellipse 80% 60% at 50% 40%, rgba(226, 67, 41, 0.28) 0%, transparent 70%),
-    radial-gradient(ellipse 50% 80% at 20% 20%, rgba(226, 67, 41, 0.16) 0%, transparent 60%),
-    radial-gradient(ellipse 40% 60% at 80% 80%, rgba(226, 67, 41, 0.10) 0%, transparent 50%);
+    radial-gradient(ellipse 80% 60% at 50% 40%, rgba(197, 54, 31, 0.28) 0%, transparent 70%),
+    radial-gradient(ellipse 50% 80% at 20% 20%, rgba(197, 54, 31, 0.16) 0%, transparent 60%),
+    radial-gradient(ellipse 40% 60% at 80% 80%, rgba(197, 54, 31, 0.10) 0%, transparent 50%);
 }
 
 /* ── Top bar ── */
@@ -112,7 +112,7 @@
 
 .immersive-artist {
   font-size: var(--fp-font-base);
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.7);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -143,7 +143,7 @@
   height: 28px;
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.6);
   cursor: pointer;
   border-radius: var(--fp-radius-sm);
   transition: color 0.15s, background 0.15s;
@@ -161,7 +161,7 @@
 
 .immersive-zoom-label {
   font-size: var(--fp-font-xs);
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.6);
   min-width: 36px;
   text-align: center;
 }
@@ -176,7 +176,7 @@
   height: 36px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.7);
   cursor: pointer;
   border-radius: var(--fp-radius-circle);
   transition: color 0.15s, background 0.15s, border-color 0.15s;
@@ -224,7 +224,7 @@
 
 .immersive-time {
   font-size: var(--fp-font-sm);
-  color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.5);
   width: 40px;
   flex-shrink: 0;
   text-align: right;
@@ -236,7 +236,7 @@
   font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
     "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-weight: 400;
-  color: rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.5);
   line-height: 1.55;
   letter-spacing: 0.02em;
   transition: all 0.5s cubic-bezier(0.25, 0.1, 0.25, 1);
@@ -244,21 +244,25 @@
 
 /* Past */
 .immersive-line--past .immersive-text {
-  color: rgba(255, 255, 255, 0.12);
+  /* Readable while still clearly behind the active line: 0.5 white is the AA
+     floor on the dark overlay, 0.12 was effectively invisible. */
+  color: rgba(255, 255, 255, 0.5);
 }
 
 .immersive-line--past .immersive-time {
-  color: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.5);
 }
 
 /* Distant future */
 .immersive-line--distant .immersive-text {
-  color: rgba(255, 255, 255, 0.06);
+  /* Future context only, intentionally below the active/past contrast. */
+  color: rgba(255, 255, 255, 0.4);
 }
 
 .immersive-line--distant .immersive-time {
-  /* Same dimming level as the distant lyric text */
-  color: rgba(255, 255, 255, 0.06);
+  /* Same dimming level as the distant lyric text (future context, not content
+     being read). */
+  color: rgba(255, 255, 255, 0.32);
 }
 
 /* Active line — the centerpiece */
@@ -358,7 +362,7 @@
 
 .immersive-no-lyrics-artist {
   font-size: var(--fp-font-lg);
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.65);
   font-weight: 500;
   margin: 0;
 }
@@ -366,13 +370,13 @@
 .immersive-no-lyrics-msg {
   font-size: var(--fp-font-xl);
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.65);
   margin-top: 16px;
 }
 
 .immersive-no-lyrics-hint {
   font-size: var(--fp-font-base);
-  color: rgba(255, 255, 255, 0.15);
+  color: rgba(255, 255, 255, 0.55);
   text-align: center;
   max-width: 360px;
   line-height: 1.6;
@@ -384,7 +388,7 @@
   background: rgba(255, 255, 255, 0.06);
   padding: 1px 6px;
   border-radius: var(--fp-radius-sm);
-  color: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 /* ── Bottom bar: progress + controls ── */
@@ -433,7 +437,7 @@
   display: flex;
   justify-content: space-between;
   font-size: var(--fp-font-sm);
-  color: rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .immersive-controls {
@@ -451,7 +455,7 @@
   height: 52px;
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.65);
   cursor: pointer;
   border-radius: var(--fp-radius-circle);
   transition: color 0.15s, background 0.15s, transform 0.15s;
