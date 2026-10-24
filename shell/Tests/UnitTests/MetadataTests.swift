@@ -233,6 +233,99 @@ final class MetadataTests: XCTestCase {
         XCTAssertNil(Metadata.readEmbeddedCover(atPath: junkPath))
     }
 
+    // MARK: - Shared cover refresh (a re-import must be able to replace it)
+
+    func testWriteEmbeddedCoverReusesIdenticalArtwork() throws {
+        let dir = try tempDir("fp_cover_same")
+        let audioPath = (dir as NSString).appendingPathComponent("Song.flac")
+        let coverPath = ((dir as NSString).appendingPathComponent(".covers") as NSString)
+            .appendingPathComponent("cover.jpg")
+        let art = Data([0x01, 0x02, 0x03, 0x04])
+        XCTAssertEqual(Metadata.writeEmbeddedCover(art, audioPath: audioPath), coverPath)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: coverPath)), art)
+        // Identical bytes are a no-op that still reports the shared path.
+        XCTAssertEqual(Metadata.writeEmbeddedCover(art, audioPath: audioPath), coverPath)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: coverPath)), art)
+    }
+
+    func testWriteEmbeddedCoverRefreshesDifferentArtwork() throws {
+        // `.covers/cover.jpg` is shared by the album directory: a different
+        // artwork (re-import, corrected tag) must replace it. The old
+        // "exists → return" kept the first cover forever — and because
+        // "Unknown Album" maps to a single directory, one cover for the library.
+        let dir = try tempDir("fp_cover_refresh")
+        let audioPath = (dir as NSString).appendingPathComponent("Song.flac")
+        let coverPath = ((dir as NSString).appendingPathComponent(".covers") as NSString)
+            .appendingPathComponent("cover.jpg")
+        let first = Data([0xAA, 0xBB])
+        let second = Data([0xCC, 0xDD, 0xEE])
+        XCTAssertEqual(Metadata.writeEmbeddedCover(first, audioPath: audioPath), coverPath)
+        XCTAssertEqual(Metadata.writeEmbeddedCover(second, audioPath: audioPath), coverPath)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: coverPath)), second)
+    }
+
+    // MARK: - ReplayGain (file baseline)
+
+    func testReplayGainFromFlacVorbisComments() throws {
+        let dir = try tempDir("fp_rg_flac")
+        let path = (dir as NSString).appendingPathComponent("Song.flac")
+        try flacFile(comments: [
+            "ARTIST=Someone",
+            "REPLAYGAIN_TRACK_GAIN=-7.23 dB",
+            "REPLAYGAIN_TRACK_PEAK=0.987654",
+        ]).write(to: URL(fileURLWithPath: path))
+        let rg = try XCTUnwrap(Metadata.readReplayGain(atPath: path))
+        XCTAssertEqual(rg.gain, -7.23, accuracy: 0.0001)
+        XCTAssertEqual(rg.peak, 0.987654, accuracy: 0.000001)
+    }
+
+    func testReplayGainFromId3TXXXFrames() throws {
+        let dir = try tempDir("fp_rg_mp3")
+        let path = (dir as NSString).appendingPathComponent("Song.mp3")
+        // TXXX body: encoding(UTF-8) | descriptor + NUL | value
+        func txxx(_ desc: String, _ value: String) -> [UInt8] {
+            [0x03] + Array(desc.utf8) + [0x00] + Array(value.utf8)
+        }
+        try id3v2File(frames: [
+            ("TIT2", [0x03] + Array("A Title".utf8)),
+            ("TXXX", txxx("REPLAYGAIN_TRACK_GAIN", "+1.50 dB")),
+            ("TXXX", txxx("REPLAYGAIN_TRACK_PEAK", "1.000000")),
+        ]).write(to: URL(fileURLWithPath: path))
+        let rg = try XCTUnwrap(Metadata.readReplayGain(atPath: path))
+        XCTAssertEqual(rg.gain, 1.5, accuracy: 0.0001)
+        XCTAssertEqual(rg.peak, 1.0, accuracy: 0.000001)
+    }
+
+    func testReplayGainGainOnlyLeavesPeakAtDefault() throws {
+        let dir = try tempDir("fp_rg_gain_only")
+        let path = (dir as NSString).appendingPathComponent("Song.flac")
+        try flacFile(comments: ["REPLAYGAIN_TRACK_GAIN=-3.0 dB"])
+            .write(to: URL(fileURLWithPath: path))
+        let rg = try XCTUnwrap(Metadata.readReplayGain(atPath: path))
+        XCTAssertEqual(rg.gain, -3.0, accuracy: 0.0001)
+        XCTAssertEqual(rg.peak, 0, accuracy: 0.000001)
+    }
+
+    func testReplayGainIgnoresMissingAndUnparseableTags() throws {
+        let dir = try tempDir("fp_rg_none")
+        // Tags present, but no ReplayGain tags.
+        let mp3 = (dir as NSString).appendingPathComponent("Song.mp3")
+        try id3v2File(frames: [("TIT2", [0x03] + Array("A Title".utf8))])
+            .write(to: URL(fileURLWithPath: mp3))
+        XCTAssertNil(Metadata.readReplayGain(atPath: mp3))
+
+        // A "gain" that is not a number must not become one.
+        let flac = (dir as NSString).appendingPathComponent("Loud.flac")
+        try flacFile(comments: ["REPLAYGAIN_TRACK_GAIN=loud", "REPLAYGAIN_TRACK_PEAK=x"])
+            .write(to: URL(fileURLWithPath: flac))
+        XCTAssertNil(Metadata.readReplayGain(atPath: flac))
+
+        // Formats whose tags these manual parsers do not read (M4A freeform
+        // atoms are not exposed by AVFoundation either).
+        XCTAssertNil(Metadata.readReplayGain(
+            atPath: (dir as NSString).appendingPathComponent("Song.m4a")))
+    }
+
     // MARK: - Fixture builders
 
     private func tempDir(_ tag: String) throws -> String {

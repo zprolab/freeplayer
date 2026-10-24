@@ -234,6 +234,27 @@ enum Metadata {
         return text.isEmpty ? nil : text
     }
 
+    /// ID3 TXXX (user-defined text): encoding(1) | content descriptor
+    /// (terminated) | value. ReplayGain is conventionally carried here as
+    /// REPLAYGAIN_TRACK_GAIN / REPLAYGAIN_TRACK_PEAK.
+    private static func decodeId3TXXX(_ p: UnsafePointer<UInt8>, _ len: UInt32) -> (String, String)? {
+        let n = Int(len)
+        guard n > 1 else { return nil }
+        let enc = p[0]
+        var i = 1
+        let descStart = i
+        skipTerminator(p, n, &i, enc)
+        let termLen = (enc == 1 || enc == 2) ? 2 : 1
+        var descEnd = i - termLen
+        if descEnd < descStart { descEnd = descStart }
+        let desc = decodeId3String(p + descStart, descEnd - descStart, enc)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard i < n else { return nil } // no value after the descriptor
+        let value = decodeId3String(p + i, n - i, enc)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (desc, value)
+    }
+
     /// ID3 SYLT (synchronized lyrics): encoding(1) | language(3) |
     /// timestamp format(1) | content type(1) | descriptor (terminated) |
     /// (text (terminated) + timestamp u32 BE ms)*. Rendered as LRC so the
@@ -317,6 +338,18 @@ enum Metadata {
                         if tags["lyrics"] == nil, let lyrics = decodeId3SYLT(frame, size) {
                             tags["lyrics"] = lyrics
                         }
+                    } else if id == "TXXX" {
+                        // User-defined text frame: ReplayGain lives here. Keep
+                        // the same lowercase keys the Vorbis parser produces so
+                        // one reader handles both formats.
+                        if let (desc, value) = decodeId3TXXX(frame, size), !value.isEmpty {
+                            let key = desc.lowercased()
+                            if key == replayGainGainKey {
+                                tags[replayGainGainKey] = value
+                            } else if key == replayGainPeakKey {
+                                tags[replayGainPeakKey] = value
+                            }
+                        }
                     } else if id.hasPrefix("T") {
                         let value = decodeId3Text(frame, size)
                         switch id {
@@ -334,6 +367,68 @@ enum Metadata {
                 p = frame + Int(size)
             }
             return tags.isEmpty ? nil : tags
+        }
+    }
+
+    // MARK: - ReplayGain
+
+    /// ReplayGain tag keys (lowercase). FLAC (and other Vorbis-comment
+    /// formats) write them as comments; MP3 carries them in ID3 TXXX frames.
+    /// The Vorbis and ID3 parsers both lowercase their keys, so one reader
+    /// covers both.
+    private static let replayGainGainKey = "replaygain_track_gain"
+    private static let replayGainPeakKey = "replaygain_track_peak"
+
+    /// Parse one tag value: "-7.23 dB", "+1.50 dB", "0.987654", and the
+    /// Unicode minus (U+2212) some taggers write. Stops at the first character
+    /// that cannot belong to the number, so the "dB" unit is ignored. A value
+    /// with no leading number is not a gain and returns nil.
+    private static func parseReplayGainValue(_ raw: String?) -> Double? {
+        guard let raw else { return nil }
+        let cleaned = raw.replacingOccurrences(of: "\u{2212}", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var number = ""
+        for ch in cleaned {
+            if ch.isNumber || ch == "-" || ch == "+" || ch == "." {
+                number.append(ch)
+            } else if ch == "," && !number.contains(".") {
+                number.append(".") // comma decimal separator
+            } else {
+                break
+            }
+        }
+        guard let value = Double(number), value.isFinite else { return nil }
+        return value
+    }
+
+    /// ReplayGain the file carries, as (gain dB, peak). `peak` is the linear
+    /// peak the tagger wrote; it stays 0 when only a gain tag exists, matching
+    /// the DB column defaults. Values outside the ranges real taggers use are
+    /// ignored (a corrupt tag must never become an absurd playback gain).
+    private static func replayGain(fromTags tags: [String: String]?) -> (gain: Double, peak: Double)? {
+        guard let tags else { return nil }
+        var gain: Double?
+        var peak: Double?
+        if let g = parseReplayGainValue(tags[replayGainGainKey]), abs(g) <= 60 { gain = g }
+        if let p = parseReplayGainValue(tags[replayGainPeakKey]), p > 0, p <= 10 { peak = p }
+        guard gain != nil || peak != nil else { return nil }
+        return (gain ?? 0, peak ?? 0)
+    }
+
+    /// ReplayGain read straight from the file (no AVFoundation), for the
+    /// formats whose tags the manual parsers already decode: FLAC Vorbis
+    /// comments and MP3 ID3v2 TXXX frames. Returns nil when the file carries
+    /// no usable ReplayGain tag. Two formats are deliberately not covered:
+    /// M4A, where ReplayGain lives in freeform
+    /// `----:com.apple.iTunes:replaygain_*` atoms that AVFoundation exposes
+    /// under no AVMetadataIdentifier (reading them needs a full MP4 atom
+    /// walk), and Ogg (`.ogg`/`.oga` are Ogg page containers, not FLAC
+    /// streams, and AVFoundation cannot decode them on Apple platforms at all).
+    static func readReplayGain(atPath path: String) -> (gain: Double, peak: Double)? {
+        switch (path as NSString).pathExtension.lowercased() {
+        case "flac": return replayGain(fromTags: parseFlacBlocks(path).tags)
+        case "mp3": return replayGain(fromTags: parseId3v2(path))
+        default: return nil
         }
     }
 
@@ -377,6 +472,13 @@ enum Metadata {
     /// `.covers/cover.jpg` and return the path to record. The import pipeline
     /// and the "reset from file" flow both use this, so a track keeps one
     /// cover path whichever way the file's artwork is (re)applied.
+    ///
+    /// The file is shared by every track in the album directory, so an existing
+    /// cover is reused only when it is byte-identical to the artwork being
+    /// written. "Exists → return" (the old behaviour) pinned the FIRST artwork
+    /// ever written for that directory: a re-import could not refresh it, and
+    /// because "Unknown Album" maps to a single directory, every unsorted track
+    /// in the library ended up showing one track's cover.
     static func writeEmbeddedCover(_ data: Data, audioPath: String) -> String? {
         let dir = ((audioPath as NSString).deletingLastPathComponent as NSString)
             .appendingPathComponent(".covers")
@@ -385,7 +487,13 @@ enum Metadata {
             try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
         }
         let coverPath = (dir as NSString).appendingPathComponent("cover.jpg")
-        if fm.fileExists(atPath: coverPath) { return coverPath }
+        if let existing = try? Data(contentsOf: URL(fileURLWithPath: coverPath), options: .mappedIfSafe) {
+            if existing == data { return coverPath }
+        } else if fm.fileExists(atPath: coverPath) {
+            // Present but unreadable: treat it as different and let the atomic
+            // write below replace it, so a corrupt cover can still be repaired.
+            NSLog("[metadata] existing cover unreadable, rewriting: %@", coverPath)
+        }
         do {
             try data.write(to: URL(fileURLWithPath: coverPath), options: .atomic)
             return coverPath
@@ -456,6 +564,10 @@ enum Metadata {
             if let v = id3["track"] { trackNo = Int(v) ?? 0 }
             if let v = id3["disc"] { discNo = Int(v) ?? 0 }
         }
+
+        // ReplayGain: reuse the tag dictionaries already parsed above instead of
+        // reading the file a second time. Absent tags keep the DB defaults (0).
+        let rg = replayGain(fromTags: vorbis ?? id3)
 
         // Did the FILE itself carry readable tags? This is what separates a
         // real embedded baseline ("file") from the filename-derived fallback
@@ -537,6 +649,10 @@ enum Metadata {
             "bitrate": bitrateKbps != 0 ? NSNumber(value: bitrateKbps) : NSNull(),
             "sample_rate": sampleRate != 0 ? NSNumber(value: sampleRate) : NSNull(),
             "channels": channels != 0 ? NSNumber(value: channels) : NSNull(),
+            // ReplayGain from the file's own tags (0 when absent): the import
+            // pipeline writes these straight into tracks.replaygain_gain/peak.
+            "replaygain_gain": NSNumber(value: rg?.gain ?? 0),
+            "replaygain_peak": NSNumber(value: rg?.peak ?? 0),
             // Provenance of the baseline: where each value came from, so the
             // UI can say "from file" and an online fill-in is distinguishable.
             // Cover/lyrics sources are stamped by the writer (import pipeline /

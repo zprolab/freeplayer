@@ -199,8 +199,11 @@ enum ImportPipeline {
                     // Only a cover that actually landed on disk is "from file";
                     // an artwork write failure must not be recorded as a source.
                     trackData["cover_source"] = coverPath != nil ? "file" : NSNull()
-                    trackData["replaygain_gain"] = 0
-                    trackData["replaygain_peak"] = 0
+                    // ReplayGain now comes from the file's tags (FLAC Vorbis
+                    // comments / MP3 ID3 TXXX, read by Metadata); 0 is the
+                    // default for files that carry none.
+                    trackData["replaygain_gain"] = meta["replaygain_gain"] ?? 0
+                    trackData["replaygain_peak"] = meta["replaygain_peak"] ?? 0
                     trackData.removeValue(forKey: "artwork")
 
                     tracksToInsert.append(trackData)
