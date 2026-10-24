@@ -227,3 +227,64 @@
   background: var(--fp-text-default);
 }
 
+
+/* ── Playback error notice ──
+   Sits just above the player bar when the engine fails to load/decode a track.
+   By then the transport has stopped, so this banner is the only user-visible
+   explanation for the silence. It stays below dialogs (--fp-z-popover) and
+   above the player bar (--fp-z-chrome). */
+.playback-error-notice {
+  position: fixed;
+  left: calc(var(--fp-sidebar-width) + var(--fp-space-8));
+  right: var(--fp-space-8);
+  bottom: calc(var(--fp-player-height) + var(--fp-space-4));
+  z-index: var(--fp-z-popover);
+  display: flex;
+  align-items: center;
+  gap: var(--fp-space-6);
+  padding: var(--fp-space-5) var(--fp-space-6);
+  background: var(--fp-surface-raised);
+  border: 1px solid var(--fp-danger);
+  border-left-width: 3px;
+  border-radius: var(--fp-radius-md);
+  box-shadow: var(--fp-shadow-lg);
+}
+
+.playback-error-notice-icon {
+  color: var(--fp-danger);
+  flex-shrink: 0;
+}
+
+.playback-error-notice-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fp-space-1);
+  flex: 1;
+  min-width: 0;
+}
+
+.playback-error-notice-title {
+  font-size: var(--fp-font-base);
+  font-weight: 500;
+  color: var(--fp-text-default);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playback-error-notice-reason {
+  font-size: var(--fp-font-sm);
+  color: var(--fp-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Mobile: the player bar is docked above the tab bar and spans the full width. */
+@media (max-width: 767px) {
+  .playback-error-notice {
+    left: var(--fp-space-6);
+    right: var(--fp-space-6);
+    bottom: calc(var(--fp-player-height) + 56px + env(safe-area-inset-bottom, 0px) + var(--fp-space-4));
+  }
+}

@@ -49,6 +49,9 @@ export class PlaybackEngine {
     this._maxPosition = 0;
     this._lastKnownPosition = 0;
     this._trackId = null;
+    // Kept alongside the id so an error report can name the track that failed
+    // (the UI shows it in the playback error notice).
+    this._trackTitle = null;
   }
 
   // ── events ──
@@ -111,6 +114,8 @@ export class PlaybackEngine {
           name: MEDIA_ERROR_CODES[err?.code] || 'UNKNOWN',
           message: err?.message || '',
           src: audio.src,
+          trackId: this._trackId,
+          trackTitle: this._trackTitle,
         });
       },
     };
@@ -166,6 +171,7 @@ export class PlaybackEngine {
       }
     }
     this._trackId = id;
+    this._trackTitle = track.title ?? null;
     this._lastSecond = -1;
     this._maxPosition = 0;
     this._lastKnownPosition = 0;
@@ -189,7 +195,12 @@ export class PlaybackEngine {
   resume() {
     if (!this.audio) return;
     audioEngine.resume();
-    this.audio.play().catch((err) => this._emit('error', { name: 'PLAY_REJECTED', message: String(err?.message || err) }));
+    this.audio.play().catch((err) => this._emit('error', {
+      name: 'PLAY_REJECTED',
+      message: String(err?.message || err),
+      trackId: this._trackId,
+      trackTitle: this._trackTitle,
+    }));
   }
 
   seek(time) {

@@ -41,6 +41,20 @@ export function usePlayback() {
           dispatch({ type: 'SET_CURRENT_TRACK', payload: track });
         } catch (err) {
           console.error('Playback failed:', err);
+          // The engine could not start this track at all (rejected play, missing
+          // media). Surface it instead of leaving the transport UI in a fake
+          // "playing" state.
+          dispatch({
+            type: 'SET_PLAYBACK_ERROR',
+            payload: {
+              name: 'PLAYBACK_FAILED',
+              message: String(err?.message || err),
+              src: '',
+              trackId: track?.id ?? null,
+              trackTitle: track?.title ?? null,
+            },
+          });
+          dispatch({ type: 'SET_IS_PLAYING', payload: false });
         }
       });
     sessionTransitionRef.current = transition;
@@ -161,6 +175,20 @@ export function usePlayback() {
         case 'error':
           console.error('Audio error:', payload.name, payload.message || '', 'src:', payload.src);
           client.diagnostics.log('playback', 'error', `Audio error: ${JSON.stringify(payload)}`);
+          // Decode failures / missing files used to stop at the console: the
+          // reducer stayed in "playing" and the progress bar kept moving. Now
+          // the error reaches the UI and playback state stops.
+          dispatch({
+            type: 'SET_PLAYBACK_ERROR',
+            payload: {
+              name: payload.name || 'PLAYBACK_ERROR',
+              message: payload.message || '',
+              src: payload.src || '',
+              trackId: payload.trackId ?? null,
+              trackTitle: payload.trackTitle ?? null,
+            },
+          });
+          dispatch({ type: 'SET_IS_PLAYING', payload: false });
           break;
         case 'mediastate':
           client.diagnostics.log('playback', 'info', `Media event ${payload.type}: ${JSON.stringify(payload)}`);

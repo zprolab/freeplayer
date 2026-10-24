@@ -58,6 +58,49 @@ describe('PlayerContext reducer', () => {
     expect(reducer(state, { type: 'SET_TRACK_FIELDS', payload: null })).toBe(state);
   });
 
+  it('initialState has no playback error', () => {
+    expect(initialState.playbackError).toBeNull();
+  });
+
+  it('SET_PLAYBACK_ERROR stores a failure and null clears it', () => {
+    const error = {
+      name: 'MEDIA_ERR_DECODE',
+      message: 'decode failed',
+      src: 'media://%2Fmusic%2Fa.flac',
+      trackId: 1,
+      trackTitle: 'A',
+    };
+    let state = reducer(baseState({ playbackError: null }), { type: 'SET_PLAYBACK_ERROR', payload: error });
+    expect(state.playbackError).toEqual(error);
+    expect(state.isPlaying).toBe(false);
+
+    state = reducer(state, { type: 'SET_PLAYBACK_ERROR', payload: null });
+    expect(state.playbackError).toBeNull();
+  });
+
+  it('SET_IS_PLAYING true clears a playback error, false keeps it', () => {
+    const error = { name: 'PLAY_REJECTED', message: 'not allowed', trackId: 1, trackTitle: 'A' };
+    let state = reducer(baseState(), { type: 'SET_PLAYBACK_ERROR', payload: error });
+
+    // The error branch reporting the failure also stops playback — that must
+    // not erase the notice it just set.
+    state = reducer(state, { type: 'SET_IS_PLAYING', payload: false });
+    expect(state.playbackError).toEqual(error);
+
+    // A later successful start resolves it.
+    state = reducer(state, { type: 'SET_IS_PLAYING', payload: true });
+    expect(state.isPlaying).toBe(true);
+    expect(state.playbackError).toBeNull();
+  });
+
+  it('SET_CURRENT_TRACK clears a playback error', () => {
+    const error = { name: 'MEDIA_ERR_SRC_NOT_SUPPORTED', message: 'missing file', trackId: 1, trackTitle: 'A' };
+    let state = reducer(baseState(), { type: 'SET_PLAYBACK_ERROR', payload: error });
+    state = reducer(state, { type: 'SET_CURRENT_TRACK', payload: { id: 2, title: 'B' } });
+    expect(state.currentTrack).toEqual({ id: 2, title: 'B' });
+    expect(state.playbackError).toBeNull();
+  });
+
   it('initialState has sidebarCollapsed defaulting to false', () => {
     expect(initialState.sidebarCollapsed).toBe(false);
   });

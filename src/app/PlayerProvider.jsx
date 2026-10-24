@@ -15,6 +15,10 @@ export const initialState = {
   tracks: [],
   currentTrack: null,
   isPlaying: false,
+  // Last user-visible playback failure ({ name, message, src, trackId,
+  // trackTitle }) or null. Decode failures / missing files used to reach only
+  // the console, leaving the transport UI pretending to play.
+  playbackError: null,
   queue: [],
   queueIndex: -1,
   shuffledQueue: [],
@@ -46,7 +50,10 @@ export function reducer(state, action) {
   switch (action.type) {
     case 'SET': return { ...state, ...action.payload };
     case 'SET_TRACKS': return { ...state, tracks: action.payload };
-    case 'SET_CURRENT_TRACK': return { ...state, currentTrack: action.payload };
+    // A new current track only exists after engine.play() resolved, so reaching
+    // this action means audio started for that track: the previous playback
+    // error is stale.
+    case 'SET_CURRENT_TRACK': return { ...state, currentTrack: action.payload, playbackError: null };
     case 'SET_TRACK_FIELDS': {
       const { id, fields } = action.payload || {};
       if (!id || !fields) return state;
@@ -61,7 +68,11 @@ export function reducer(state, action) {
         playlistTracks: state.playlistTracks.map(patch),
       };
     }
-    case 'SET_IS_PLAYING': return { ...state, isPlaying: action.payload };
+    case 'SET_IS_PLAYING':
+      // A successful start (payload true) is the other resolution point: the
+      // user tried again and audio is actually running, so clear the notice.
+      return { ...state, isPlaying: action.payload, playbackError: action.payload ? null : state.playbackError };
+    case 'SET_PLAYBACK_ERROR': return { ...state, playbackError: action.payload || null };
     case 'SET_QUEUE': return { ...state, queue: action.payload };
     case 'SET_QUEUE_INDEX': return { ...state, queueIndex: action.payload };
     case 'SET_SHUFFLED_QUEUE': return { ...state, shuffledQueue: action.payload };
