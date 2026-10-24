@@ -26,8 +26,12 @@ extension FPBridge {
 
         core.register("importFiles") { call in
             // S5: validate the payload shape BEFORE touching a background queue —
-            // malformed args must never reach the importer. S17: cap the batch
-            // and require every file to live under a trusted scan root.
+            // malformed args must never reach the importer. S17: require every
+            // file to live under a trusted scan root. The 1000-file cap is
+            // defense-in-depth only: the renderer submits in ≤500-file batches
+            // (it used to hand over the whole scan result, so a >1000-track
+            // library was rejected outright — P0-2 in the 2026-10 review).
+            // Anything above the cap here means a malformed/buggy caller.
             DebugLog.file("IMPORT_START args=\(String(describing: call.args.first))")
             guard let data = call.args.first as? [String: Any],
                   let files = data["files"] as? [Any],

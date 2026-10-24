@@ -1,5 +1,8 @@
-// FreePlayer shell — injected renderer bridge script (same source string as
-// the ObjC++ port; keep in sync with window.freeplayer API shape).
+// FreePlayer shell — injected renderer bridge script. This Swift string is the
+// only copy of the window.freeplayer API surface and its _resolve/_reject
+// transport; every platform entry point installs it as a WKUserScript before
+// the page loads (AppDelegate/Windows on macOS, WebViewController on iPad and
+// iPhone). The renderer reaches native through it via src/core/client.js.
 
 enum BridgeScript {
     static let source = #"""

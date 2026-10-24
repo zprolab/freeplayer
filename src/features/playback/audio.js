@@ -259,6 +259,14 @@ export class AudioEngine {
     });
   }
 
+  // Tear the graph down. The app keeps one AudioContext for its whole
+  // lifetime, so production code never calls this today — it exists for tests
+  // and for a future teardown path. Idempotent and safe to call repeatedly:
+  // later setGain/setVolume/applyEq calls record pending values and no-op until
+  // connect() rebuilds the graph. The document unlock listeners are
+  // process-lifetime (registered once in the constructor) and are deliberately
+  // NOT removed here: a dispose/connect cycle must keep the "any interaction
+  // resumes the AudioContext" behaviour.
   dispose() {
     this._resetGraph();
     this._resumeRetrying = false;
@@ -266,13 +274,6 @@ export class AudioEngine {
       try { this.ctx.close(); } catch {}
     }
     this.ctx = null;
-    // Idempotent and safe to call on an app-lifetime singleton (StrictMode /
-    // HMR remounts): later setGain/setVolume/applyEq calls record pending
-    // values and no-op until connect() rebuilds the graph. The document
-    // unlock listeners are process-lifetime (registered once in the
-    // constructor) and are deliberately NOT removed here — dispose runs on
-    // every unmount, and tearing them down would permanently lose the
-    // "any interaction resumes the AudioContext" behaviour after a remount.
   }
 }
 
