@@ -2,6 +2,7 @@ import { useRef, useEffect, useCallback } from 'react';
 import { audioEngine } from '@/features/playback/audio.js';
 import { monoFontStack } from '@/utils/fonts.js';
 import { pushSpectrogramFrame } from '@/utils/spectrogram.js';
+import { waveformWindow, WAVEFORM_WINDOW_SAMPLES } from '@/utils/waveform.js';
 import { useVisualizerQuality } from '@/features/preferences/useVisualizerQuality.js';
 
 // ── Constants ──
@@ -270,7 +271,9 @@ export default function WaveformVisualizer({ audioElement, trackId, mode, onMode
       const bufferLen = an.frequencyBinCount;
       // getByteTimeDomainData needs an fftSize-long array (the FFT input
       // window), not frequencyBinCount (its half): handing it a shorter buffer
-      // silently drops the tail of every analysis window.
+      // silently drops the tail of every analysis window. The waveform draws
+      // only the newest WAVEFORM_WINDOW_SAMPLES of it (utils/waveform.js), so
+      // the quality tier changes the spectrum without reshaping the trace.
       if (!scratch.freq || scratch.freq.length !== bufferLen
           || !scratch.time || scratch.time.length !== an.fftSize) {
         scratch.freq = new Uint8Array(bufferLen);
@@ -666,7 +669,10 @@ function drawGrid(ctx, W, H, wfTop, wfH, spTop, spH, spBaseline) {
 function drawWaveform(ctx, timeData, W, wfTop, wfH, scratch) {
   const midY = wfTop + wfH / 2;
   const amplitude = wfH * 0.46;
-  const n = timeData.length;
+  // The analyser handed us fftSize samples (46-371 ms depending on the quality
+  // tier). Only the newest WAVEFORM_WINDOW_SAMPLES are drawn, so the trace
+  // looks the same at every tier; the spectrum still gets the full window.
+  const { offset, length: n } = waveformWindow(timeData.length, WAVEFORM_WINDOW_SAMPLES);
   const cols = Math.max(1, Math.round(W));
   if (!scratch.waveMin || scratch.waveMin.length !== cols) {
     scratch.waveMin = new Float32Array(cols);
@@ -682,8 +688,10 @@ function drawWaveform(ctx, timeData, W, wfTop, wfH, scratch) {
   // shaped" as the frequency rises.
   const perCol = n / cols;
   for (let px = 0; px < cols; px++) {
-    const start = Math.floor(px * perCol);
-    const end = px === cols - 1 ? n : Math.min(n, Math.max(start + 1, Math.floor((px + 1) * perCol)));
+    const relStart = Math.floor(px * perCol);
+    const relEnd = px === cols - 1 ? n : Math.min(n, Math.max(relStart + 1, Math.floor((px + 1) * perCol)));
+    const start = offset + relStart;
+    const end = offset + relEnd;
     let lo = timeData[start];
     let hi = lo;
     for (let i = start + 1; i < end; i++) {
