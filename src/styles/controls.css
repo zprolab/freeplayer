@@ -1,7 +1,10 @@
 /* Toggle Switch */
 .fp-toggle { position: relative; display: inline-block; width: 58px; height: 30px; flex-shrink: 0; vertical-align: middle; }
 .fp-toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
-.fp-toggle-track { position: absolute; inset: 0; border-radius: var(--fp-radius-md); background: #d1d1d6; transition: background 0.2s; }
+/* The track IS the on/off affordance, and its fill/thumb carry the state, so a
+   heavy outline is not required — the 3:1 border role here read as a dark slab.
+   #d4d4d8 keeps the switch shape defined without changing its character. */
+.fp-toggle-track { position: absolute; inset: 0; border-radius: var(--fp-radius-md); background: var(--fp-border-strong); transition: background 0.2s; }
 .fp-toggle-symbol { position: absolute; top: 0; height: 100%; width: 26px; display: flex; align-items: center; justify-content: center; color: var(--fp-surface-raised); opacity: 0.9; pointer-events: none; transition: opacity 0.15s; }
 .fp-toggle-symbol svg { width: 13px; height: 13px; }
 .fp-toggle-symbol--x { right: 3px; }
@@ -16,11 +19,20 @@
 .fp-toggle input:disabled + .fp-toggle-track + .fp-toggle-symbol + .fp-toggle-symbol { opacity: 0.3; }
 .fp-toggle input:disabled + .fp-toggle-track + .fp-toggle-symbol + .fp-toggle-symbol + .fp-toggle-thumb { opacity: 0.45; }
 
-/* Segmented Control */
+/* Segmented Control
+   Two traps here, both visible on the Settings page:
+   - the group outline is decorative (the option labels and the accent fill
+     identify the control), so it must not use the 3:1 --fp-border-control
+     reserved for text fields — it read as a heavy box drawn around the row.
+   - `.seg-control-btn:hover` (0,2,0) beats `.seg-control-btn--active` (0,1,0)
+     regardless of source order, so hovering the SELECTED option painted a
+     light hover fill under white text and the label disappeared. The :not()
+     keeps the active fill; its own hover darkens the accent instead. */
 .seg-control { display: inline-flex; border: 1px solid var(--fp-border-default); border-radius: var(--fp-radius-md); background: var(--fp-surface-raised); overflow: hidden; height: 30px; box-sizing: border-box; }
-.seg-control-btn { border: none; background: transparent; padding: 0 14px; font-family: var(--fp-font-ui); font-size: var(--fp-font-md); font-weight: 500; color: var(--fp-text-muted); cursor: pointer; border-left: 1px solid var(--fp-border-default); border-radius: var(--fp-radius-xs); transition: background 0.15s, color 0.15s; margin-left: -1px; }
+.seg-control-btn { border: none; background: transparent; padding: 0 14px; font-family: var(--fp-font-ui); font-size: var(--fp-font-md); font-weight: 500; color: var(--fp-text-muted); cursor: pointer; border-left: 1px solid var(--fp-border-subtle); border-radius: var(--fp-radius-xs); transition: background 0.15s, color 0.15s; margin-left: -1px; }
 .seg-control-btn:first-child { border-left: none; margin-left: 0; }
-.seg-control-btn:hover { background: var(--fp-border-subtle); }
-.seg-control-btn--active { background: var(--fp-accent); color: var(--fp-surface-raised); }
+.seg-control-btn:hover:not(.seg-control-btn--active) { background: var(--fp-surface-hover); color: var(--fp-text-default); }
+.seg-control-btn--active { background: var(--fp-accent); color: var(--fp-accent-on); }
+.seg-control-btn--active:hover { background: var(--fp-accent-hover); color: var(--fp-accent-on); }
 .seg-control--disabled { opacity: 0.45; pointer-events: none; }
 

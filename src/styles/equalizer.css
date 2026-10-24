@@ -296,6 +296,10 @@
   transition: all 0.12s;
   font-family: var(--fp-font-ui);
 }
-.eq-btn:hover { color: var(--fp-text-default); border-color: var(--fp-border-chrome); background: var(--fp-border-subtle); }
+/* Hover must not repaint the ACTIVE state: :hover has one class more than
+   `.eq-btn--active`, so the unqualified rule used to strip the accent colour
+   off the enabled button while the pointer was over it. */
+.eq-btn:hover:not(.eq-btn--active) { color: var(--fp-text-default); border-color: var(--fp-border-chrome); background: var(--fp-border-subtle); }
 .eq-btn--active { color: var(--fp-accent); border-color: var(--fp-accent); }
+.eq-btn--active:hover { border-color: var(--fp-accent-hover); }
 

@@ -71,7 +71,7 @@
   -webkit-app-region: no-drag;
 }
 
-.nav-item:hover {
+.nav-item:hover:not(.nav-item--active) {
   background: var(--fp-surface-chrome-hover);
 }
 
@@ -81,7 +81,11 @@
 }
 
 .nav-item--active .nav-icon {
-  color: var(--fp-accent);
+  /* Exact brand orange (same value as the logo), per product preference. It is
+     dim on this dark fill (2.7:1), which is acceptable here and only here: the
+     icon is redundant with its white label, and the active state is also
+     carried by the row background. Text and light surfaces keep the AA accent. */
+  color: var(--fp-accent-brand);
 }
 
 .nav-icon {
