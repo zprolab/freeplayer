@@ -404,4 +404,87 @@ final class DatabaseTests: XCTestCase {
             "cover_path": coverPath, "cover_source": coverSource, "meta_source": "file",
         ])
     }
+
+    // MARK: - config DB transactions (the EQ save path)
+
+    func testConfigTransactionCommitsSettings() {
+        Database.open(tempDbPath)
+        XCTAssertTrue(Database.beginConfigTransaction())
+        XCTAssertTrue(Database.setSetting("probe", "1"))
+        XCTAssertTrue(Database.commitConfigTransaction())
+        XCTAssertEqual(Database.getSetting("probe", nil), "1")
+        Database.close()
+    }
+
+    func testConfigTransactionRollsBackSettings() {
+        Database.open(tempDbPath)
+        XCTAssertTrue(Database.beginConfigTransaction())
+        Database.setSetting("probe", "1")
+        XCTAssertTrue(Database.rollbackConfigTransaction())
+        XCTAssertNil(Database.getSetting("probe", nil))
+        Database.close()
+    }
+
+    func testConfigTransactionIsIndependentOfTheTracksTransaction() {
+        openTracksDb()
+        // A tracks-DB transaction (import) must not make the config-DB BEGIN
+        // fail: the EQ save used to open BEGIN on the tracks DB and then write
+        // settings on the config DB, so the transaction guarded the wrong
+        // connection (and failed outright while an import was running).
+        XCTAssertTrue(Database.beginTransaction())
+        XCTAssertTrue(Database.beginConfigTransaction())
+        XCTAssertTrue(Database.setSetting("probe", "1"))
+        XCTAssertTrue(Database.commitConfigTransaction())
+        XCTAssertTrue(Database.rollbackTransaction())
+        XCTAssertEqual(Database.getSetting("probe", nil), "1")
+        Database.close()
+    }
+
+    // MARK: - bridge reply contracts (P0-1)
+
+    private func dispatchCreatePlaylist(args: [Any]) -> (reply: Any?, rejected: String?) {
+        let core = BridgeCore()
+        FPBridge.registerPlaylists(into: core)
+        var reply: Any?
+        var rejected: String?
+        core.dispatch(method: "createPlaylist", args: args, idNum: 1,
+                      reply: { _, obj in reply = obj },
+                      reject: { _, why in rejected = why })
+        return (reply, rejected)
+    }
+
+    /// P0-1: createPlaylist resolves with a bare JSON number. The renderer's
+    /// client seam only accepts `typeof id === 'number'`; the old
+    /// ["lastInsertRowid": n] dict made every create throw while the row had
+    /// already been written (retrying duplicated the playlist).
+    func testCreatePlaylistBridgeRepliesWithBareNumber() {
+        openTracksDb()
+        let out = dispatchCreatePlaylist(args: [["name": "My List"]])
+        XCTAssertNil(out.rejected)
+        guard let id = out.reply as? NSNumber, !(out.reply is [String: Any]) else {
+            Database.close()
+            return XCTFail("createPlaylist must reply with a number, got \(String(describing: out.reply))")
+        }
+        XCTAssertGreaterThan(id.int64Value, 0)
+        XCTAssertEqual((Database.getPlaylists().first?["id"] as? NSNumber)?.int64Value, id.int64Value)
+        Database.close()
+    }
+
+    func testCreatePlaylistBridgeRejectsInvalidArguments() {
+        openTracksDb()
+        let invalidArgs: [[Any]] = [
+            [],                                              // no argument at all
+            [NSNull()],                                      // not a dictionary
+            [["name": ""]],                                  // empty name
+            [["name": String(repeating: "x", count: 513)]],  // over the 512 cap
+            [["description": "no name"]],
+        ]
+        for args in invalidArgs {
+            let out = dispatchCreatePlaylist(args: args)
+            XCTAssertEqual(out.rejected, "invalid playlist", "args: \(args)")
+            XCTAssertNil(out.reply, "must not reply on invalid args: \(args)")
+        }
+        XCTAssertEqual(Database.getPlaylists().count, 0)
+        Database.close()
+    }
 }

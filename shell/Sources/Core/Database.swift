@@ -24,13 +24,20 @@ enum Database {
 
     /// Serialises every read and write of the two static handles above.
     ///
+    /// Invariant: a handle is only dereferenced while this lock is held. The
+    /// run* helpers (runQueryOn/runExecOn callers) take it themselves, and the
+    /// few functions that prepare/step statements directly on a handle —
+    /// createPlaylist, insertPlaylistTracks, resetDatabase, startPlaySession —
+    /// hold it across their whole body too.
+    ///
     /// They are plain statics mutated by open/close/switchTracksDb while bridge
     /// handlers run on DispatchQueue.global: a thread could capture a handle in
     /// runQueryOn/runExecOn and then prepare a statement on a connection that
     /// close() had already freed (use-after-free), and Swift static access was
     /// itself an unsynchronised data race. Recursive so a query issued from
     /// inside another locked section (e.g. migrateToSplitDb calling back into
-    /// runTracks*) does not deadlock.
+    /// runTracks*, or insertPlaylistTracks finishing with runTracksExec) does
+    /// not deadlock.
     private static let dbLock = NSRecursiveLock()
 
     // MARK: - row helpers
@@ -630,6 +637,10 @@ enum Database {
     /// `lastInsertRowid` — so `true` became rowid 1 and every track of a newly
     /// created playlist was appended to playlist 1 (or lost on an FK failure).
     static func createPlaylist(_ name: String, _ description: String?) -> Int64 {
+        // Takes the lock itself: it prepares/steps on gTracksDb directly, and
+        // without the lock a concurrent close()/switchTracksDb() could free the
+        // connection between the guard and the step.
+        dbLock.lock(); defer { dbLock.unlock() }
         guard let db = gTracksDb else { return 0 }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "INSERT INTO playlists (name, description) VALUES (?, ?)", -1, &stmt, nil) == SQLITE_OK else {
@@ -673,6 +684,9 @@ enum Database {
 
     // P9: Shared helper for playlist track insertion to avoid code duplication
     private static func insertPlaylistTracks(_ playlistId: Int64, _ trackIds: [Any], startAt pos: Int64, orIgnore: Bool = false) -> Bool {
+        // Same invariant as createPlaylist: direct prepare/step on gTracksDb
+        // must hold the lock. Recursive, so the runTracksExec below is safe.
+        dbLock.lock(); defer { dbLock.unlock() }
         guard let db = gTracksDb else { return false }
         let insertSQL = orIgnore
             ? "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)"
@@ -727,11 +741,22 @@ enum Database {
                 [name ?? "", NSNumber(value: playlistId)])
     }
 
-    // MARK: - transactions (tracks DB)
+    // MARK: - transactions
 
+    // Tracks DB (tracks, playlists, play_history)
     static func beginTransaction() -> Bool { runTracksExec("BEGIN IMMEDIATE", []) }
     static func commitTransaction() -> Bool { runTracksExec("COMMIT", []) }
     static func rollbackTransaction() -> Bool { runTracksExec("ROLLBACK", []) }
+
+    // Config DB (settings, imported_symlinks). A transaction belongs to the
+    // connection that opened it, so writers of the config DB — setSetting and
+    // the EQ state — must wrap their writes with these, NOT with the tracks-DB
+    // trio above. The old EQ save opened BEGIN on the tracks DB and then wrote
+    // settings on the config DB: the BEGIN protected nothing, and it silently
+    // failed while an import transaction was open.
+    static func beginConfigTransaction() -> Bool { runExec("BEGIN IMMEDIATE", []) }
+    static func commitConfigTransaction() -> Bool { runExec("COMMIT", []) }
+    static func rollbackConfigTransaction() -> Bool { runExec("ROLLBACK", []) }
 
     // MARK: - LRC (tracks DB)
 
@@ -791,6 +816,7 @@ enum Database {
 
     @discardableResult
     static func resetDatabase() -> Bool {
+        dbLock.lock(); defer { dbLock.unlock() }
         guard let db = gTracksDb else { return false }
         var err: UnsafeMutablePointer<CChar>?
         let rc = sqlite3_exec(db,
@@ -809,6 +835,7 @@ enum Database {
 
     @discardableResult
     static func startPlaySession(_ trackId: Int64) -> Int64 {
+        dbLock.lock(); defer { dbLock.unlock() }
         guard let db = gTracksDb else { return 0 }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "INSERT INTO play_history (track_id, started_at) VALUES (?, datetime('now'))", -1, &stmt, nil) == SQLITE_OK else {

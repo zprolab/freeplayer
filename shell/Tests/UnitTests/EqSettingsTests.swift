@@ -65,4 +65,31 @@ final class EqSettingsTests: XCTestCase {
         XCTAssertEqual(s["preset"] as? String, "Flat")
         XCTAssertEqual((s["gains"] as? [NSNumber])?.count, 10)
     }
+
+    func testSaveEqLeavesNoOpenTransaction() {
+        // saveEq now opens the transaction on the CONFIG DB (the keys' own
+        // connection). If it left it open, the next BEGIN would fail and the
+        // following save would silently write outside a transaction.
+        FPBridge.saveEq([
+            "enabled": NSNumber(value: true),
+            "preset": "Bass Boost",
+            "gains": [Double](repeating: 0, count: 10).map { NSNumber(value: $0) },
+        ])
+        XCTAssertTrue(Database.beginConfigTransaction())
+        XCTAssertTrue(Database.rollbackConfigTransaction())
+    }
+
+    func testEqSaveGoesThroughTheConfigDatabase() {
+        // The EQ keys are config-DB settings, so a save must be visible to the
+        // config-DB reader with no tracks connection open at all (the old save
+        // opened its transaction on the tracks DB).
+        FPBridge.saveEq([
+            "enabled": NSNumber(value: false),
+            "preset": "Vocal",
+            "gains": [Double](repeating: 0, count: 10).map { NSNumber(value: $0) },
+        ])
+        XCTAssertEqual(Database.getSetting("eq.preset", nil), "Vocal")
+        XCTAssertEqual(Database.getSetting("eq.enabled", nil), "0")
+        XCTAssertNotNil(Database.getSetting("eq.gains", nil))
+    }
 }
