@@ -5,7 +5,7 @@
 - macOS 13+（Apple Silicon，M-系列芯片）
 - iPadOS 17+（iPad）
 - iOS 17+（iPhone，独立 target，源码复用 iPad 平台层）
-- 默认完全离线。只有在设置里手动打开 "Auto-Fetch Lyrics & Covers" 之后，遇到缺歌词或封面的歌曲，才会把曲目标题、艺人、专辑发到 LRCLIB（歌词）和 iTunes Search API（封面）去查。开关默认关闭。字体从写下这句话开始都是离线加载。
+- 默认完全离线。只有手动打开 "Auto-Fetch Lyrics & Covers" 并且启用对应内置插件后，遇到缺歌词/封面/元数据的歌曲，才会由你自己的机器把曲目标题、艺人、专辑发给 LRCLIB（歌词）、iTunes Search API（封面）、MusicBrainz（元数据/封面）查询。开关默认关闭。字体从写下这句话开始都是离线加载。
 
 ## 技术栈
 
@@ -59,13 +59,15 @@ JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
 
 ## 插件
 
-内置 MusicBrainz 插件可以补全曲目元数据（标题/艺人/专辑/流派/年份/音轨号，数据 CC0）和封面（Cover Art Archive）。
+内置 MusicBrainz 插件可以补全曲目元数据（标题/艺人/专辑/流派/年份/音轨号）和封面（Cover Art Archive）。
 
-用之前先看版权：
+用之前先看版权与数据许可：
 
 - 请使用**自己的** API 凭证。MusicBrainz 公共 API 不需要 key；自建实例或更高级的用法自己申请/配置，不要共用别人的凭证。
-- MusicBrainz 核心数据是 CC0，可以自由使用；**Cover Art Archive 的图片是 CC BY-NC-SA，只能个人使用，不能商用分发**。商用需要和 MetaBrainz 签支持者协议。
-- 默认完全离线，Auto-Fetch 相关开关默认关闭。
+- MusicBrainz **核心数据是 CC0**；**标签/流派等补充数据是 CC BY-NC-SA 3.0**，需要署名 MusicBrainz，且不能商用。
+- **Cover Art Archive 的封面**由社区为存档目的贡献，权利仍归艺人/厂牌，官方按 "use at your own risk" 提供；应用只把它下载到你的本地曲库显示，**不要商用分发**。商用请与 MetaBrainz/权利方另行约定。
+- LRCLIB 的歌词由用户贡献，版权归各自权利人；应用只在本地保存用于歌词显示，不再分发。
+- 默认完全离线，Auto-Fetch 相关开关默认关闭。各数据源的完整说明见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
 
 ## 数据库
 
@@ -121,3 +123,13 @@ bash scripts/build-ios.sh --iphone --simulator                    # iPhone 模�
 bash scripts/build-ios.sh --ipad --no-simulator                   # iPad 通用设备 (unsigned)
 bash scripts/build-ios.sh --iphone --no-simulator --device XXX --team YYY --ipa  # 签名并打 ipa
 ```
+
+## 许可证与合规
+
+FreePlayer 是自由软件，许可证为 **GNU GPL v3 或更高版本（GPL-3.0-or-later）**。
+
+- [LICENSE](LICENSE)：完整许可证文本（GPLv3 官方文本未改动，前面是版权行与 "or later" 声明）。
+- [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)：随应用分发的第三方组件（React/React DOM/Scheduler 的 MIT 文本、引用字体的说明）以及网络数据源（MusicBrainz、Cover Art Archive、LRCLIB、iTunes Search API）的使用边界。
+- [SOURCE-DISTRIBUTION.md](SOURCE-DISTRIBUTION.md)：GPLv3 §6 要求的对应源码位置与构建方法；二进制版本号（`<version>` 或 `<version>-<短 hash>`）对应仓库的 tag/commit，依赖由 `pnpm-lock.yaml` 锁定。
+- 应用内也可查看：Settings → About → License / Third-Party Notices；首次启动向导会展示许可证全文。
+- iOS `.ipa` 是未签名/自行签名的侧载包，**不通过 App Store 分发**（GPLv3 与 App Store 条款不兼容）。

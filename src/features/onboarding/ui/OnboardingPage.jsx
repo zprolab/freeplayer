@@ -86,7 +86,7 @@ export default function OnboardingPage({ onDone }) {
         {step === 'license' && (
           <>
             <h1 className="ob-title">License</h1>
-            <p className="ob-subtitle">FreePlayer is free software under the GNU GPL v3.</p>
+            <p className="ob-subtitle">FreePlayer is free software under the GNU GPL v3 or later.</p>
             <div className="ob-license mono">{licenseText}</div>
             <label className="ob-agree">
               <input type="checkbox" checked={licenseAgreed} onChange={(e) => setLicenseAgreed(e.target.checked)} />
