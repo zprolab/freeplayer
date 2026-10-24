@@ -6,10 +6,10 @@ import { useVisualizerQuality } from '@/features/preferences/useVisualizerQualit
 
 // ── Constants ──
 const WAVEFORM_COLOR = '#e24329';
-const WAVEFORM_GLOW = 'rgba(226, 67, 41, 0.22)';
+const WAVEFORM_GLOW = 'rgba(197, 54, 31, 0.22)';
 const BG_COLOR = '#1a1a1e';
-const GRID_COLOR = 'rgba(16, 133, 72, 0.14)';
-const GRID_MAJOR = 'rgba(16, 133, 72, 0.28)';
+const GRID_COLOR = 'rgba(13, 122, 65, 0.14)';
+const GRID_MAJOR = 'rgba(13, 122, 65, 0.28)';
 const LABEL_COLOR = 'rgba(255, 255, 255, 0.45)';
 const LABEL_DIM = 'rgba(255, 255, 255, 0.25)';
 
@@ -202,7 +202,14 @@ export default function WaveformVisualizer({ audioElement, trackId, mode, onMode
     // when nothing had changed.
     const nextW = Math.round(rect.width * dpr);
     const nextH = Math.round(rect.height * dpr);
-    if (canvas.width !== nextW || canvas.height !== nextH) {
+    // The canvas element is re-created when the visualizer is switched off and
+    // back on (the off branch renders no <canvas>), while this callback, the
+    // cached size and ctxRef all outlive it. A cached context can therefore
+    // belong to an unmounted canvas; assigning width/height resets the
+    // transform, so the new context is fetched and re-scaled even when the pixel
+    // size happens to be unchanged.
+    const ctxStale = !ctxRef.current || ctxRef.current.canvas !== canvas;
+    if (ctxStale || canvas.width !== nextW || canvas.height !== nextH) {
       canvas.width = nextW;
       canvas.height = nextH;
       const ctx = canvas.getContext('2d');
@@ -240,8 +247,14 @@ export default function WaveformVisualizer({ audioElement, trackId, mode, onMode
 
     const draw = () => {
       if (!running || mode === 'off') return;
-      // Layout reads only when the size is unknown (resize listener keeps it fresh)
-      if (sizeRef.current.w === 0) sizeCanvas();
+      // Layout reads only when the size is unknown (resize listener keeps it
+      // fresh) — or when the mounted canvas is not the one ctxRef was created
+      // from. Turning the visualizer off unmounts <canvas> and turning it back
+      // on mounts a fresh element, but the size effect above depends only on
+      // [sizeCanvas] and does not re-run. The stale non-zero size kept the old
+      // guard from firing and frames went into the detached canvas, leaving the
+      // panel blank until a window resize (P1-6).
+      if (sizeRef.current.w === 0 || ctxRef.current?.canvas !== canvas) sizeCanvas();
       const ctx = ctxRef.current;
       const W = sizeRef.current.w;
       const H = sizeRef.current.h;
@@ -404,7 +417,7 @@ function drawWaveformMode(ctx, freqData, timeData, bufferLen, W, H, sampleRate, 
 
   // Subtle peak indicator bar — confirms data is flowing
   const peakW = Math.min((maxFreq / 255) * (W - 20), W - 20);
-  ctx.fillStyle = `rgba(226, 67, 41, ${0.15 + (maxFreq / 255) * 0.4})`;
+  ctx.fillStyle = `rgba(197, 54, 31, ${0.15 + (maxFreq / 255) * 0.4})`;
   ctx.fillRect(10, H - 3, peakW, 1.5);
 }
 
@@ -527,7 +540,7 @@ function drawSpectrogramMode(ctx, freqData, bufferLen, W, H, sampleRate, scratch
   ctx.putImageData(scratch.imageData, dmLeft, dmTop);
 
   // Grid overlay
-  ctx.strokeStyle = 'rgba(16, 133, 72, 0.10)';
+  ctx.strokeStyle = 'rgba(13, 122, 65, 0.10)';
   ctx.lineWidth = 0.5;
   for (let i = 1; i < 8; i++) {
     const y = Math.round(marginTop + (plotH / 8) * i) + 0.5;
@@ -574,7 +587,7 @@ function drawSpectrogramMode(ctx, freqData, bufferLen, W, H, sampleRate, scratch
     if (freqData[i] > maxFreq) maxFreq = freqData[i];
   }
   const peakW = Math.min((maxFreq / 255) * plotW, plotW);
-  ctx.fillStyle = `rgba(226, 67, 41, ${0.15 + (maxFreq / 255) * 0.5})`;
+  ctx.fillStyle = `rgba(197, 54, 31, ${0.15 + (maxFreq / 255) * 0.5})`;
   ctx.fillRect(marginLeft, H - 3, peakW, 1.5);
 }
 
@@ -701,7 +714,7 @@ function drawWaveform(ctx, timeData, W, wfTop, wfH, scratch) {
   ctx.strokeStyle = WAVEFORM_COLOR;
   ctx.lineWidth = 0.9;
   buildPath();
-  ctx.fillStyle = 'rgba(226, 67, 41, 0.55)';
+  ctx.fillStyle = 'rgba(197, 54, 31, 0.55)';
   ctx.fill();
   ctx.stroke();
 }
