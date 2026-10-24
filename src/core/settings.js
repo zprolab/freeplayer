@@ -1,3 +1,5 @@
+import * as client from '@/core/client.js';
+
 // Application settings keys and defaults — the one place that knows what
 // persisted preferences exist.
 //
@@ -12,10 +14,11 @@
 // writes still go through it. It supplies the names and defaults so those calls
 // stop inventing strings at the call site.
 //
-// Plugin settings are deliberately NOT here: they live under a per-plugin
-// namespace (`plugin.<id>.<key>`) with its own API, permission model and audit
-// trail in src/plugins/. Mixing the two would imply a plugin could collide with
-// an app key.
+// Plugin settings KEYS are deliberately not in KEYS: each manifest declares its
+// own under the per-plugin namespace (`plugin.<id>.<key>`), with its own API,
+// permission model and audit trail in src/plugins/. What does live here is the
+// one codec those values are read and written through (bottom of this file), so
+// the Plugins page and plugin code cannot disagree about their encoding.
 
 /**
  * Canonical keys. Plugin-prefixed keys are built by src/plugins/, not here.
@@ -82,3 +85,57 @@ export function asBool(value) {
 
 /** Stored toggles are written as '1'/'0' by the tray settings; keep that shape. */
 export const boolToStored = (on) => (on ? '1' : '0');
+
+// ── plugin settings codec ────────────────────────────────────────────────────
+// Plugin settings are the only values stored as JSON text: `writePluginSetting`
+// stringifies so a setting keeps its type when it comes back. Every other app
+// setting is stored raw, and plugin settings used to be split between two
+// readers — the Plugins page JSON.parsed, while `api.pluginSettings.get()` gave
+// plugins the raw string. After editing the MusicBrainz endpoint/token in the
+// UI, the plugin therefore received `"https://…"` (quotes included) and
+// autocomplete silently stopped working. These four functions are the ONE
+// codec for the `plugin.<id>.<key>` namespace; call sites must not JSON.parse
+// or JSON.stringify a plugin setting themselves.
+//
+// Legacy rows are bare strings written before this codec existed ('token',
+// '0.8', 'true'). JSON.parse throws on a non-JSON bare string, so a failed
+// parse returns the raw value; a value that IS valid JSON ('0.8' → 0.8,
+// 'true' → true) is restored to the type it had before the string was stored.
+
+/** The native key a plugin setting lives under. */
+export const pluginSettingKey = (pluginId, key) => `plugin.${pluginId}.${key}`;
+
+/**
+ * Decode one stored plugin setting.
+ *
+ * `raw` is whatever sqlite held: JSON text written by writePluginSetting, a
+ * legacy bare string, or null when the setting was never written. Empty and
+ * missing values fall back rather than decoding to '' — a cleared setting must
+ * be indistinguishable from one that was never set.
+ */
+export function decodePluginSetting(raw, fallback) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** Encode one plugin setting for storage. The inverse of decodePluginSetting. */
+export const encodePluginSetting = (value) => JSON.stringify(value);
+
+/** Read a plugin setting through the codec, falling back on a failed read. */
+export async function readPluginSetting(pluginId, key, fallback) {
+  try {
+    return decodePluginSetting(await client.settings.get(pluginSettingKey(pluginId, key)), fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Write a plugin setting through the codec. */
+export function writePluginSetting(pluginId, key, value) {
+  return client.settings.set(pluginSettingKey(pluginId, key), encodePluginSetting(value));
+}

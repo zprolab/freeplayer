@@ -4,7 +4,7 @@ import { Button } from '@/ui/components/index.js';
 import { sanitizeSvgIcon } from '@/plugins/svgIcon.js';
 import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill.js';
 import * as client from '@/core/client.js';
-import { KEYS } from '@/core/settings.js';
+import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings.js';
 
 
 const PERM_DESC = {
@@ -99,24 +99,19 @@ export default function PluginPage({ registry, meta, tracks }) {
     setBackfillProgress(null);
   };
 
-  // 声明式设置：按 manifest.settings 声明从 plugin.<id>.<key> 读取初始值
-  // （与 api.pluginSettings 命名空间一致），JSON.parse 兜底还原类型。
+  // Declarative settings: initial values come from the manifest's settings
+  // declarations. Read through the shared plugin settings codec (core/settings
+  // .js) — the same one api.pluginSettings uses — so stored types come back
+  // intact and legacy bare-string rows still decode.
   useEffect(() => {
     if (!openDetail) return;
     const p = plugins.find((x) => x.id === openDetail);
     if (!p || !Array.isArray(p.manifest.settings)) return;
     let cancelled = false;
     (async () => {
-      const entries = await Promise.all(p.manifest.settings.map(async (s) => {
-        let value = s.default;
-        try {
-          const stored = await client.settings.get(`plugin.${p.id}.${s.key}`);
-          if (stored != null) {
-            try { value = JSON.parse(stored); } catch { value = stored; }
-          }
-        } catch { /* 读取失败保持 default */ }
-        return [s.key, value];
-      }));
+      const entries = await Promise.all(p.manifest.settings.map(async (s) => (
+        [s.key, await readPluginSetting(p.id, s.key, s.default)]
+      )));
       if (cancelled) return;
       setSettingsValues((v) => ({ ...v, [p.id]: Object.fromEntries(entries) }));
     })();
@@ -168,8 +163,9 @@ export default function PluginPage({ registry, meta, tracks }) {
 
   function handleSettingChange(p, s, value) {
     setSettingsValues((v) => ({ ...v, [p.id]: { ...(v[p.id] || {}), [s.key]: value } }));
-    // JSON 序列化保持类型：number/boolean 存字面量（"1200"/"true"），读取时 JSON.parse 还原
-    client.settings.set(`plugin.${p.id}.${s.key}`, JSON.stringify(value)).catch(() => {});
+    // One codec for the write too: types survive sqlite and plugins read the
+    // original value, not a JSON string (the P1-4 mismatch).
+    writePluginSetting(p.id, s.key, value).catch(() => {});
   }
 
   const refresh = useCallback(async () => {
