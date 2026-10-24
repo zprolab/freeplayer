@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Button, ModalShell } from '@/ui/components/index.js';
+import { Button, Modal } from '@/ui/components/index.js';
 import * as client from '@/core/client.js';
 
 export default function EditModal({ track, onClose, onSaved }) {
@@ -75,12 +75,13 @@ export default function EditModal({ track, onClose, onSaved }) {
   };
 
   return (
-    <ModalShell
+    <Modal
       title="Edit Track"
       onClose={onClose}
     >
-      {/* The shell owns Escape; Cmd/Ctrl+Enter is this dialog's own shortcut,
-          so it stays on the body element it belongs to. */}
+      {/* Modal owns Escape, the initial focus and the Tab trap. Cmd/Ctrl+Enter
+          is this dialog's own shortcut, so it stays on the body element it
+          belongs to. */}
       <div className="modal-body" onKeyDown={handleKeyDown}>
           {error && <div className="import-error">{error}</div>}
 
@@ -153,6 +154,6 @@ export default function EditModal({ track, onClose, onSaved }) {
             {saving ? 'Saving…' : 'Save'}
           </Button>
         </div>
-    </ModalShell>
+    </Modal>
   );
 }

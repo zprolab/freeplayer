@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { usePlayer } from '@/app/PlayerProvider.jsx';
-import { Button, ModalShell } from '@/ui/components/index.js';
+import { Button, Modal } from '@/ui/components/index.js';
 import TrackPicker from '@/features/library/ui/TrackPicker.jsx';
 import * as client from '@/core/client.js';
 
@@ -117,7 +117,7 @@ export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSu
     : tracksLoaded && !tracksError && selectedIds.size > 0;
 
   return (
-    <ModalShell
+    <Modal
       title={mode === 'edit' && playlist ? `${modalTitle} — ${playlist.name}` : modalTitle}
       onClose={onClose}
       width={showTrackPicker ? 'var(--fp-dialog-width)' : '420px'}
@@ -188,6 +188,6 @@ export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSu
             </Button>
           </div>
         </form>
-    </ModalShell>
+    </Modal>
   );
 }
