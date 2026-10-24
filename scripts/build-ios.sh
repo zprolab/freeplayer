@@ -9,6 +9,12 @@
 #   --simulator     build for simulator (unsigned)
 #   --no-simulator  build for physical device
 #
+# Simulator device (only meaningful with --simulator):
+#   --simulator-device <name>  a name from `xcrun simctl list devices available`.
+#                              Default: auto-pick an available iPad (iPad target)
+#                              or iPhone (iPhone target), preferring a booted
+#                              one. SIM_DEVICE / SIM_DEST env vars override.
+#
 # Device flags (only valid with --no-simulator):
 #   --device <UDID> physical-device UDID; enables signed build when --team given
 #   --team   <ID>   Apple Developer team ID for code signing
@@ -29,6 +35,10 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SHELL="$ROOT/shell"
 DIST="$ROOT/dist"
+# One deterministic build directory: locating a product under
+# ~/Library/.../DerivedData/FreePlayer-* used to pick whichever hash-suffixed
+# directory the glob returned first, i.e. possibly a stale app.
+DERIVED_DATA="${DERIVED_DATA:-$SHELL/build/ios-derived}"
 
 # ── defaults ──
 TARGET="FreePlayer"          # iPad
@@ -37,6 +47,7 @@ DEVICE=""
 TEAM=""
 MAKE_IPA=0
 CONFIGURATION=""             # empty → Debug for simulator, Release for device
+SIM_DEVICE=""                # empty → auto-resolve from simctl
 
 # ── parse args ──
 while [ $# -gt 0 ]; do
@@ -49,6 +60,7 @@ while [ $# -gt 0 ]; do
     --team)          TEAM="$2";   shift 2 ;;
     --ipa)           MAKE_IPA=1;  shift ;;
     --configuration) CONFIGURATION="$2"; shift 2 ;;
+    --simulator-device) SIM_DEVICE="$2"; shift 2 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -59,12 +71,49 @@ if [ -z "$CONFIGURATION" ]; then
 fi
 
 # ── resolve destination ──
+# Device names are not stable across Xcode releases (the old hardcoded
+# "iPad Pro 13-inch (M5)" / "iPhone 17" simply do not exist on every machine:
+# xcodebuild then fails with exit 70 and a wall of "destinations incompatible"
+# output). Pick from what this Mac actually has, and let the caller override.
+simctl_device_names() {
+  xcrun simctl list devices available 2>/dev/null \
+    | sed -n 's/^ *\(.*\) ([0-9A-Fa-f-]\{36\}).*$/\1/p'
+}
+
+resolve_simulator_device() {
+  local prefix="$1" booted fallback
+  booted="$(xcrun simctl list devices available 2>/dev/null \
+    | sed -n 's/^ *\(.*\) ([0-9A-Fa-f-]\{36\}) (Booted).*$/\1/p' \
+    | grep "$prefix" | head -1 || true)"
+  fallback="$(simctl_device_names | grep "$prefix" | head -1 || true)"
+  printf '%s' "${booted:-$fallback}"
+}
+
 if [ "$USE_SIMULATOR" = 1 ]; then
-  case "$TARGET" in
-    FreePlayer)        SIM_DEST="${SIM_DEST:-platform=iOS Simulator,name=iPad Pro 13-inch (M5)}" ;;
-    FreePlayer-iPhone) SIM_DEST="${SIM_DEST:-platform=iOS Simulator,name=iPhone 17}" ;;
-  esac
-  DEST="$SIM_DEST"
+  if [ -n "${SIM_DEST:-}" ]; then
+    # Backward-compatible full destination override.
+    DEST="$SIM_DEST"
+    echo "[ios] simulator destination: $DEST"
+  else
+    case "$TARGET" in
+      FreePlayer)        SIM_PREFIX='^iPad' ;;
+      FreePlayer-iPhone) SIM_PREFIX='^iPhone' ;;
+    esac
+    if [ -n "$SIM_DEVICE" ] && ! simctl_device_names | grep -Fxq "$SIM_DEVICE"; then
+      echo "[ios] '$SIM_DEVICE' is not available here — picking one automatically." >&2
+      SIM_DEVICE=""
+    fi
+    [ -n "$SIM_DEVICE" ] || SIM_DEVICE="$(resolve_simulator_device "$SIM_PREFIX")"
+    if [ -z "$SIM_DEVICE" ]; then
+      echo "==> no matching simulator is installed." >&2
+      echo "    Install one in Xcode → Settings → Platforms, or pass --simulator-device <name>." >&2
+      echo "    Available devices:" >&2
+      simctl_device_names | sed 's/^/      /' >&2
+      exit 2
+    fi
+    DEST="platform=iOS Simulator,name=$SIM_DEVICE"
+    echo "[ios] simulator: $SIM_DEVICE"
+  fi
 else
   if [ -n "$DEVICE" ]; then
     DEST="platform=iOS,id=$DEVICE"
@@ -102,7 +151,7 @@ echo "[ios] xcodegen generate..."
 if [ "$USE_SIMULATOR" = 1 ]; then
   echo "[ios] building $TARGET for simulator ($DEST, $CONFIGURATION)..."
   (cd "$SHELL" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
-    -configuration "$CONFIGURATION" -destination "$DEST" build)
+    -configuration "$CONFIGURATION" -destination "$DEST" -derivedDataPath "$DERIVED_DATA" build)
 elif [ -n "$DEVICE" ]; then
   SIGN_ARGS=""
   if [ -n "$TEAM" ]; then
@@ -111,12 +160,12 @@ elif [ -n "$DEVICE" ]; then
   echo "[ios] building $TARGET for device $DEVICE${TEAM:+ (team $TEAM)} ($CONFIGURATION)..."
   # shellcheck disable=SC2086
   (cd "$SHELL" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
-    -configuration "$CONFIGURATION" -destination "$DEST" -allowProvisioningUpdates \
+    -configuration "$CONFIGURATION" -destination "$DEST" -derivedDataPath "$DERIVED_DATA" -allowProvisioningUpdates \
     $SIGN_ARGS build)
 else
   echo "[ios] building $TARGET for generic device (unsigned, $CONFIGURATION)..."
   (cd "$SHELL" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
-    -configuration "$CONFIGURATION" -destination "$DEST" \
+    -configuration "$CONFIGURATION" -destination "$DEST" -derivedDataPath "$DERIVED_DATA" \
     CODE_SIGNING_ALLOWED=NO build)
 fi
 
@@ -126,9 +175,8 @@ if [ "$USE_SIMULATOR" = 1 ]; then
 else
   PRODUCT_DIR="$CONFIGURATION-iphoneos"
 fi
-APP=$(find "$HOME/Library/Developer/Xcode/DerivedData/FreePlayer-"* \
-  -path "*$PRODUCT_DIR/${TARGET}.app" -type d 2>/dev/null | head -1)
-[ -n "$APP" ] || { echo "==> built app not found" >&2; exit 3; }
+APP="$DERIVED_DATA/Build/Products/$PRODUCT_DIR/${TARGET}.app"
+[ -d "$APP" ] || { echo "==> built app not found at $APP" >&2; exit 3; }
 echo "==> $APP"
 
 # ── 7. pack an .ipa when requested (--ipa) ──
