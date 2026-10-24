@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Button, ModalShell } from '@/ui/components/index.js';
+import { Button, Modal } from '@/ui/components/index.js';
 import * as client from '@/core/client.js';
+import {
+  chunkFiles,
+  mergeImportResults,
+} from '@/features/metadata/importBatching.js';
 
 export default function ImportModal({ onClose, onComplete, importMode }) {
   const [step, setStep] = useState('select-source');
@@ -9,6 +13,8 @@ export default function ImportModal({ onClose, onComplete, importMode }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [errorDetails, setErrorDetails] = useState([]);
+  // Files already submitted during a batched import — drives the progress line.
+  const [progress, setProgress] = useState({ processed: 0, total: 0 });
   const startedRef = useRef(false);
 
   const handleSelectSource = useCallback(async () => {
@@ -39,17 +45,37 @@ export default function ImportModal({ onClose, onComplete, importMode }) {
     setStep('importing');
     setError('');
     setErrorDetails([]);
+
+    // Native importFiles rejects a payload over 1000 files ("bad import
+    // payload") while the scanner caps at 100k, so the scan result is submitted
+    // as serial batches. One call at a time keeps DB writes ordered and lets the
+    // wizard show how far it has got.
+    const batches = chunkFiles(files);
+    const results = [];
+    let processed = 0;
+    setProgress({ processed: 0, total: files.length });
     try {
-      const res = await client.library.importFiles({ files });
-      client.diagnostics.log('import-ui', 'info', `Import response: ${JSON.stringify(res)}`);
-      setResult(res);
-      if (res.error) {
-        setError(res.error);
-        setErrorDetails(res.errors || []);
+      for (let i = 0; i < batches.length; i += 1) {
+        const res = await client.library.importFiles({ files: batches[i] });
+        results.push(res);
+        processed += batches[i].length;
+        setProgress({ processed, total: files.length });
+        client.diagnostics.log(
+          'import-ui',
+          'info',
+          `Import batch ${i + 1}/${batches.length}: ${JSON.stringify({ imported: res?.imported, errors: Array.isArray(res?.errors) ? res.errors.length : 0 })}`,
+        );
+      }
+      const merged = mergeImportResults(results);
+      client.diagnostics.log('import-ui', 'info', `Import merged: ${JSON.stringify({ imported: merged.imported, errors: merged.errors.length, error: merged.error })}`);
+      setResult(merged);
+      if (merged.error) {
+        setError(merged.error);
+        setErrorDetails(merged.errors);
         setStep('error');
-      } else if (res.imported === 0 && res.errors.length > 0) {
-        setError(`All ${res.errors.length} files failed to import`);
-        setErrorDetails(res.errors);
+      } else if (merged.imported === 0 && merged.errors.length > 0) {
+        setError(`All ${merged.errors.length} files failed to import`);
+        setErrorDetails(merged.errors);
         setStep('error');
       } else {
         setStep('done');
@@ -57,7 +83,17 @@ export default function ImportModal({ onClose, onComplete, importMode }) {
     } catch (err) {
       console.error('Import error:', err);
       client.diagnostics.log('import-ui', 'error', `Import exception: ${err?.stack || err?.message || String(err)}`);
-      setError(err.message || 'Import failed');
+      // Batches before the failure may already have been written; report them
+      // instead of showing a bare failure that hides imported tracks.
+      const merged = mergeImportResults(results);
+      setResult(merged);
+      const baseMessage = err?.message || 'Import failed';
+      setError(
+        merged.imported > 0
+          ? `${baseMessage} (${merged.imported} of ${files.length} files imported before the failure)`
+          : baseMessage,
+      );
+      setErrorDetails(merged.errors);
       setStep('error');
     }
   };
@@ -72,7 +108,7 @@ export default function ImportModal({ onClose, onComplete, importMode }) {
 
 
   return (
-    <ModalShell
+    <Modal
       title="Import Music"
       onClose={onClose}
       // The wizard must not be dismissed while an import is running.
@@ -162,6 +198,9 @@ export default function ImportModal({ onClose, onComplete, importMode }) {
             <div className="import-state">
               <div className="loading-spinner" />
               <p>Importing tracks... This may take a moment.</p>
+              {progress.total > 0 && (
+                <p className="scan-hint mono">{progress.processed} / {progress.total} files</p>
+              )}
             </div>
           )}
 
@@ -250,6 +289,6 @@ export default function ImportModal({ onClose, onComplete, importMode }) {
             </>
           )}
         </div>
-    </ModalShell>
+    </Modal>
   );
 }
