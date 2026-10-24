@@ -2,19 +2,29 @@ FreePlayer — Third-Party Notices
 =================================
 Copyright (C) 2026 zprolab
 
-FreePlayer itself is licensed under the GNU General Public License v3 (see
-LICENSE.txt in this directory). The following third-party components are
-used by FreePlayer; their licenses are reproduced below.
+FreePlayer itself is licensed under the GNU General Public License, version 3
+or (at your option) any later version (GPL-3.0-or-later). The full license text
+is in LICENSE in this directory; the Corresponding Source for a released binary
+is described in SOURCE-DISTRIBUTION.md (also shipped in the app bundle).
 
-The components marked "bundled" ship inside the FreePlayer application
-binary. Components marked "referenced" are NOT bundled — they are optional
-fonts resolved from the user's own macOS installation and are listed for
-attribution only.
+The following third-party components are used by FreePlayer; their licenses are
+reproduced below.
+
+"Bundled" means the component ships inside the FreePlayer application (its
+minified code or data is part of the app). "Referenced" means it is not
+bundled: it is an optional font resolved from the user's own system. Data
+fetched from network services at the user's request is listed separately at the
+end — none of it is bundled or redistributed by FreePlayer.
+
+Build-only tools (Vite, Terser, Lightning CSS, ESLint, Vitest, XcodeGen,
+@resvg/resvg-js) are not part of the shipped application and are not listed.
 
 ----------------------------------------------------------------------------
-1. React and React DOM  (bundled, minified into the web assets)
+1. React, React DOM and Scheduler  (bundled, minified into the web assets)
+   Versions: react 19.2.8, react-dom 19.2.8, scheduler 0.27.0
    License: MIT
-   Source:  https://reactjs.org
+   Sources: https://react.dev
+            https://github.com/facebook/react/tree/main/packages/scheduler
 ----------------------------------------------------------------------------
 
 MIT License
@@ -139,3 +149,44 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+----------------------------------------------------------------------------
+3. Network data sources  (NOT bundled)
+----------------------------------------------------------------------------
+FreePlayer ships with no third-party music metadata, lyrics or artwork. Only
+after the user turns on the opt-in "Auto-Fetch Lyrics & Covers" setting does the
+app query these services for the track being played:
+
+- MusicBrainz (https://musicbrainz.org)
+  Core database data is CC0 (public-domain dedication). Supplementary data such
+  as tags and genres is CC BY-NC-SA 3.0: attribution to MusicBrainz is required
+  and commercial use is not allowed.
+
+- Cover Art Archive (https://coverartarchive.org)
+  A joint MusicBrainz / Internet Archive project. Cover images are contributed
+  for archival purposes and rights remain with the artists and labels; the
+  archive publishes them on a "use at your own risk" basis. FreePlayer stores a
+  copy in the user's local library on request. Do not redistribute them
+  commercially. Attribution: "Cover Art Archive" (coverartarchive.org).
+
+- LRCLIB (https://lrclib.net)
+  User-contributed lyrics. The text remains the property of its respective
+  rights holders; FreePlayer stores it locally for playback display and does not
+  redistribute it.
+
+- iTunes Search API (https://developer.apple.com/library/archive/documentation/
+  AudioVideo/Conceptual/iTuneSearchAPI/)
+  Search results and artwork URLs are provided by Apple and subject to Apple's
+  terms. FreePlayer downloads the artwork into the user's local library on
+  request.
+
+Requests originate from the user's own machine, carry a descriptive
+User-Agent, and are rate-limited per service where the service asks for it.
+
+----------------------------------------------------------------------------
+4. Platform components
+----------------------------------------------------------------------------
+The application links against macOS/iOS system frameworks (Cocoa, WebKit,
+AVFoundation, MediaPlayer, ServiceManagement, SQLite3, …) supplied by the
+operating system. SQLite is in the public domain. These components are not
+distributed with FreePlayer and need no notice here.
