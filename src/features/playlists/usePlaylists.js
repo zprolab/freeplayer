@@ -39,8 +39,9 @@ export function usePlaylists() {
 
   const handleCreatePlaylist = useCallback(async ({ name, description, trackIds }) => {
     try {
-      const result = await client.playlists.create({ name, description });
-      const playlistId = result.lastInsertRowid || result.id;
+      // The client seam resolves to the new row id (number) and rejects on
+      // failure — there is no result object to unwrap.
+      const playlistId = await client.playlists.create({ name, description });
 
       // Combine pendingAddTrack with selected track IDs (deduped) — copy the
       // caller's array, never mutate it in place.

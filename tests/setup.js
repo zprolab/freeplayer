@@ -37,7 +37,9 @@ global.window = {
     playEnd: async () => {},
     getSetting: async () => null,
     setSetting: async () => {},
-    createPlaylist: async () => ({ lastInsertRowid: 1 }),
+    // createPlaylist resolves to a bare row id (the host contract); returning a
+    // dict here is what let the wrong shape survive in the app for a release.
+    createPlaylist: async () => 1,
     getPlaylists: async () => [],
     getPlaylistTracks: async () => [],
     addToPlaylist: async () => {},

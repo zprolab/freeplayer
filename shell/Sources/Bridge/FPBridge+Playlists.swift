@@ -14,15 +14,21 @@ extension FPBridge {
         }
 
         core.register("createPlaylist") { call in
+            // Reply contract: a BARE JSON number (the new rowid), never a dict.
+            // The renderer's client seam accepts only `typeof id === 'number'`
+            // and rejects anything else, so the old ["lastInsertRowid": …]
+            // dict made every create throw while the row had already been
+            // written (P0-1 in the 2026-10 code review). Errors go through
+            // reject(), which the renderer surfaces as a rejected promise.
             let d = call.args.first as? [String: Any] ?? [:]
             guard let name = d["name"] as? String, !name.isEmpty, name.count <= 512,
-                  (d["description"] as? String ?? "").count <= 4096 else { call.reply(["lastInsertRowid": 0, "error": "invalid playlist"]); return }
+                  (d["description"] as? String ?? "").count <= 4096 else { call.reject("invalid playlist"); return }
             let newId = Database.createPlaylist(name, d["description"] as? String)
             guard newId > 0 else {
-                call.reply(["lastInsertRowid": 0, "error": "could not create playlist"])
+                call.reject("could not create playlist")
                 return
             }
-            call.reply(["lastInsertRowid": NSNumber(value: newId)])
+            call.reply(NSNumber(value: newId))
         }
 
         core.register("renamePlaylist") { call in

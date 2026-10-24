@@ -110,13 +110,22 @@ export const tracks = {
 export const playlists = {
   list: () => call('getPlaylists'),
   tracks: (playlistId) => call('getPlaylistTracks', playlistId),
-  /** Resolves to the NEW playlist's row id. See the check below. */
+  /**
+   * Resolves to the NEW playlist's row id.
+   *
+   * The host contract is exactly one shape: success replies with a bare
+   * NSNumber rowid (JSON number), failure rejects the bridge call. There is no
+   * dict, no `{ lastInsertRowid }` wrapper and no success flag — the host used
+   * to reply each of those at different times while every call site unwrapped
+   * a different shape, so creating a playlist silently never applied to the
+   * UI. The check below is the one defensive stop: anything that is not a
+   * positive integer id fails loudly instead of addressing the wrong row.
+   */
   async create(data) {
     const id = await call('createPlaylist', data);
     // The host once returned an exec success flag here, which the bridge wrapped
     // as NSNumber and serialised to JSON `true`; callers read it as a row id, so
-    // `true` became id 1 and every playlist's tracks landed in playlist 1. Fail
-    // loudly instead of writing to the wrong playlist.
+    // `true` became id 1 and every playlist's tracks landed in playlist 1.
     if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
       throw new Error(`createPlaylist returned ${JSON.stringify(id)} where a row id was expected`);
     }
