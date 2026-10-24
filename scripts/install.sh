@@ -28,5 +28,13 @@ fi
 echo "[install] installing to $TARGET/FreePlayer.app"
 rm -rf "$TARGET/FreePlayer.app"
 ditto "$APP" "$TARGET/FreePlayer.app"
-codesign --force --sign - "$TARGET/FreePlayer.app" >/dev/null 2>&1 || true
+# bundle.sh already signed with the hardened runtime; a plain copy keeps that
+# signature. Only re-sign when the copy broke it — and then keep the same
+# --options runtime, because dropping it silently downgraded the installed app
+# (and `|| true` hid any signing failure).
+if ! codesign --verify --deep --strict "$TARGET/FreePlayer.app" >/dev/null 2>&1; then
+  echo "[install] re-signing (hardened runtime, ad-hoc)"
+  codesign --force --sign - --options runtime "$TARGET/FreePlayer.app"
+fi
+codesign --verify --deep --strict "$TARGET/FreePlayer.app"
 echo "==> installed: $TARGET/FreePlayer.app"
