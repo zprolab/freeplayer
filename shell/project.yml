@@ -23,10 +23,17 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           rsync -a --delete "$SRCROOT/../dist/" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web/"
+          # GPLv3 and the bundled MIT notice must accompany the binary. The
+          # texts are embedded in the web bundle too (in-app About dialog),
+          # but the files keep the .app bundle self-contained.
+          cp "$SRCROOT/../LICENSE" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LICENSE"
+          cp "$SRCROOT/../THIRD-PARTY-NOTICES.txt" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/THIRD-PARTY-NOTICES.txt"
+          cp "$SRCROOT/../SOURCE-DISTRIBUTION.md" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SOURCE-DISTRIBUTION.md"
     info:
       path: Info-iOS.plist
       properties:
         CFBundleDisplayName: FreePlayer
+        NSHumanReadableCopyright: "Copyright © 2026 zprolab. FreePlayer is free software under the GNU GPL v3 or later."
         CFBundleShortVersionString: ${FP_BUILD_VERSION}
         CFBundleVersion: ${FP_BUILD_VERSION}
         UILaunchScreen: {}
@@ -73,10 +80,17 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           rsync -a --delete "$SRCROOT/../dist/" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web/"
+          # GPLv3 and the bundled MIT notice must accompany the binary. The
+          # texts are embedded in the web bundle too (in-app About dialog),
+          # but the files keep the .app bundle self-contained.
+          cp "$SRCROOT/../LICENSE" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LICENSE"
+          cp "$SRCROOT/../THIRD-PARTY-NOTICES.txt" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/THIRD-PARTY-NOTICES.txt"
+          cp "$SRCROOT/../SOURCE-DISTRIBUTION.md" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SOURCE-DISTRIBUTION.md"
     info:
       path: Info-iPhone.plist
       properties:
         CFBundleDisplayName: FreePlayer
+        NSHumanReadableCopyright: "Copyright © 2026 zprolab. FreePlayer is free software under the GNU GPL v3 or later."
         CFBundleShortVersionString: ${FP_BUILD_VERSION}
         CFBundleVersion: ${FP_BUILD_VERSION}
         UILaunchScreen: {}

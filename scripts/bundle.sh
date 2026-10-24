@@ -51,7 +51,12 @@ strip -x "$BUNDLE/Contents/MacOS/FreePlayer"
 echo "[bundle] stripped binary: $(du -h "$BUNDLE/Contents/MacOS/FreePlayer" | cut -f1)"
 cp -R "$DIST"/. "$BUNDLE/Contents/Resources/web/"
 cp "$SHELL/FreePlayer.icns" "$BUNDLE/Contents/Resources/FreePlayer.icns"
+# GPLv3 and the MIT notice must accompany every copy of the binary; the same
+# texts are embedded in the web bundle for the in-app About dialog, but shipping
+# the files keeps the .app compliant on its own (and matches SOURCE-DISTRIBUTION).
 cp "$ROOT/LICENSE" "$BUNDLE/Contents/Resources/LICENSE"
+cp "$ROOT/THIRD-PARTY-NOTICES.txt" "$BUNDLE/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+cp "$ROOT/SOURCE-DISTRIBUTION.md" "$BUNDLE/Contents/Resources/SOURCE-DISTRIBUTION.md"
 cp "$SHELL/Info.plist" "$BUNDLE/Contents/Info.plist"
 
 # ── 5. build version: <pkg.version> on tag builds, else <version>-<git-hash> ──
