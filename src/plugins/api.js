@@ -23,13 +23,20 @@ function makeRateLimit() {
   };
 }
 
-// Host integration (Task 10 Step 5b): player/events/audio come from the app
-// runtime via window.__fpRuntimeState when the caller passes null — App.jsx
-// writes the real bridge there so lazily-activated plugins always see a live
-// player, event bus and audio source without rebuilding the api.
-function runtimeBridge() {
-  return (typeof window !== 'undefined' && window.__fpRuntimeState) || {};
-}
+// Host integration: App.jsx passes a LIVE bridge object whose player/audio/
+// events methods dereference the current handlers and event bus when called.
+// There is deliberately no global fallback — a `window.__fpRuntimeState` relay
+// meant every plugin call was also a lookup through a window slot that App had
+// to keep in sync. When deps are absent (unit tests, plain web build) the api
+// degrades to inert noops instead of throwing at activation time.
+const noop = () => {};
+const NOOP_PLAYER = {
+  getState: () => ({ isPlaying: false, currentTime: 0, duration: 0 }),
+  getTrack: () => null,
+  play: noop, pause: noop, seek: noop, next: noop, previous: noop, setVolume: noop,
+};
+const NOOP_EVENTS = { on: noop, off: noop, removeOwner: noop };
+const NOOP_AUDIO = { getSource: () => null };
 
 // api.settings.* must never reach the global settings table: a plugin with
 // settings:read could otherwise read other plugins' secrets
@@ -48,15 +55,9 @@ export function createPluginApi(pluginId, granted, deps) {
     if (!rate()) return Promise.reject(new Error('rate limit'));
     return Promise.resolve().then(() => method(...args));
   };
-  const rt = runtimeBridge();
-  const noop = () => {};
-  const player = deps.player || rt.player || {
-    getState: () => ({ isPlaying: false, currentTime: 0, duration: 0 }),
-    getTrack: () => null,
-    play: noop, pause: noop, seek: noop, next: noop, previous: noop, setVolume: noop,
-  };
-  const events = deps.events || rt.events || { on: noop, off: noop, removeOwner: noop };
-  const audio = (deps.bridge && deps.bridge.audio) || rt.audio || { getSource: () => null };
+  const player = deps.player || NOOP_PLAYER;
+  const events = deps.events || NOOP_EVENTS;
+  const audio = deps.audio || (deps.bridge && deps.bridge.audio) || NOOP_AUDIO;
   return {
     http: {
       getJson: (url) => deps.bridge.http.getJson(url),

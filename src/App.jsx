@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from '@/ui/shell/Sidebar.jsx';
 import PlayerBar from '@/features/playback/ui/PlayerBar.jsx';
+import PlaybackErrorNotice from '@/features/playback/ui/PlaybackErrorNotice.jsx';
 import MobileTabBar from '@/ui/shell/MobileTabBar.jsx';
 import ImportModal from '@/features/metadata/ui/ImportModal.jsx';
 import PlaylistModal from '@/features/playlists/ui/PlaylistModal.jsx';
@@ -26,15 +27,25 @@ import { createPluginApi } from '@/plugins/api.js';
 import { createEventBus } from '@/plugins/hooks.js';
 import { IconButton } from '@/ui/components/index.js';
 import * as client from '@/core/client.js';
-import { KEYS } from '@/core/settings.js';
+import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings.js';
 
 // Plugin runtime singleton: registry + metadata registry assembled lazily on
-// first use. Player/audio/events are resolved per plugin activation via
-// window.__fpRuntimeState (written below), so lazily-activated plugins always
-// see the live player bridge.
+// first use. The player/audio/events deps it receives are a STABLE live object
+// built by App (below): every method dereferences the current refs when called,
+// so a plugin activated minutes later still acts on live playback state and
+// handlers without the runtime being rebuilt.
 let pluginRuntime = null;
 
-async function getPluginRuntime() {
+// createPluginApi scopes plugin settings to `<pluginId>.<settingKey>` before
+// they reach the app adapter. Plugin ids are validated as
+// [a-z0-9][a-z0-9-]{1,63} (no dots), so the first dot is the boundary.
+function splitPluginSettingKey(scopedKey) {
+  const dot = scopedKey.indexOf('.');
+  if (dot < 0) return [scopedKey, ''];
+  return [scopedKey.slice(0, dot), scopedKey.slice(dot + 1)];
+}
+
+async function getPluginRuntime(liveBridge) {
   if (pluginRuntime) return pluginRuntime;
   const loader = createLoader({
     readFile: (pluginId, relPath) => client.plugins.readFile(pluginId, relPath),
@@ -54,19 +65,22 @@ async function getPluginRuntime() {
           updateTrack: (id, fields) => client.tracks.update({ id, ...fields }),
           removeLyrics: (id) => client.lyrics.remove(id),
         },
-        audio: null, // provided by App via window.__fpRuntimeState (Step 5b)
       },
-      player: null, // provided by App via window.__fpRuntimeState (Step 5b)
+      player: liveBridge.player,
+      audio: liveBridge.audio,
+      events: liveBridge.events,
       settings: {
         get: (key) => client.settings.get(key),
         set: (key, value) => client.settings.set(key, value),
       },
       pluginSettings: {
-        get: (key) => client.settings.get(`plugin.${key}`),
-        set: (key, value) => client.settings.set(`plugin.${key}`, JSON.stringify(value)),
+        // The plugin settings codec (core/settings.js) is the only place that
+        // encodes/decodes a plugin setting — the page and plugins therefore
+        // agree on types and strings arrive unquoted.
+        get: (scopedKey) => readPluginSetting(...splitPluginSettingKey(scopedKey)),
+        set: (scopedKey, value) => writePluginSetting(...splitPluginSettingKey(scopedKey), value),
       },
       log: (id, level, msg) => { console.warn(`[plugin:${id}]`, level, msg); client.diagnostics.log(id, level, msg); },
-      events: null, // provided by App via window.__fpRuntimeState (Step 5b)
     }),
     onDenied: (pluginId, key) => console.warn(`[plugin:${pluginId}] permission denied: ${key}`),
   });
@@ -125,41 +139,52 @@ export default function App() {
     tiers: visualizerQualityTiers,
   } = useVisualizerQuality();
 
-  // Plugin bridge: real player/audio/events are written into
-  // window.__fpRuntimeState and read lazily by createPluginApi per activation.
-  // pluginBridgeRef.current is re-assigned every render, so the closures below
-  // must dereference it at call time — never snapshotted at mount (F1).
+  // Plugin bridge: player/audio/events handed to the plugin runtime. The refs
+  // below are re-assigned every render, and liveBridge dereferences them when
+  // CALLED, so the bridge always reflects the current state/handlers without
+  // being rebuilt or relayed through a window global.
   const stateRef = useRef(state);
   stateRef.current = state;
-  const eventBusRef = useRef(createEventBus());
+  // One bus per App instance, created on first use. `useRef(createEventBus())`
+  // built a NEW bus on every render and kept only the first, so plugins could
+  // subscribe to an object nobody emitted on. The getter is called from effects
+  // and bridge callbacks — never during render — so it both keeps the identity
+  // and avoids writing a ref in the render phase.
+  const eventBusRef = useRef(null);
+  const eventBus = () => {
+    if (!eventBusRef.current) eventBusRef.current = createEventBus();
+    return eventBusRef.current;
+  };
   const registryRef = useRef(null);
   registryRef.current = pluginRuntime?.registry;
   const pluginBridgeRef = useRef({});
   pluginBridgeRef.current = { state, togglePlayPause, handleNext, handlePrev, handleSeek, handleVolumeChange, audioRef };
 
-  useEffect(() => {
-    window.__fpRuntimeState = {
-      player: {
-        getState: () => pluginBridgeRef.current.state,
-        getTrack: () => pluginBridgeRef.current.state.currentTrack,
-        play: () => { if (!pluginBridgeRef.current.state.isPlaying) pluginBridgeRef.current.togglePlayPause(); },
-        pause: () => { if (pluginBridgeRef.current.state.isPlaying) pluginBridgeRef.current.togglePlayPause(); },
-        seek: (t) => pluginBridgeRef.current.handleSeek(t),
-        next: () => pluginBridgeRef.current.handleNext(),
-        previous: () => pluginBridgeRef.current.handlePrev(),
-        setVolume: (v) => pluginBridgeRef.current.handleVolumeChange(v),
-      },
-      audio: { getSource: () => (pluginBridgeRef.current.audioRef.current ? pluginBridgeRef.current.audioRef.current.src : null) },
-      events: eventBusRef.current,
-    };
-  }, []);
+  const liveBridge = useMemo(() => ({
+    player: {
+      getState: () => pluginBridgeRef.current.state,
+      getTrack: () => pluginBridgeRef.current.state.currentTrack,
+      play: () => { if (!pluginBridgeRef.current.state.isPlaying) pluginBridgeRef.current.togglePlayPause(); },
+      pause: () => { if (pluginBridgeRef.current.state.isPlaying) pluginBridgeRef.current.togglePlayPause(); },
+      seek: (t) => pluginBridgeRef.current.handleSeek(t),
+      next: () => pluginBridgeRef.current.handleNext(),
+      previous: () => pluginBridgeRef.current.handlePrev(),
+      setVolume: (v) => pluginBridgeRef.current.handleVolumeChange(v),
+    },
+    audio: { getSource: () => (pluginBridgeRef.current.audioRef.current ? pluginBridgeRef.current.audioRef.current.src : null) },
+    events: {
+      on: (channel, cb, ownerId) => eventBus().on(channel, cb, ownerId),
+      off: (channel, cb) => eventBus().off(channel, cb),
+      removeOwner: (ownerId) => eventBus().removeOwner(ownerId),
+    },
+  }), []);
 
   // Plugin runtime: registry + metadata registry (auto-fetch pipeline).
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const rt = await getPluginRuntime();
+        const rt = await getPluginRuntime(liveBridge);
         if (cancelled) return;
         setPluginRuntime(rt);
         rt.registry.subscribe('trackChanged', (track) => {
@@ -174,7 +199,7 @@ export default function App() {
       }
     })();
     return () => { cancelled = true; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [liveBridge, dispatch]);
 
   // Forward playback/track state to plugin listeners (api.events) and to the
   // registry (lazy-activation hooks onTrackChanged / onPlaybackChanged).
@@ -182,7 +207,7 @@ export default function App() {
   // cause spurious re-emits; the ref always holds the latest instance.
   useEffect(() => {
     if (!state.currentTrack) return;
-    window.__fpRuntimeState?.events?.emit('trackChanged', state.currentTrack);
+    eventBus().emit('trackChanged', state.currentTrack);
     registryRef.current?.emit('trackChanged', state.currentTrack);
   }, [state.currentTrack]);
 
@@ -190,11 +215,14 @@ export default function App() {
     const payload = {
       isPlaying: state.isPlaying, currentTime: state.currentTime, duration: state.duration,
     };
-    window.__fpRuntimeState?.events?.emit('playbackChanged', payload);
+    eventBus().emit('playbackChanged', payload);
     registryRef.current?.emit('playbackChanged', payload);
   }, [state.isPlaying, state.currentTime, state.duration]);
 
-  // macOS menu bar: actions pushed from the native menu (Playback/View/File)
+  // macOS menu bar: the native menu runs JS in the page
+  // (`try { window.__freeplayerMenuAction('view-stats') }`, AppDelegate.swift),
+  // so this window slot is the actual native -> renderer channel, not an
+  // internal relay. It has to stay a global.
   useEffect(() => {
     const actionRef = {
       playpause: togglePlayPause,
@@ -220,9 +248,14 @@ export default function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keyboard shortcuts
+  const dialogOpen = Boolean(state.importModalOpen || state.playlistModal || eqPanelOpen);
   useEffect(() => {
     const MODES = ['waveform', 'spectrogram', 'off'];
     const onKey = (e) => {
+      // A dialog owns the keyboard while it is open. Focus usually sits inside
+      // it (the Modal traps it), but the shortcut listener is on window, so
+      // Space/V would otherwise toggle playback BEHIND the dialog.
+      if (dialogOpen) return;
       // Don't hijack keys aimed at a control: Space on a focused SELECT opens
       // the dropdown (and used to also toggle playback), on a BUTTON it
       // activates the button. Editable content is excluded too.
@@ -246,7 +279,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dispatch, togglePlayPause, state.visualizerMode]);
+  }, [dispatch, togglePlayPause, state.visualizerMode, dialogOpen]);
 
   // Tray menu playback control — use ref to avoid listener leak on re-renders
   const playbackHandlersRef = useRef({ togglePlayPause, handleNext, handlePrev });
@@ -261,7 +294,10 @@ export default function App() {
         case 'previous': h.handlePrev(); break;
       }
     };
-    client.playback.onControl(handler);
+    // client.on returns the only way to detach (the bridge has no off), so the
+    // effect must hand it back — otherwise a StrictMode/HMR remount leaves the
+    // old handler registered.
+    return client.playback.onControl(handler);
   }, []); // register once; ref always has latest handlers
 
   // Equalizer: init from DB once, apply live curve changes
@@ -284,7 +320,7 @@ export default function App() {
   }, [dispatch]);
 
   useEffect(() => {
-    client.equalizer.onChange((s) => eqHandlerRef.current(s));
+    return client.equalizer.onChange((s) => eqHandlerRef.current(s));
   }, []);
 
   // Appearance: Classic / Unified layout (defaults to Unified). Settings writes
@@ -314,6 +350,118 @@ useEffect(() => {
     // freeze at the initial [] and show an empty library forever.
   }, [state.tracks, state.activePlaylistId, state.playlistTracks, state.sortBy, state.sortDir]);
 
+  // ── Stable props for MainContent ─────────────────────────────────────────
+  // App re-renders on every timeupdate (~4/s while playing), and every inline
+  // handler became a new function identity on each of those renders. memo()
+  // inside Library compares props identity, so `onSort`/`onTracksChanged`
+  // changing meant the whole track table re-rendered for a clock tick. These
+  // callbacks are what the memo needs to stay effective; the grouped objects
+  // below keep the shape MainContent already expects.
+  const navigate = useCallback((view) => dispatch({ type: 'SET', payload: { view } }), [dispatch]);
+  const openImport = useCallback(() => dispatch({ type: 'SET', payload: { importModalOpen: true } }), [dispatch]);
+  const closeImport = useCallback(() => dispatch({ type: 'SET', payload: { importModalOpen: false } }), [dispatch]);
+  const closePlaylistModal = useCallback(() => dispatch({ type: 'SET', payload: { playlistModal: null, pendingAddTrack: null } }), [dispatch]);
+  const openCreatePlaylist = useCallback(() => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'create', playlist: null } } }), [dispatch]);
+  const openRenamePlaylist = useCallback((playlist) => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'rename', playlist } } }), [dispatch]);
+  const openEditPlaylist = useCallback((playlist) => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'edit', playlist } } }), [dispatch]);
+  const toggleSidebar = useCallback(
+    () => handleSidebarCollapsedChange(!state.sidebarCollapsed),
+    [handleSidebarCollapsedChange, state.sidebarCollapsed],
+  );
+
+  const onTracksChanged = useCallback(() => {
+    if (state.activePlaylistId === null) loadTracks();
+    else handleSelectPlaylist(state.activePlaylistId);
+  }, [state.activePlaylistId, loadTracks, handleSelectPlaylist]);
+
+  const onSort = useCallback((col) => {
+    // Same column toggles direction; a new column starts at its natural order.
+    if (state.sortBy === col) {
+      dispatch({ type: 'SET', payload: { sortDir: state.sortDir === 'ASC' ? 'DESC' : 'ASC' } });
+    } else {
+      dispatch({ type: 'SET', payload: { sortBy: col, sortDir: (col === 'title' || col === 'artist') ? 'ASC' : 'DESC' } });
+    }
+  }, [dispatch, state.sortBy, state.sortDir]);
+
+  const onLibraryDirChange = useCallback((dir) => {
+    dispatch({ type: 'SET', payload: { libraryDir: dir } });
+    // The library changed — drop stale tracks so the list reflects the new
+    // directory instead of erroring on play.
+    dispatch({ type: 'SET', payload: { tracks: [], currentTrack: null, queue: [], queueIndex: -1 } });
+    loadTracks();
+  }, [dispatch, loadTracks]);
+
+  const onPlayModeChange = useCallback((m) => {
+    // Entering shuffle must seed the play order: the reducer only clears the
+    // stored order when *leaving* shuffle, so without this the empty order made
+    // computeNextIndex fall back to the queue and "shuffle" played the list in
+    // its stored order.
+    if (m === 'shuffle' && state.queue.length > 0) {
+      dispatch({
+        type: 'SET_SHUFFLED_QUEUE',
+        payload: buildShuffleOrder(state.queue, state.currentTrack?.id),
+      });
+    }
+    dispatch({ type: 'SET_PLAY_MODE', payload: m });
+  }, [dispatch, state.queue, state.currentTrack]);
+
+  const dismissPlaybackError = useCallback(
+    () => dispatch({ type: 'SET_PLAYBACK_ERROR', payload: null }),
+    [dispatch],
+  );
+
+  const openEq = useCallback(() => {
+    // iOS is a single-window app: the EQ renders in a sheet instead of a native
+    // window (openEq is a no-op there).
+    client.shell.platform()
+      .then((p) => (p === 'ios' ? setEqPanelOpen(true) : client.equalizer.open()))
+      .catch(() => client.equalizer.open());
+  }, []);
+
+  const playerProps = useMemo(() => ({
+    onTogglePlay: togglePlayPause,
+    onNext: handleNext,
+    onPrev: handlePrev,
+    onSeek: handleSeek,
+    playTrackFromList,
+    audioElement: audioRef.current,
+    // audioRef is a stable ref object; its .current is read here and re-read by
+    // App only when playback state changes, which is when this memo can rerun.
+  }), [togglePlayPause, handleNext, handlePrev, handleSeek, playTrackFromList, audioRef]);
+
+  const libraryProps = useMemo(() => ({ onTracksChanged, onSort }), [onTracksChanged, onSort]);
+
+  const settingsProps = useMemo(() => ({
+    onImportModeChange: handleImportModeChange,
+    onLibraryDirChange,
+    onDefaultVolumeChange: handleDefaultVolumeChange,
+    onDefaultVisualizerChange: handleDefaultVisualizerChange,
+    qualityTier: visualizerQualityTier,
+    qualityTiers: visualizerQualityTiers,
+    onQualityChange: changeVisualizerQuality,
+    onResetDatabase: handleResetDatabase,
+  }), [
+    handleImportModeChange, onLibraryDirChange, handleDefaultVolumeChange,
+    handleDefaultVisualizerChange, visualizerQualityTier, visualizerQualityTiers,
+    changeVisualizerQuality, handleResetDatabase,
+  ]);
+
+  const playlistsProps = useMemo(() => ({
+    onAddToPlaylist: handleAddToPlaylist,
+    onRemoveFromPlaylist: handleRemoveFromPlaylist,
+    onCreatePlaylistForTrack: handleOpenCreateForTrack,
+    onSelectPlaylist: handleSelectPlaylist,
+  }), [handleAddToPlaylist, handleRemoveFromPlaylist, handleOpenCreateForTrack, handleSelectPlaylist]);
+
+  const pluginsProps = useMemo(() => ({ runtime: pluginRuntime, meta }), [pluginRuntime, meta]);
+
+  const playlistModalMode = state.playlistModal?.mode;
+  const playlistSubmit = useMemo(() => {
+    if (playlistModalMode === 'create') return handleCreatePlaylist;
+    if (playlistModalMode === 'rename') return handleRenamePlaylist;
+    return handleUpdatePlaylistTracks;
+  }, [playlistModalMode, handleCreatePlaylist, handleRenamePlaylist, handleUpdatePlaylistTracks]);
+
   if (state.isLoading) {
     return <AppLoading />;
   }
@@ -322,66 +470,28 @@ useEffect(() => {
     <div className={`app${state.sidebarCollapsed ? ' app--sidebar-collapsed' : ''}`}>
       <Sidebar
         currentView={state.view}
-        onNavigate={(v) => dispatch({ type: 'SET', payload: { view: v } })}
+        onNavigate={navigate}
         trackCount={state.tracks.length}
-        onImport={() => dispatch({ type: 'SET', payload: { importModalOpen: true } })}
+        onImport={openImport}
         playlists={state.playlists}
         activePlaylistId={state.activePlaylistId}
         onSelectPlaylist={handleSelectPlaylist}
-        onCreatePlaylist={() => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'create', playlist: null } } })}
-        onRenamePlaylist={(playlist) => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'rename', playlist } } })}
-        onEditPlaylist={(playlist) => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'edit', playlist } } })}
+        onCreatePlaylist={openCreatePlaylist}
+        onRenamePlaylist={openRenamePlaylist}
+        onEditPlaylist={openEditPlaylist}
         onDeletePlaylist={handleDeletePlaylist}
         collapsed={state.sidebarCollapsed}
-        onToggleCollapse={() => handleSidebarCollapsedChange(!state.sidebarCollapsed)}
+        onToggleCollapse={toggleSidebar}
       />
       <MainContent
         state={state}
         dispatch={dispatch}
         displayedTracks={displayedTracks}
-        player={{
-          onTogglePlay: togglePlayPause,
-          onNext: handleNext,
-          onPrev: handlePrev,
-          onSeek: handleSeek,
-          playTrackFromList,
-          audioElement: audioRef.current,
-        }}
-        library={{
-          onTracksChanged: state.activePlaylistId === null
-            ? loadTracks
-            : () => handleSelectPlaylist(state.activePlaylistId),
-          onSort: (col) => {
-            if (state.sortBy === col) {
-              dispatch({ type: 'SET', payload: { sortDir: state.sortDir === 'ASC' ? 'DESC' : 'ASC' } });
-            } else {
-              dispatch({ type: 'SET', payload: { sortBy: col, sortDir: (col === 'title' || col === 'artist') ? 'ASC' : 'DESC' } });
-            }
-          },
-        }}
-        settings={{
-          onImportModeChange: handleImportModeChange,
-          // Minor-1: the library changed — drop stale tracks so the list
-          // reflects the new directory instead of erroring on play.
-          onLibraryDirChange: (dir) => {
-            dispatch({ type: 'SET', payload: { libraryDir: dir } });
-            dispatch({ type: 'SET', payload: { tracks: [], currentTrack: null, queue: [], queueIndex: -1 } });
-            loadTracks();
-          },
-          onDefaultVolumeChange: handleDefaultVolumeChange,
-          onDefaultVisualizerChange: handleDefaultVisualizerChange,
-          qualityTier: visualizerQualityTier,
-          qualityTiers: visualizerQualityTiers,
-          onQualityChange: changeVisualizerQuality,
-          onResetDatabase: handleResetDatabase,
-        }}
-        playlists={{
-          onAddToPlaylist: handleAddToPlaylist,
-          onRemoveFromPlaylist: handleRemoveFromPlaylist,
-          onCreatePlaylistForTrack: handleOpenCreateForTrack,
-          onSelectPlaylist: handleSelectPlaylist,
-        }}
-        plugins={{ runtime: pluginRuntime, meta }}
+        player={playerProps}
+        library={libraryProps}
+        settings={settingsProps}
+        playlists={playlistsProps}
+        plugins={pluginsProps}
       />
 
       <PlayerBar
@@ -396,37 +506,27 @@ useEffect(() => {
         volume={state.volume}
         onVolumeChange={handleVolumeChange}
         playMode={state.playMode}
-        onPlayModeChange={(m) => {
-          // Entering shuffle must seed the play order: the reducer only clears
-          // the stored order when *leaving* shuffle, so without this the empty
-          // order made computeNextIndex fall back to the queue and "shuffle"
-          // played the list in its stored order.
-          if (m === 'shuffle' && state.queue.length > 0) {
-            dispatch({
-              type: 'SET_SHUFFLED_QUEUE',
-              payload: buildShuffleOrder(state.queue, state.currentTrack?.id),
-            });
-          }
-          dispatch({ type: 'SET_PLAY_MODE', payload: m });
-        }}
+        onPlayModeChange={onPlayModeChange}
         eqEnabled={state.eqEnabled}
-        onOpenEq={() => {
-          // iOS is a single-window app: the EQ renders in a sheet instead of
-          // a native window (openEq is a no-op there).
-          client.shell.platform()
-            .then((p) => (p === 'ios' ? setEqPanelOpen(true) : client.equalizer.open()))
-            .catch(() => client.equalizer.open());
-        }}
+        onOpenEq={openEq}
+      />
+
+      {/* Playback failures (missing file / undecodable codec) used to be
+          console-only while the UI kept pretending to play. The reducer owns
+          the error; this banner is the visible half and sits above PlayerBar. */}
+      <PlaybackErrorNotice
+        error={state.playbackError}
+        onDismiss={dismissPlaybackError}
       />
 
       <MobileTabBar
         currentView={state.view}
-        onNavigate={(v) => dispatch({ type: 'SET', payload: { view: v } })}
+        onNavigate={navigate}
       />
 
       {state.importModalOpen && (
         <ImportModal
-          onClose={() => dispatch({ type: 'SET', payload: { importModalOpen: false } })}
+          onClose={closeImport}
           onComplete={handleImportComplete}
           importMode={state.importMode}
         />
@@ -437,12 +537,8 @@ useEffect(() => {
           mode={state.playlistModal.mode}
           playlist={state.playlistModal.playlist}
           allTracks={state.tracks}
-          onClose={() => dispatch({ type: 'SET', payload: { playlistModal: null, pendingAddTrack: null } })}
-          onSubmit={
-            state.playlistModal.mode === 'create' ? handleCreatePlaylist :
-            state.playlistModal.mode === 'rename' ? handleRenamePlaylist :
-            handleUpdatePlaylistTracks
-          }
+          onClose={closePlaylistModal}
+          onSubmit={playlistSubmit}
         />
       )}
 
