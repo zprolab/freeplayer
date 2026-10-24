@@ -58,11 +58,21 @@ final class BridgeHandler: NSObject, WKScriptMessageHandler {
         let args = body["args"] as? [Any] ?? []
 
         func reply(_ mid: NSNumber, _ obj: Any?) {
+            // A non-finite NSNumber (NaN/±Infinity) is not valid JSON:
+            // JSONSerialization raises NSInvalidArgumentException — an ObjC
+            // exception that `try?` cannot catch — and the process aborts.
+            // Any numeric reply could carry one (e.g. a NaN duration or gain),
+            // so degrade it to null instead of crashing the shell.
+            var value = obj
+            if let num = value as? NSNumber, !num.doubleValue.isFinite {
+                NSLog("[shell] reply: non-finite number sent to renderer, replying null (id=%@)", mid)
+                value = NSNull()
+            }
             let json: String
-            if obj == nil || obj is NSNull {
+            if value == nil || value is NSNull {
                 json = "null"
             } else {
-                let data = try? JSONSerialization.data(withJSONObject: obj as Any, options: [.fragmentsAllowed])
+                let data = try? JSONSerialization.data(withJSONObject: value as Any, options: [.fragmentsAllowed])
                 guard let data, let s = String(data: data, encoding: .utf8) else { NSLog("[shell] reply failed for %@", mid); return }
                 json = s
             }
@@ -71,7 +81,7 @@ final class BridgeHandler: NSObject, WKScriptMessageHandler {
                 NSLog("[shell] reply: json encoding failed for %@", mid)
                 return
             }
-            DebugLog.file("BRIDGE_REPLY id=\(mid.int64Value) method=\(method) bytes=\(json.utf8.count) from=\(Self.summarise(obj))")
+            DebugLog.file("BRIDGE_REPLY id=\(mid.int64Value) method=\(method) bytes=\(json.utf8.count) from=\(Self.summarise(value))")
             webView.evaluateJavaScript("window.freeplayer._resolve(\(mid.int64Value), \(json))")
         }
 

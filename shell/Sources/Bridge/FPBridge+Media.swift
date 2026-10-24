@@ -118,10 +118,13 @@ extension FPBridge {
               let audioPath = track["file_path"] as? String else {
             call.reply(["success": false]); return
         }
+        // Size guard BEFORE decoding: Data(base64Encoded:) allocates ~3/4 of
+        // the string length first, so checking the decoded size afterwards let
+        // an oversize payload allocate before it was rejected. The constants
+        // are unchanged (7 MiB base64 text → 5 MiB decoded image).
+        if b64.count > 7 * 1024 * 1024 { call.reply(["success": false]); return }
         guard let img = Data(base64Encoded: b64) else { call.reply(["success": false]); return }
-        if b64.count > 7 * 1024 * 1024 || img.count > 5 * 1024 * 1024 {
-            call.reply(["success": false]); return
-        }
+        if img.count > 5 * 1024 * 1024 { call.reply(["success": false]); return }
         // CGImage validation + JPEG re-encode
         guard let src = CGImageSourceCreateWithData(img as CFData, nil),
               let srcType = CGImageSourceGetType(src),
