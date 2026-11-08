@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Keeps a detailed, human-readable playback and bridge log for troubleshooting.",
   "author": "zprolab",
+  "icon": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M6 12h3l2-4 3 8 2-4h2\"/></svg>",
   "apiVersion": 1,
   "main": "main.js",
   "activationEvents": ["track:changed", "playback:changed"],

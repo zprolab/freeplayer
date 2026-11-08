@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { BUILTIN_PLUGINS } from '../../src/plugins/builtin';
 import { validateManifest } from '../../src/plugins/manifest';
 import { createLoader } from '../../src/plugins/loader';
+import diagnosticsManifest from '../../src/plugins/builtin/diagnostics/manifest.json';
 
 describe('BUILTIN_PLUGINS', () => {
   it('entries carry id/manifestRaw/builtin/module with a valid manifest', () => {
@@ -13,6 +14,21 @@ describe('BUILTIN_PLUGINS', () => {
       expect(typeof p.module.activate).toBe('function');
     }
   });
+  it('all builtin icons share the same 24px outline style', () => {
+    const prefix = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+      + 'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
+    const manifests = [...BUILTIN_PLUGINS.map((p) => p.manifestRaw), diagnosticsManifest];
+    for (const manifest of manifests) {
+      expect(typeof manifest.icon, `${manifest.id} icon`).toBe('string');
+      expect(manifest.icon.startsWith(prefix), `${manifest.id} icon style`).toBe(true);
+      expect(manifest.icon.endsWith('</svg>'), `${manifest.id} icon closed`).toBe(true);
+      // No intrinsic size on the root: the card stylesheet owns 20px/20px.
+      const rootTag = manifest.icon.slice(0, manifest.icon.indexOf('>') + 1);
+      expect(rootTag, `${manifest.id} intrinsic size`).not.toMatch(/(?:^|\s)(width|height)=/);
+      expect(validateManifest(manifest).ok, `${manifest.id} manifest`).toBe(true);
+    }
+  });
+
   it('the loader activates each builtin via its module, without importUrl', async () => {
     const loader = createLoader({
       readFile: vi.fn(async () => null),

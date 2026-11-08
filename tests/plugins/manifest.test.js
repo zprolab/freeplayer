@@ -136,7 +136,11 @@ describe('validateManifest', () => {
     });
     expect(r.ok).toBe(true);
     expect(r.manifest.icon).toContain('<path d="M9 18V5l12-2v13"/>');
-    expect(r.manifest.icon).not.toContain('width=');
+    // Root width/height are stripped; the canonical presentation attributes
+    // (including stroke-width) are kept.
+    expect(r.manifest.icon).not.toMatch(/(?:^|\s)width="/);
+    expect(r.manifest.icon).not.toMatch(/(?:^|\s)height="/);
+    expect(r.manifest.icon).toContain('stroke-width="1.8"');
   });
   it('rejects icons with scripts or handlers', () => {
     const r = validateManifest({ ...base, icon: '<svg onload="alert(1)"><script>x()</script></svg>' });

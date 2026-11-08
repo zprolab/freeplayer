@@ -5,6 +5,7 @@
   "description": "Fetch metadata and covers from MusicBrainz (core data CC0) and the Cover Art Archive",
   "author": "zprolab",
   "homepage": "https://musicbrainz.org",
+  "icon": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V3a1 1 0 0 1 1-1h9l8.59 8.59a2 2 0 0 1 0 2.82z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\"1.2\"/></svg>",
   "apiVersion": 1,
   "main": "main.js",
   "activationEvents": ["metadata:fetch", "cover:fetch"],

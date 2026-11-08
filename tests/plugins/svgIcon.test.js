@@ -7,7 +7,12 @@ describe('sanitizeSvgIcon', () => {
     const out = sanitizeSvgIcon(src);
     expect(out).toContain('<path d="M9 18V5l12-2v13"/>');
     expect(out).toContain('<circle cx="6" cy="18" r="3"/>');
-    expect(out.startsWith('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor">')).toBe(true);
+    expect(out.startsWith('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"')).toBe(true);
+    // The icon style is part of the sanitized result, not dropped with the
+    // root attributes (the old output left every icon at 1px/miter).
+    expect(out).toContain('stroke-width="1.8"');
+    expect(out).toContain('stroke-linecap="round"');
+    expect(out).toContain('stroke-linejoin="round"');
   });
 
   it('normalizes unclosed shape tags to self-closing', () => {
@@ -23,6 +28,7 @@ describe('sanitizeSvgIcon', () => {
     expect(out).not.toContain('width="64"');
     expect(out).not.toContain('height="64"');
     expect(out).not.toContain('onload');
+    expect(out).toContain('stroke-width="1.8"');
     expect(out).toContain('<rect');
   });
 
@@ -62,5 +68,28 @@ describe('sanitizeSvgIcon', () => {
     expect(sanitizeSvgIcon('')).toBeNull();
     expect(sanitizeSvgIcon(null)).toBeNull();
     expect(sanitizeSvgIcon('<svg>' + 'x'.repeat(SVG_ICON_MAX_BYTES) + '</svg>')).toBeNull();
+  });
+
+  it('keeps a valid custom stroke style', () => {
+    const src = '<svg viewBox="0 0 24 24" stroke-width="2.4" stroke-linecap="butt" stroke-linejoin="miter" fill="currentColor"><path d="M1 1h22"/></svg>';
+    const out = sanitizeSvgIcon(src);
+    expect(out).toContain('stroke-width="2.4"');
+    expect(out).toContain('stroke-linecap="butt"');
+    expect(out).toContain('stroke-linejoin="miter"');
+    expect(out).toContain('fill="currentColor"');
+  });
+
+  it('falls back to the canonical style for junk presentation values', () => {
+    const src = '<svg stroke-width="99" stroke-linecap="wobble" fill="url(#x)"><path d="M1 1h22"/></svg>';
+    const out = sanitizeSvgIcon(src);
+    expect(out).toContain('stroke-width="1.8"');
+    expect(out).toContain('stroke-linecap="round"');
+    expect(out).toContain('fill="none"');
+    expect(out).not.toContain('url(');
+  });
+
+  it('is idempotent (PluginPage sanitizes an already-sanitized icon)', () => {
+    const once = sanitizeSvgIcon('<svg stroke-width="2"><path d="M1 1h22"/></svg>');
+    expect(sanitizeSvgIcon(once)).toBe(once);
   });
 });
