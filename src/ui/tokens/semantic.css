@@ -5,14 +5,12 @@
    Every token here answers "what is this FOR", and every value is resolved
    from a primitive in primitive.css. Page and component styles should use
    ONLY these (plus the layout/z tokens below) — the moment a component
-   reaches for `--fp-grey-350` directly, a future re-theme has to edit that
+   reaches for `--fp-grey-640` directly, a future re-theme has to edit that
    component too.
 
-   IMPORTANT — phase 1 is visually neutral by construction:
-   each token below resolves to the exact value the app renders today, and
-   `src/styles/tokens.css` still defines the legacy `--gl-*` names, so not
-   adopting a token yet cannot change a pixel. Migration happens per screen in
-   phase 3, where any intended visual change is reviewed on its own.
+   The primitive and semantic layers are checked by tests/uiTokens.test.js
+   (no dangling var(), no dead tokens, ordered z-scale) and
+   tests/uiContrast.test.js (WCAG AA pairings).
    ─────────────────────────────────────────────────────────────────── */
 
 :root {
@@ -23,18 +21,14 @@
   --fp-surface-raised: var(--fp-white);       /* cards, dialogs, panels   = --gl-card-bg  */
   --fp-surface-sunken: var(--fp-grey-125);    /* wells, chips, table head */
   --fp-surface-hover: var(--fp-grey-50);
-  --fp-surface-selected: var(--fp-alpha-blue-08);    /* active row (data-table.css:79) */
   --fp-surface-selected-hover: var(--fp-alpha-blue-12);
   --fp-surface-chrome: var(--fp-ink-600);     /* sidebar / shell chrome   = --gl-sidebar-bg */
   --fp-surface-chrome-hover: var(--fp-ink-500);
   --fp-surface-chrome-active: var(--fp-grey-725);
   --fp-surface-app: var(--fp-ink-700);        /* window background        = body background */
-  --fp-surface-scrim: rgba(0, 0, 0, 0.45);
 
   /* Dark instrument surfaces (visualiser, spectrogram, immersive mode) */
   --fp-surface-instrument: var(--fp-ink-750);
-  --fp-surface-instrument-deep: var(--fp-ink-800);
-  --fp-surface-instrument-raised: var(--fp-ink-900);
 
   /* ── Text ── */
   --fp-text-default: var(--fp-grey-750);      /* = --gl-text-primary   */
@@ -51,7 +45,6 @@
   --fp-border-subtle: var(--fp-grey-175);     /* = --gl-border-light  */
   --fp-border-strong: var(--fp-grey-325);
   --fp-border-chrome: var(--fp-grey-725);     /* = --gl-border-dark   */
-  --fp-border-instrument: rgba(255, 255, 255, 0.10);
   /* Boundaries of form controls (inputs, selects, segmented control, toggle
      track): 3.66:1 on white and 3.22:1 on the sunken surface, so the control
      is identifiable without relying on its fill. --fp-border-default measures
@@ -74,7 +67,6 @@
      use --fp-accent / --fp-accent-on-dark instead). */
   --fp-accent-brand: var(--fp-brand-orange);
   --fp-info: var(--fp-blue-base);
-  --fp-info-hover: var(--fp-blue-hover);
   --fp-info-soft: var(--fp-alpha-blue-08);
   --fp-info-ink: var(--fp-blue-ink);
   --fp-success: var(--fp-green-base);
@@ -82,11 +74,6 @@
   --fp-danger: var(--fp-red-base);
   --fp-danger-soft: var(--fp-alpha-red-08);
   --fp-neutral-accent: var(--fp-purple-base);
-
-  /* ── Interaction states ── */
-  --fp-focus-ring: 0 0 0 2px var(--fp-alpha-blue-08), 0 0 0 1px var(--fp-info);
-  /* Instrument panels sit on dark surfaces, so their focus ring is light. */
-  --fp-focus-ring-instrument: 0 0 0 1px rgba(255, 255, 255, 0.35);
 
   /* ── Control sizes ──
      One height scale for every interactive control. The app previously had 11
@@ -96,26 +83,16 @@
   --fp-control-h-md: 32px;
   --fp-control-h-lg: 40px;   /* the circular play button's size */
 
-  /* ── Shape / type / motion aliases ── */
-  /* Aliases exist so a component never picks a raw step. Legacy mapping:
-     --gl-radius-sm (4px) → --fp-radius-md, --gl-radius-lg (8px) →
-     --fp-radius-lg. The 8px dialogs therefore stay 8px until phase 3
-     consolidates them onto the 6px surface step — that change is deliberate
-     and visible, so it is not smuggled in here. */
+  /* ── Shape aliases ──
+     Aliases exist so a component never picks a raw step. */
   --fp-radius-circle: 50%;            /* avatars, the circular play button */
   --fp-radius-control: var(--fp-radius-md);
-  --fp-radius-surface: var(--fp-radius-lg);
-  --fp-font-body: var(--fp-font-base);
-  --fp-font-family: var(--fp-font-ui);
-  --fp-font-family-mono: var(--fp-font-mono);
 
   /* ── Layout ── */
   --fp-sidebar-width: 220px;                  /* = --sidebar-width    */
-  --fp-sidebar-width-collapsed: 52px;
   --fp-player-height: 72px;                   /* = --player-height    */
   --fp-topbar-height: calc(56px + env(safe-area-inset-bottom, 0px));
   --fp-dialog-width: 680px;                   /* = --gl-dialog-width  */
-  --fp-dialog-width-narrow: 460px;
 
   /* ── Z-index scale ──
      Replaces 18 ad-hoc values. The band layout is the point: overlays never

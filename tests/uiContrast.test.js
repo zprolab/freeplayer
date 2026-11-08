@@ -89,7 +89,7 @@ const AA_LARGE = 3.0;
 // Surfaces each role can appear on, by role name.
 const LIGHT_SURFACES = ['--fp-surface-canvas', '--fp-surface-raised', '--fp-surface-sunken'];
 const CHROME_SURFACES = ['--fp-surface-chrome', '--fp-surface-chrome-hover'];
-const INSTRUMENT_SURFACES = ['--fp-surface-instrument', '--fp-surface-instrument-deep'];
+const INSTRUMENT_SURFACES = ['--fp-surface-instrument'];
 
 describe('readability (WCAG AA) of the token layer', () => {
   it('body and muted text pass AA on every light surface', () => {
@@ -154,10 +154,6 @@ describe('readability (WCAG AA) of the token layer', () => {
     expect(r).not.toBeNull();
     expect(r, `--fp-info-ink on the composited --fp-info-soft = ${r.toFixed(2)}`).toBeGreaterThanOrEqual(AA_NORMAL);
 
-    // The colour this replaced: it was inlined as a literal in main-content.css
-    // and measured 1.72:1 on the same background.
-    const old = contrast(resolve('--fp-blue-soft'), bg);
-    expect(old, `--fp-blue-soft would still fail at ${old.toFixed(2)}`).toBeLessThan(AA_NORMAL);
   });
 
   // The accent is not a "large text" exception any more: it is used as the

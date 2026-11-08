@@ -97,6 +97,55 @@ describe('design system tokens', () => {
     expect(missing).toEqual([]);
   });
 
+  it('has no dead tokens (production consumers only)', () => {
+    // Dead tokens are not a rendering bug, but they are a maintenance one: the
+    // next person has to guess whether a value is deliberate. A token counts as
+    // used only when a non-token source references it, or when it is pulled in
+    // by a semantic token that is itself used. Docs/tests are deliberately not
+    // consumers (the design demo is self-contained).
+    const declared = new Set([...primitiveVars, ...semanticVars]);
+    const deps = new Map();
+    for (const css of [primitiveCss, semanticCss]) {
+      for (const m of css.matchAll(/(--fp-[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+        deps.set(m[1], new Set([...m[2].matchAll(/var\(\s*(--fp-[a-z0-9-]+)/g)].map((x) => x[1])));
+      }
+    }
+
+    const used = new Set();
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'tokens') walk(full);
+          continue;
+        }
+        if (!/\.(css|js|jsx)$/.test(entry.name)) continue;
+        let text = read(full).replace(/\/\*[\s\S]*?\*\//g, '');
+        if (!entry.name.endsWith('.css')) {
+          text = text.replace(/^\s*\/\/.*$/gm, '');
+        }
+        for (const m of text.matchAll(/var\(\s*(--fp-[a-z0-9-]+)/g)) used.add(m[1]);
+        // Runtime-set custom properties (utils/fonts.js) are references too.
+        for (const m of text.matchAll(/['"](--fp-[a-z0-9-]+)['"]/g)) used.add(m[1]);
+      }
+    };
+    walk(root);
+
+    const live = new Set([...used].filter((n) => declared.has(n)));
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const [name, refs] of deps) {
+        if (!live.has(name)) continue;
+        for (const ref of refs) {
+          if (declared.has(ref) && !live.has(ref)) { live.add(ref); changed = true; }
+        }
+      }
+    }
+    const dead = [...declared].filter((n) => !live.has(n)).sort();
+    expect(dead).toEqual([]);
+  });
+
   it('has promoted the --np-* palette out of its page-local scope', () => {
     // --np-* was declared on `.now-playing` but consumed by lyrics.css and
     // immersive.css, which also render outside that subtree — the declarations
