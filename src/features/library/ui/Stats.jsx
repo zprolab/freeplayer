@@ -1,4 +1,5 @@
 import { useState, useEffect, memo } from 'react';
+import { SegmentedControl } from '@/ui/components/index.js';
 import * as client from '@/core/client.js';
 
 function formatDuration(seconds) {
@@ -14,18 +15,26 @@ function formatNumber(num) {
   return num.toLocaleString();
 }
 
+const RANK_OPTIONS = [
+  { value: 'plays', label: 'Plays' },
+  { value: 'time', label: 'Play Time' },
+];
+
 const Stats = memo(function Stats() {
   const [stats, setStats] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // The host orders the top lists (LIMIT 20) by the selected metric, so the
+  // ranking is correct rather than "sort the top-20-by-plays locally".
+  const [rankBy, setRankBy] = useState('plays');
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       try {
         const [s, h] = await Promise.all([
-          client.library.stats(),
+          client.library.stats(rankBy),
           client.library.history(30),
         ]);
         if (cancelled) return;
@@ -40,6 +49,7 @@ const Stats = memo(function Stats() {
           dailyStats: Array.isArray(s?.dailyStats) ? s.dailyStats : [],
         });
         setHistory(Array.isArray(h) ? h : []);
+        setError(null);
       } catch (err) {
         if (!cancelled) setError(err.message || 'Failed to load statistics');
       } finally {
@@ -48,7 +58,7 @@ const Stats = memo(function Stats() {
     }
     load();
     return () => { cancelled = true; };
-  }, []);
+  }, [rankBy]);
 
   if (loading) {
     return (
@@ -58,7 +68,9 @@ const Stats = memo(function Stats() {
     );
   }
 
-  if (error) {
+  // A failed refresh must not replace a page that already has data; only the
+  // initial load has nothing else to show.
+  if (error && !stats) {
     return (
       <div className="stats-loading">
         <p className="ob-error">{error}</p>
@@ -112,10 +124,20 @@ const Stats = memo(function Stats() {
         </div>
       </div>
 
+      <div className="stats-toolbar">
+        <span className="stats-toolbar-label">Rank by</span>
+        <SegmentedControl
+          options={RANK_OPTIONS}
+          value={rankBy}
+          onChange={setRankBy}
+          ariaLabel="Rank statistics by"
+        />
+      </div>
+
       <div className="stats-grid">
         {/* Top tracks */}
         <div className="stats-panel">
-          <h3 className="panel-title">Most Played Tracks</h3>
+          <h3 className="panel-title">Top Tracks</h3>
           {stats.topTracks.length === 0 ? (
             <p className="panel-empty">No play data yet.</p>
           ) : (

@@ -90,7 +90,7 @@ export const library = {
   importFiles: (data) => call('importFiles', data),
   importDialog: () => call('importDialog'),
   reset: () => call('resetDatabase'),
-  stats: () => call('getStats'),
+  stats: (metric) => call('getStats', metric),
   history: (limit) => call('getPlayHistory', limit),
 };
 

@@ -351,6 +351,11 @@ enum Database {
     static let splitMigrationDoneKey = "db.split_migration_done"
 
     static func migrateToSplitDb() {
+        // Registered before the DB lock so it runs after the lock is released,
+        // and on every early return as well: a migrated legacy history must be
+        // clamped in the same launch, and a marker-set launch may still have
+        // rows written by a pre-clamp build.
+        defer { normalizePlayHistoryDurations() }
         guard let oldDbPath = gDbPath, let dest = gTracksDb else { return }
         dbLock.lock()
         defer { dbLock.unlock() }
@@ -457,6 +462,44 @@ enum Database {
         guard migrated else { return }
         _ = setSetting(splitMigrationDoneKey, "1")
         NSLog("[db] migration complete")
+    }
+
+    /// One-shot repair for listening time recorded before the clamp existed.
+    ///
+    /// `playedMs` is real listening time accumulated across seeks, so a session
+    /// can exceed the file length (seek back, listen again). That inflated the
+    /// total time and any Play Time ranking. New sessions are clamped in
+    /// `endPlaySession`; this repairs the rows already in the database.
+    ///
+    /// The marker keeps a 100k-row scan off every launch. A failed update does
+    /// not set it, so the next launch retries.
+    static let playHistoryClampedKey = "db.play_history_duration_clamped"
+
+    static func normalizePlayHistoryDurations() {
+        dbLock.lock(); defer { dbLock.unlock() }
+        guard gTracksDb != nil else { return }
+        if getSetting(playHistoryClampedKey, nil) == "1" { return }
+        do {
+            try inTracksTransaction {
+                let sql = """
+                    UPDATE play_history
+                    SET duration_seconds = (
+                        SELECT t.duration FROM tracks t WHERE t.id = play_history.track_id
+                    )
+                    WHERE duration_seconds > (
+                        SELECT t.duration FROM tracks t WHERE t.id = play_history.track_id
+                    )
+                    AND (SELECT t.duration FROM tracks t WHERE t.id = play_history.track_id) > 0
+                    """
+                guard runTracksExec(sql, []) else {
+                    throw TransactionError.statementFailed("tracks", "normalize play_history")
+                }
+            }
+        } catch {
+            NSLog("[db] play history normalization failed: %@", error.localizedDescription)
+            return
+        }
+        _ = setSetting(playHistoryClampedKey, "1")
     }
 
     /// Column names present in both `main.<table>` and the attached
@@ -657,8 +700,8 @@ enum Database {
 
     @discardableResult
     static func playEnd(_ historyId: Int64, _ duration: Double, _ percentage: Double) -> Bool {
-        runTracksExec("UPDATE play_history SET ended_at = datetime('now'), duration_seconds = ?, play_percentage = ? WHERE id = ?",
-                [NSNumber(value: duration), NSNumber(value: percentage), NSNumber(value: historyId)])
+        // Kept for older call sites/tests; the live path is endPlaySession.
+        endPlaySession(historyId, duration, percentage)
     }
 
     static func getPlayHistory(_ limit: Int) -> [[String: Any]] {
@@ -1007,11 +1050,29 @@ enum Database {
 
     @discardableResult
     static func endPlaySession(_ historyId: Int64, _ duration: Double, _ percentage: Double) -> Bool {
-        runTracksExec("UPDATE play_history SET ended_at = datetime('now'), duration_seconds = ?, play_percentage = ? WHERE id = ?",
-                [NSNumber(value: duration), NSNumber(value: percentage), NSNumber(value: historyId)])
+        // A session can legitimately outlast the file when the user seeks back
+        // and keeps listening; the stored "listening time" must still be bounded
+        // by the track's own length. Unknown duration (0) is left untouched.
+        let rows = runTracksQuery(
+            "SELECT t.duration AS d FROM play_history h JOIN tracks t ON t.id = h.track_id WHERE h.id = ?",
+            [NSNumber(value: historyId)])
+        let trackDuration = (rows.first?["d"] as? NSNumber)?.doubleValue ?? 0
+        var seconds = duration.isFinite ? Swift.max(duration, 0) : 0
+        if trackDuration.isFinite, trackDuration > 0 { seconds = Swift.min(seconds, trackDuration) }
+        let percent = percentage.isFinite ? Swift.min(Swift.max(percentage, 0), 100) : 0
+        return runTracksExec(
+            "UPDATE play_history SET ended_at = datetime('now'), duration_seconds = ?, play_percentage = ? WHERE id = ?",
+            [NSNumber(value: seconds), NSNumber(value: percent), NSNumber(value: historyId)])
     }
 
-    static func getListeningStats() -> [String: Any] {
+    static func getListeningStats(_ metric: String = "plays") -> [String: Any] {
+        // Only two fixed orderings; never interpolate a caller-provided string.
+        let trackOrder = metric == "time"
+            ? "total_listen_time DESC, play_count DESC, t.title ASC"
+            : "play_count DESC, total_listen_time DESC, t.title ASC"
+        let artistOrder = metric == "time"
+            ? "total_listen_time DESC, play_count DESC, t.artist ASC"
+            : "play_count DESC, total_listen_time DESC, t.artist ASC"
         var d: [String: Any] = [:]
         let r1 = runTracksQuery("SELECT COUNT(*) AS c FROM tracks", [])
         d["totalTracks"] = r1.first?["c"] ?? 0
@@ -1032,14 +1093,14 @@ enum Database {
                    COUNT(h.id) AS play_count,
                    COALESCE(SUM(h.duration_seconds), 0) AS total_listen_time
             FROM play_history h JOIN tracks t ON t.id = h.track_id
-            GROUP BY h.track_id ORDER BY play_count DESC, total_listen_time DESC LIMIT 20
+            GROUP BY h.track_id ORDER BY \(trackOrder) LIMIT 20
             """, [])
         d["topArtists"] = runTracksQuery("""
             SELECT t.artist,
                    COUNT(h.id) AS play_count,
                    COALESCE(SUM(h.duration_seconds), 0) AS total_listen_time
             FROM play_history h JOIN tracks t ON t.id = h.track_id
-            GROUP BY t.artist ORDER BY play_count DESC, total_listen_time DESC LIMIT 20
+            GROUP BY t.artist ORDER BY \(artistOrder) LIMIT 20
             """, [])
         d["dailyStats"] = runTracksQuery("""
             SELECT date(started_at) AS date,

@@ -1,6 +1,7 @@
 // FreePlayer — XCTest unit tests for the SQLite Database layer.
 
 import XCTest
+import SQLite3
 @testable import FreePlayer
 
 final class DatabaseTests: XCTestCase {
@@ -248,6 +249,72 @@ final class DatabaseTests: XCTestCase {
         Database.playStart(trackId)
         let history = Database.getPlayHistory(10)
         XCTAssertEqual(history.count, 1)
+        Database.close()
+    }
+
+    func testEndPlaySessionClampsDurationToTrackLength() {
+        openTracksDb()
+        insertTrack("Clamp", "/tmp/clamp.mp3", 100)
+        let id = (Database.getAllTracks("", "title", "ASC").first?["id"] as? NSNumber)?.int64Value ?? 0
+        let session = Database.startPlaySession(id)
+        XCTAssertGreaterThan(session, 0)
+        // 500 seconds cannot be listening time for a 100-second file.
+        XCTAssertTrue(Database.endPlaySession(session, 500, 120))
+        let row = Database.getPlayHistory(10).first
+        XCTAssertEqual((row?["duration_seconds"] as? NSNumber)?.doubleValue ?? -1, 100, accuracy: 0.001)
+        XCTAssertEqual((row?["play_percentage"] as? NSNumber)?.doubleValue ?? -1, 100, accuracy: 0.001)
+        Database.close()
+    }
+
+    func testNormalizePlayHistoryClampsExistingRows() throws {
+        openTracksDb()
+        insertTrack("Legacy", "/tmp/legacy.mp3", 120)
+        let id = (Database.getAllTracks("", "title", "ASC").first?["id"] as? NSNumber)?.int64Value ?? 0
+        let session = Database.startPlaySession(id)
+        XCTAssertTrue(Database.endPlaySession(session, 60, 50))
+
+        // Simulate a row written by a pre-clamp build (the DB layer never
+        // exposes a raw duration write, so use a second connection).
+        let path = try XCTUnwrap(Database.tracksDbPath())
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(path, &raw, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(raw) }
+        XCTAssertEqual(sqlite3_exec(raw, "UPDATE play_history SET duration_seconds = 999", nil, nil, nil), SQLITE_OK)
+
+        Database.normalizePlayHistoryDurations()
+        let row = Database.getPlayHistory(10).first
+        XCTAssertEqual((row?["duration_seconds"] as? NSNumber)?.doubleValue ?? -1, 120, accuracy: 0.001)
+        Database.close()
+    }
+
+    func testListeningStatsRanksByPlaysOrTime() {
+        openTracksDb()
+        insertTrack("Long", "/tmp/long.mp3", 300)
+        insertTrack("Short", "/tmp/short.mp3", 60)
+        let byId = Dictionary(uniqueKeysWithValues: Database.getAllTracks("", "title", "ASC").map {
+            (($0["title"] as? String) ?? "", ($0["id"] as? NSNumber)?.int64Value ?? 0)
+        })
+        let longId = byId["Long"] ?? 0
+        let shortId = byId["Short"] ?? 0
+        XCTAssertTrue(Database.updateTrack(longId, ["artist": "Long Artist"]))
+        XCTAssertTrue(Database.updateTrack(shortId, ["artist": "Short Artist"]))
+
+        // One long listen (300s) vs three short ones (3 × 60s = 180s).
+        for _ in 0..<1 {
+            let s = Database.startPlaySession(longId)
+            XCTAssertTrue(Database.endPlaySession(s, 300, 100))
+        }
+        for _ in 0..<3 {
+            let s = Database.startPlaySession(shortId)
+            XCTAssertTrue(Database.endPlaySession(s, 60, 100))
+        }
+
+        let byPlays = Database.getListeningStats("plays")
+        let byTime = Database.getListeningStats("time")
+        XCTAssertEqual((byPlays["topTracks"] as? [[String: Any]])?.first?["title"] as? String, "Short")
+        XCTAssertEqual((byTime["topTracks"] as? [[String: Any]])?.first?["title"] as? String, "Long")
+        XCTAssertEqual((byPlays["topArtists"] as? [[String: Any]])?.first?["artist"] as? String, "Short Artist")
+        XCTAssertEqual((byTime["topArtists"] as? [[String: Any]])?.first?["artist"] as? String, "Long Artist")
         Database.close()
     }
 

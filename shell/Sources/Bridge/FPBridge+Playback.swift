@@ -34,8 +34,10 @@ extension FPBridge {
         }
 
         core.register("getStats") { call in
+            // Only the two known rankings, so the renderer cannot inject SQL.
+            let metric = (call.args.first as? String) == "time" ? "time" : "plays"
             DispatchQueue.global(qos: .userInitiated).async {
-                DispatchQueue.main.async { call.reply(Database.getListeningStats()) }
+                DispatchQueue.main.async { call.reply(Database.getListeningStats(metric)) }
             }
         }
     }

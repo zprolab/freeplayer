@@ -30,7 +30,7 @@ enum BridgeScript {
         playEnd: (data) => api._invoke('playEnd', data),
         // History & Stats
         getPlayHistory: (limit) => api._invoke('getPlayHistory', limit),
-        getStats: () => api._invoke('getStats'),
+        getStats: (metric) => api._invoke('getStats', metric),
         // Cover art
         getCover: (coverPath) => api._invoke('getCover', coverPath),
         // Settings
