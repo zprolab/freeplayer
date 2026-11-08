@@ -111,7 +111,7 @@ enum ImportPipeline {
                 // Phase 2: copy/symlink + build track rows WITHOUT holding the DB
                 // write lock (file IO is the slow part — see #3). No transaction
                 // here, so main-thread writes (playStart, settings, EQ) stay fast.
-                var tracksToInsert: [[String: Any]] = []
+                var tracksToInsert: [(data: [String: Any], wasNew: Bool)] = []
                 var imported = 0
                 var skipped = 0
                 for (filePath, meta) in prepared {
@@ -206,7 +206,7 @@ enum ImportPipeline {
                     trackData["replaygain_peak"] = meta["replaygain_peak"] ?? 0
                     trackData.removeValue(forKey: "artwork")
 
-                    tracksToInsert.append(trackData)
+                    tracksToInsert.append((trackData, !exists))
                     DebugLog.file("IMPORT_FILE_READY source=\(filePath) target=\(targetPath) existed=\(exists)")
                     if exists { skipped += 1 } else { imported += 1 }
                 }
@@ -218,20 +218,36 @@ enum ImportPipeline {
                 let insertBatch = 50
                 var i = 0
                 while i < tracksToInsert.count {
-                    let tx = Database.beginTransaction()
                     let end = Swift.min(i + insertBatch, tracksToInsert.count)
-                    for j in i..<end {
-                        let td = tracksToInsert[j]
-                        if !Database.insertTrack(td) {
-                            let failedPath = String(describing: td["file_path"] ?? "?")
-                            DebugLog.file("IMPORT_DB_FAIL path=\(failedPath) reason=insert-failed")
-                            boxErrors.append(["file": td["file_path"] ?? "?", "error": "database insert failed"])
-                            imported -= 1
-                        } else {
-                            applyLyricsBaseline(td)
+                    let batch = Array(tracksToInsert[i..<end])
+                    do {
+                        try Database.inTracksTransaction {
+                            for item in batch {
+                                guard Database.insertTrack(item.data) else {
+                                    let failedPath = String(describing: item.data["file_path"] ?? "?")
+                                    throw Database.TransactionError.statementFailed("tracks", "insert \(failedPath)")
+                                }
+                            }
+                        }
+                        // Lyrics files are a side effect of the committed row;
+                        // writing them after COMMIT means a rolled-back batch
+                        // cannot leave orphan .lrc files behind.
+                        for item in batch { applyLyricsBaseline(item.data) }
+                    } catch {
+                        // A failed row rolls the whole batch back: reporting the
+                        // rows as imported while their inserts were undone was
+                        // the old silent-loss path. Count only the new files in
+                        // this batch as failures and keep the copied files on
+                        // disk (a later re-import reuses them).
+                        DebugLog.file("IMPORT_DB_BATCH_FAIL reason=\(error.localizedDescription)")
+                        for item in batch {
+                            if item.wasNew { imported -= 1 }
+                            boxErrors.append([
+                                "file": item.data["file_path"] ?? "?",
+                                "error": "database insert failed",
+                            ])
                         }
                     }
-                    if tx { _ = Database.commitTransaction() }
                     i = end
                 }
                 finish([

@@ -405,3 +405,81 @@ final class MetadataTests: XCTestCase {
         return Data(header + body)
     }
 }
+
+final class ID3ExtendedHeaderTests: XCTestCase {
+
+    private func synchsafe(_ v: Int) -> [UInt8] {
+        [UInt8((v >> 21) & 0x7F), UInt8((v >> 14) & 0x7F),
+         UInt8((v >> 7) & 0x7F), UInt8(v & 0x7F)]
+    }
+
+    private func frame(_ id: String, _ payload: [UInt8], version: UInt8) -> [UInt8] {
+        var out = Array(id.utf8)
+        let size = payload.count
+        if version == 4 {
+            out += synchsafe(size)
+        } else {
+            out += [UInt8((size >> 24) & 0xFF), UInt8((size >> 16) & 0xFF),
+                    UInt8((size >> 8) & 0xFF), UInt8(size & 0xFF)]
+        }
+        out += [0, 0] // frame flags
+        out += payload
+        return out
+    }
+
+    private func makeTag(version: UInt8) -> Data {
+        let titlePayload: [UInt8] = [0x00] + Array("Extended Title".utf8)
+        let gainPayload: [UInt8] = [0x00]
+            + Array("REPLAYGAIN_TRACK_GAIN".utf8) + [0x00]
+            + Array("-6.50 dB".utf8)
+        var body: [UInt8] = []
+        if version == 4 {
+            // v2.4: size field counts itself + flag-count byte + flags byte.
+            body += synchsafe(6) + [0x01, 0x00]
+        } else {
+            // v2.3: 4-byte size (excluding itself) + 2 flag bytes + 4 padding.
+            body += [0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        }
+        body += frame("TIT2", titlePayload, version: version)
+        body += frame("TXXX", gainPayload, version: version)
+
+        var data = Array("ID3".utf8)
+        data += [version, 0x00, 0x40] // v2.x, revision 0, extended header flag
+        data += synchsafe(body.count)
+        data += body
+        return Data(data)
+    }
+
+    private func parse(_ version: UInt8) throws -> [String: String]? {
+        let path = NSTemporaryDirectory() + "fp_id3_\(version)_\(UUID().uuidString).mp3"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try makeTag(version: version).write(to: URL(fileURLWithPath: path))
+        return Metadata.parseId3v2(path)
+    }
+
+    func testV23ExtendedHeaderFramesAreRead() throws {
+        let tags = try parse(3)
+        XCTAssertEqual(tags?["title"], "Extended Title")
+        XCTAssertEqual(tags?["replaygain_track_gain"], "-6.50 dB")
+    }
+
+    func testV24ExtendedHeaderFramesAreRead() throws {
+        let tags = try parse(4)
+        XCTAssertEqual(tags?["title"], "Extended Title")
+        XCTAssertEqual(tags?["replaygain_track_gain"], "-6.50 dB")
+    }
+
+    func testTagWithoutExtendedHeaderStillReads() throws {
+        let path = NSTemporaryDirectory() + "fp_id3_plain_\(UUID().uuidString).mp3"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var body: [UInt8] = []
+        body += frame("TIT2", [0x00] + Array("Plain Title".utf8), version: 3)
+        var data = Array("ID3".utf8)
+        data += [0x03, 0x00, 0x00]
+        data += synchsafe(body.count)
+        data += body
+        try Data(data).write(to: URL(fileURLWithPath: path))
+        let tags = Metadata.parseId3v2(path)
+        XCTAssertEqual(tags?["title"], "Plain Title")
+    }
+}

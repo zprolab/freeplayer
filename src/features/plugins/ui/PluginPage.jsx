@@ -8,7 +8,7 @@ import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings.js'
 
 
 const PERM_DESC = {
-  http: 'Make network requests (GET) — HTTPS only; localhost is allowed, LAN/loopback addresses are blocked',
+  http: 'Make network requests (GET) — HTTPS only; loopback and LAN addresses are blocked',
   'player:read': 'Read playback state and current track',
   'player:write': 'Control playback, volume, queue',
   'audio:read': 'Access the current audio file (media:// URL)',
@@ -212,7 +212,7 @@ export default function PluginPage({ registry, meta, tracks }) {
       if (enabled) {
         if (neverEnabled(p)) {
           // Default: read-level grants only. http is deliberately NOT
-          // pre-checked — an http grant can reach localhost/LAN services, so
+          // pre-checked — an http grant can reach external services, so
           // the user should opt in explicitly after reviewing what the plugin
           // is for. Providers additionally need metadata:write — the host
           // persists their hook results on their behalf, so the write grant
@@ -342,7 +342,7 @@ export default function PluginPage({ registry, meta, tracks }) {
         <div className="confirm-overlay" onClick={() => setPendingPlugin(null)}>
           <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
             <h3 className="confirm-title">Enable “{pendingPlugin.manifest.name}”?</h3>
-            <p className="confirm-message">{pendingPlugin.id} v{pendingPlugin.manifest.version} requests the following permissions — read-only grants are pre-checked by default (http is off by default: it can reach localhost/LAN)</p>
+            <p className="confirm-message">{pendingPlugin.id} v{pendingPlugin.manifest.version} requests the following permissions — read-only grants are pre-checked by default (http is off by default: it can reach external services)</p>
             <div className="perm-list">
               {(pendingPlugin.manifest.permissions || []).map((perm) => (
                 <label key={perm} className="perm-item">

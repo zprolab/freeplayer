@@ -48,18 +48,22 @@ extension FPBridge {
     static func saveEq(_ d: [String: Any]) {
         let gains = (d["gains"] as? [Any] ?? []).map { String(format: "%.1f", ($0 as? NSNumber)?.doubleValue ?? 0) }
         // The three keys live in the CONFIG DB, so the transaction must be
-        // opened there: the tracks-DB BEGIN this used to issue guarded
-        // nothing (and failed silently while an import transaction was open).
-        let tx = Database.beginConfigTransaction()
-        var ok = Database.setSetting(eqKey("enabled"), ((d["enabled"] as? NSNumber)?.boolValue ?? false) ? "1" : "0")
-        ok = Database.setSetting(eqKey("preset"), d["preset"] as? String ?? "Custom") && ok
-        ok = Database.setSetting(eqKey("gains"), gains.joined(separator: ",")) && ok
-        if tx {
-            if ok {
-                _ = Database.commitConfigTransaction()
-            } else {
-                _ = Database.rollbackConfigTransaction()
+        // opened there (a tracks-DB BEGIN would guard nothing). A failed write
+        // rolls back the whole EQ state instead of leaving a half-saved preset.
+        do {
+            try Database.inConfigTransaction {
+                guard Database.setSetting(eqKey("enabled"), ((d["enabled"] as? NSNumber)?.boolValue ?? false) ? "1" : "0") else {
+                    throw Database.TransactionError.statementFailed("config", "eq.enabled")
+                }
+                guard Database.setSetting(eqKey("preset"), d["preset"] as? String ?? "Custom") else {
+                    throw Database.TransactionError.statementFailed("config", "eq.preset")
+                }
+                guard Database.setSetting(eqKey("gains"), gains.joined(separator: ",")) else {
+                    throw Database.TransactionError.statementFailed("config", "eq.gains")
+                }
             }
+        } catch {
+            NSLog("[eq] save failed: %@", error.localizedDescription)
         }
     }
 

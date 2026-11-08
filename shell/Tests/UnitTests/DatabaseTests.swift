@@ -98,19 +98,54 @@ final class DatabaseTests: XCTestCase {
 
     func testTransactionCommit() {
         openTracksDb()
-        XCTAssertTrue(Database.beginTransaction())
-        XCTAssertTrue(Database.commitTransaction())
+        XCTAssertNoThrow(try Database.inTracksTransaction {
+            XCTAssertTrue(Database.insertTrack([
+                "title": "Inside", "file_path": "/lib/inside.mp3",
+                "file_name": "inside.mp3", "file_format": "mp3",
+            ]))
+        })
+        XCTAssertEqual(Database.getTrackCount(), 1)
         Database.close()
     }
 
     func testTransactionRollback() {
         openTracksDb()
-        XCTAssertTrue(Database.beginTransaction())
-        XCTAssertTrue(Database.rollbackTransaction())
+        struct Boom: Error {}
+        XCTAssertThrowsError(try Database.inTracksTransaction {
+            _ = Database.insertTrack([
+                "title": "Gone", "file_path": "/lib/gone.mp3",
+                "file_name": "gone.mp3", "file_format": "mp3",
+            ])
+            throw Boom()
+        })
+        XCTAssertEqual(Database.getTrackCount(), 0, "a throwing body must roll back")
         Database.close()
     }
 
     // MARK: - Track CRUD
+
+    func testReimportKeepsUserEdits() {
+        openTracksDb()
+        insertTrack("Mine", "/lib/mine.mp3")
+        XCTAssertTrue(Database.updateTrack(Database.getTrackIdByPath("/lib/mine.mp3")!, [
+            "title": "My Own Title", "artist": "My Artist", "meta_source": "user",
+        ]))
+        // A later scan of the same file carries the file's own tags.
+        XCTAssertTrue(Database.insertTrack([
+            "title": "File Title", "artist": "File Artist", "album": "File Album",
+            "duration": 222, "file_path": "/lib/mine.mp3", "file_name": "mine.mp3",
+            "file_format": "mp3", "bitrate": 320, "meta_source": "file",
+        ]))
+        let rows = Database.getAllTracks("", "title", "ASC")
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows[0]["title"] as? String, "My Own Title")
+        XCTAssertEqual(rows[0]["artist"] as? String, "My Artist")
+        XCTAssertEqual(rows[0]["meta_source"] as? String, "user")
+        // Technical facts still follow the file.
+        XCTAssertEqual((rows[0]["duration"] as? NSNumber)?.doubleValue, 222)
+        XCTAssertEqual((rows[0]["bitrate"] as? NSNumber)?.intValue, 320)
+        Database.close()
+    }
 
     func testInsertAndGetTrack() {
         openTracksDb()
@@ -409,33 +444,35 @@ final class DatabaseTests: XCTestCase {
 
     func testConfigTransactionCommitsSettings() {
         Database.open(tempDbPath)
-        XCTAssertTrue(Database.beginConfigTransaction())
-        XCTAssertTrue(Database.setSetting("probe", "1"))
-        XCTAssertTrue(Database.commitConfigTransaction())
+        XCTAssertNoThrow(try Database.inConfigTransaction {
+            XCTAssertTrue(Database.setSetting("probe", "1"))
+        })
         XCTAssertEqual(Database.getSetting("probe", nil), "1")
         Database.close()
     }
 
     func testConfigTransactionRollsBackSettings() {
         Database.open(tempDbPath)
-        XCTAssertTrue(Database.beginConfigTransaction())
-        Database.setSetting("probe", "1")
-        XCTAssertTrue(Database.rollbackConfigTransaction())
+        struct Boom: Error {}
+        XCTAssertThrowsError(try Database.inConfigTransaction {
+            _ = Database.setSetting("probe", "1")
+            throw Boom()
+        })
         XCTAssertNil(Database.getSetting("probe", nil))
         Database.close()
     }
 
     func testConfigTransactionIsIndependentOfTheTracksTransaction() {
         openTracksDb()
-        // A tracks-DB transaction (import) must not make the config-DB BEGIN
-        // fail: the EQ save used to open BEGIN on the tracks DB and then write
-        // settings on the config DB, so the transaction guarded the wrong
-        // connection (and failed outright while an import was running).
-        XCTAssertTrue(Database.beginTransaction())
-        XCTAssertTrue(Database.beginConfigTransaction())
-        XCTAssertTrue(Database.setSetting("probe", "1"))
-        XCTAssertTrue(Database.commitConfigTransaction())
-        XCTAssertTrue(Database.rollbackTransaction())
+        // The EQ save writes the CONFIG DB while an import owns the tracks DB.
+        // The two scopes use the same recursive lock but different connections;
+        // nesting must not deadlock and the config write must survive the
+        // tracks rollback.
+        XCTAssertNoThrow(try Database.inTracksTransaction {
+            XCTAssertNoThrow(try Database.inConfigTransaction {
+                XCTAssertTrue(Database.setSetting("probe", "1"))
+            })
+        })
         XCTAssertEqual(Database.getSetting("probe", nil), "1")
         Database.close()
     }

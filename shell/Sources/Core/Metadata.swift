@@ -288,7 +288,8 @@ enum Metadata {
     }
 
     // Parse ID3v2 (v2.3/v2.4) text frames from an MP3 file.
-    private static func parseId3v2(_ path: String) -> [String: String]? {
+    // internal (not private): MetadataTests builds real extended-header tags.
+    static func parseId3v2(_ path: String) -> [String: String]? {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
               data.count >= 10, Array(data.prefix(3)) == [0x49, 0x44, 0x33] /* "ID3" */ else { return nil }
         return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> [String: String]? in
@@ -301,22 +302,58 @@ enum Metadata {
             var tagSizeI = Int(tagSize)
             if tagSizeI > data.count - 10 { tagSizeI = data.count - 10 }
             let end = p + 10 + tagSizeI
+            // The extended-header flag lives in the MAIN 10-byte header (byte 5).
+            // It used to be read after `p += 10`, i.e. from the first byte of the
+            // frame/extended header: a real extended header was never detected,
+            // and an unrelated 0x40 in a frame header could trigger a bogus skip.
+            let hasExtendedHeader = (p[5] & 0x40) != 0
             p += 10
-            // S10: the extended-header block must fit inside the tag — p[5] is only
-            // readable when 10 bytes remain, and p += 10 + extSize must not jump past
-            // `end`. Malformed headers are skipped gracefully (tags stay readable).
-            if p + 10 <= end, (p[5] & 0x40) != 0 { // extended header
-                let extSize: Int
-                if ver == 4 {
-                    extSize = Int((UInt32(p[6] & 0x7f) << 21) | (UInt32(p[7] & 0x7f) << 14)
-                        | (UInt32(p[8] & 0x7f) << 7) | UInt32(p[9] & 0x7f))
-                } else {
-                    extSize = Int((UInt32(p[6]) << 24) | (UInt32(p[7]) << 16) | (UInt32(p[8]) << 8) | UInt32(p[9]))
+            if hasExtendedHeader {
+                // v2.3: 4-byte plain size; v2.4: 4-byte synchsafe size. Both
+                // specs disagree in practice about whether the size field is
+                // included, so try the plausible offsets and keep the first one
+                // that starts on a valid frame ID (or on padding).
+                guard p + 4 <= end else { return nil }
+                let rawSize: Int = ver == 4
+                    ? Int((UInt32(p[0] & 0x7f) << 21) | (UInt32(p[1] & 0x7f) << 14)
+                        | (UInt32(p[2] & 0x7f) << 7) | UInt32(p[3] & 0x7f))
+                    : Int((UInt32(p[0]) << 24) | (UInt32(p[1]) << 16) | (UInt32(p[2]) << 8) | UInt32(p[3]))
+                if rawSize <= 0 || rawSize > tagSizeI { return nil }
+
+                func validFrameByte(_ b: UInt8) -> Bool {
+                    (b >= 0x41 && b <= 0x5A) || (b >= 0x30 && b <= 0x39) // A-Z 0-9
                 }
-                if p + 10 + extSize > end {
+                func looksLikeFrameStart(_ q: UnsafePointer<UInt8>) -> Bool {
+                    if q >= end { return true } // exactly at the end is fine
+                    if q[0] == 0 {
+                        // Padding must be zeros all the way to the end; four
+                        // zero bytes in the middle of a header are not padding.
+                        var r = q
+                        while r < end {
+                            if r.pointee != 0 { return false }
+                            r += 1
+                        }
+                        return true
+                    }
+                    if q + 4 > end { return false }
+                    return validFrameByte(q[0]) && validFrameByte(q[1])
+                        && validFrameByte(q[2]) && validFrameByte(q[3])
+                }
+
+                let candidates = ver == 4 ? [rawSize, rawSize + 4] : [rawSize + 4, rawSize]
+                var skip: Int?
+                for candidate in candidates where candidate >= 4 && p + candidate <= end {
+                    if looksLikeFrameStart(p + candidate) {
+                        skip = candidate
+                        break
+                    }
+                }
+                // Fall back to the spec's "size excludes the size field" shape.
+                let chosen = skip ?? (rawSize + 4)
+                if p + chosen > end {
                     return nil // malformed — treat the whole tag as unreadable
                 }
-                p += 10 + extSize
+                p += chosen
             }
             var tags: [String: String] = [:]
             while p + 10 <= end {

@@ -15,10 +15,15 @@ final class PathsTests: XCTestCase {
         XCTAssertTrue(Paths.isAudioFile("/music/song.m4a"))
         XCTAssertTrue(Paths.isAudioFile("/music/song.aac"))
         XCTAssertTrue(Paths.isAudioFile("/music/song.opus"))
-        XCTAssertTrue(Paths.isAudioFile("/music/song.wma"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.wma")) // no WebKit decoder
         XCTAssertTrue(Paths.isAudioFile("/music/song.aiff"))
         XCTAssertTrue(Paths.isAudioFile("/music/song.aif"))
-        XCTAssertTrue(Paths.isAudioFile("/music/song.ape"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.ape")) // no WebKit decoder
+        XCTAssertFalse(Paths.isAudioFile("/music/song.wv"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.tak"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.dts"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.ac3"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.amr"))
         // mp4 is also in audioExtensions (video container but can hold audio)
         XCTAssertTrue(Paths.isAudioFile("/music/song.mp4"))
     }
@@ -33,12 +38,15 @@ final class PathsTests: XCTestCase {
     }
 
     func testExoticAudioFormats() {
+        // Only formats WebKit can actually start. The tag parsers understand
+        // more containers, but importing a track that cannot play is worse
+        // than skipping it with an error.
         XCTAssertTrue(Paths.isAudioFile("/music/song.m4b"))
-        XCTAssertTrue(Paths.isAudioFile("/music/song.wv"))
-        XCTAssertTrue(Paths.isAudioFile("/music/song.tak"))
-        XCTAssertTrue(Paths.isAudioFile("/music/song.ac3"))
-        XCTAssertTrue(Paths.isAudioFile("/music/song.dts"))
-        XCTAssertTrue(Paths.isAudioFile("/music/song.amr"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.wv"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.tak"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.ac3"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.dts"))
+        XCTAssertFalse(Paths.isAudioFile("/music/song.amr"))
     }
 
     func testCaseInsensitive() {

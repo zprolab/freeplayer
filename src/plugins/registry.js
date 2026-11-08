@@ -9,6 +9,26 @@ const EVENT_TO_HOOK = {
   playbackChanged: { activation: 'playback:changed', hook: 'onPlaybackChanged' },
 };
 
+// Fields a plugin may see from a track event without `player:read`. Paths and
+// filenames are deliberately absent: the same data through api.player.getTrack
+// is permission-gated, so the hook path must not be a bypass.
+const PUBLIC_TRACK_FIELDS = [
+  'id', 'title', 'artist', 'album', 'track_number', 'disc_number', 'genre',
+  'year', 'duration', 'file_format', 'bitrate', 'sample_rate', 'channels',
+  'cover_source', 'meta_source', 'lyrics_source', 'imported_at',
+];
+
+function hookPayloadFor(channel, payload, granted) {
+  if (channel !== 'trackChanged') return payload; // playbackChanged carries no paths
+  if (Array.isArray(granted) && granted.includes('player:read')) return payload;
+  if (!payload || typeof payload !== 'object') return payload;
+  const out = {};
+  for (const key of PUBLIC_TRACK_FIELDS) {
+    if (key in payload) out[key] = payload[key];
+  }
+  return out;
+}
+
 function classify(raw) {
   try {
     if (raw.manifestRaw && raw.manifestRaw.apiVersion !== API_VERSION) {
@@ -66,6 +86,10 @@ export function createRegistry(deps) {
   const { listPlugins, readFile, loader, log, getSetting, setSetting, uninstallPlugin } = deps;
   const plugins = new Map();
   const audit = new Map();
+  // Built-in ids are reserved: a user directory with the same name must not
+  // replace the built-in and inherit its granted permissions. Built-ins are
+  // registered before discover(), so the set is complete by then.
+  const builtinIds = new Set();
   const events = createEventBus();
 
   function record(id, patch) {
@@ -77,6 +101,12 @@ export function createRegistry(deps) {
     const seen = new Set();
     const userList = await listPlugins();
     for (const raw of userList) {
+      if (builtinIds.has(raw.id)) {
+        // Do not replace the built-in, and do not let the directory inherit its
+        // permissions: that was a silent privilege escalation.
+        log(raw.id, 'warn', 'ignored user plugin: id is reserved by a built-in plugin');
+        continue;
+      }
       seen.add(raw.id);
       const cls = classify(raw);
       const existing = plugins.get(raw.id);
@@ -105,6 +135,7 @@ export function createRegistry(deps) {
   }
 
   function registerBuiltin({ id, manifestRaw, module }) {
+    builtinIds.add(id);
     const cls = classify({ manifestRaw });
     plugins.set(id, {
       id,
@@ -254,12 +285,13 @@ export function createRegistry(deps) {
       if (p.status !== 'enabled' && p.status !== 'active') continue;
       // Raw manifests of error plugins may lack activationEvents entirely.
       if (!(p.manifest.activationEvents || []).includes(map.activation)) continue;
-      targets.push(id);
+      targets.push({ id, payload: hookPayloadFor(channel, payload, p.perms?.granted) });
     }
     // Delivery is concurrent (Promise.all) — a 15s hook timeout in one
     // plugin must not stall the others. Each failure is isolated; the
     // error path of invokeHook already recorded lastError + audit.
-    await Promise.all(targets.map((id) => invokeHook(id, map.hook, payload).catch(() => null)));
+    await Promise.all(targets.map(({ id, payload: forPlugin }) =>
+      invokeHook(id, map.hook, forPlugin).catch(() => null)));
   }
 
   function logOp(pluginId, op, detail, ok = true) {

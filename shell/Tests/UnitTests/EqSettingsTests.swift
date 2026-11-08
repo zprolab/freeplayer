@@ -67,16 +67,15 @@ final class EqSettingsTests: XCTestCase {
     }
 
     func testSaveEqLeavesNoOpenTransaction() {
-        // saveEq now opens the transaction on the CONFIG DB (the keys' own
-        // connection). If it left it open, the next BEGIN would fail and the
-        // following save would silently write outside a transaction.
+        // saveEq opens the transaction on the CONFIG DB (the keys' own
+        // connection). If it left it open, the next scope would fail to BEGIN;
+        // a no-throw here is the assertion that the transaction was closed.
         FPBridge.saveEq([
             "enabled": NSNumber(value: true),
             "preset": "Bass Boost",
             "gains": [Double](repeating: 0, count: 10).map { NSNumber(value: $0) },
         ])
-        XCTAssertTrue(Database.beginConfigTransaction())
-        XCTAssertTrue(Database.rollbackConfigTransaction())
+        XCTAssertNoThrow(try Database.inConfigTransaction {})
     }
 
     func testEqSaveGoesThroughTheConfigDatabase() {

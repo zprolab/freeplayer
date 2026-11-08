@@ -31,6 +31,21 @@ export function getCachedCover(coverPath) {
   return null;
 }
 
+/**
+ * Drop one path's cached data URL.
+ *
+ * Covers are written to a stable path (`cover-<id>.jpg`), so a replacement at
+ * the same path is invisible to a path-only cache. Callers that just wrote a
+ * new cover must invalidate the old entry or the UI keeps showing the previous
+ * image until LRU eviction or a restart.
+ */
+export function invalidateCachedCover(coverPath) {
+  const entry = cache.get(coverPath);
+  if (!entry) return;
+  totalBytes -= byteSize(entry);
+  cache.delete(coverPath);
+}
+
 export function setCachedCover(coverPath, dataUrl) {
   if (!coverPath || !dataUrl) return;
   const bytes = byteSize(dataUrl);

@@ -67,6 +67,18 @@ final class MigrationTests: XCTestCase {
         XCTAssertNotNil(newTrack, "new track should take id 3 (sequence above migrated ids)")
         XCTAssertEqual(newTrack?["title"] as? String, "Song C")
 
+        // 6. Reset is permanent: the legacy rows are cleared and the one-shot
+        //    marker stops the next launch from copying them back.
+        XCTAssertTrue(Database.resetDatabase())
+        XCTAssertEqual(Database.getTrackCount(), 0)
+        Database.close()
+
+        XCTAssertTrue(Database.open(configDb))
+        Database.setSetting("library_dir", libDir)
+        XCTAssertTrue(Database.openTracksDb(libDir + "/tracks.db"))
+        Database.migrateToSplitDb()
+        XCTAssertEqual(Database.getTrackCount(), 0, "reset must not resurrect legacy rows")
+        XCTAssertEqual(Database.getAllPlaylists().count, 0)
         Database.close()
     }
 }

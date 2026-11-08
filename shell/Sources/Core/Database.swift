@@ -343,9 +343,20 @@ enum Database {
     /// This version runs AFTER openTracksDb, checks whether the legacy config DB
     /// still holds track rows AND the tracks DB is empty, then copies the four
     /// tracks-related tables across (column order is identical in both schemas).
-    /// Idempotent: once the tracks DB has rows, it does nothing.
+    ///
+    /// One-shot and atomic: a successful (or unnecessary) migration records a
+    /// marker in the config DB, so a later `resetDatabase` cannot be undone by
+    /// the migration copying the legacy rows back on the next launch. The copy
+    /// itself runs in a single transaction and rolls back as a unit.
+    static let splitMigrationDoneKey = "db.split_migration_done"
+
     static func migrateToSplitDb() {
         guard let oldDbPath = gDbPath, let dest = gTracksDb else { return }
+        dbLock.lock()
+        defer { dbLock.unlock() }
+
+        if getSetting(splitMigrationDoneKey, nil) == "1" { return }
+
         // Legacy source: the config DB may still carry the pre-split tables.
         var old: OpaquePointer?
         guard sqlite3_open_v2(oldDbPath, &old, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return }
@@ -358,63 +369,93 @@ enum Database {
             if sqlite3_step(countStmt) == SQLITE_ROW { legacyCount = sqlite3_column_int64(countStmt, 0) }
             sqlite3_finalize(countStmt)
         }
+        // Nothing to migrate. Do NOT set the marker: a user who downgrades
+        // (writing a legacy DB again) must still get their library across.
         guard legacyCount > 0 else { return }
 
-        // Already migrated (tracks DB already has rows)?
+        // Already migrated (tracks DB already has rows)? Remember it, so the
+        // reset path never re-imports the old rows.
         var destCount: Int64 = 0
         var dStmt: OpaquePointer?
         if sqlite3_prepare_v2(dest, "SELECT COUNT(*) FROM tracks", -1, &dStmt, nil) == SQLITE_OK {
             if sqlite3_step(dStmt) == SQLITE_ROW { destCount = sqlite3_column_int64(dStmt, 0) }
             sqlite3_finalize(dStmt)
         }
-        guard destCount == 0 else { return }
-
-        NSLog("[db] migrating %lld legacy tracks to split tracks DB", legacyCount)
-        var err: UnsafeMutablePointer<CChar>?
-        // Copy with FKs off so table order does not matter; restore afterwards.
-        _ = sqlite3_exec(dest, "PRAGMA foreign_keys=OFF;", nil, nil, &err)
-        if let err { sqlite3_free(err) }
-        err = nil
+        if destCount > 0 {
+            _ = setSetting(splitMigrationDoneKey, "1")
+            return
+        }
 
         // Attach the legacy DB read-only to this connection for cross-db SELECT.
         var attachStmt: OpaquePointer?
-        if sqlite3_prepare_v2(dest, "ATTACH DATABASE ? AS legacy", -1, &attachStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(attachStmt, 1, oldDbPath, -1, SQLITE_TRANSIENT)
-            sqlite3_step(attachStmt)
-            sqlite3_finalize(attachStmt)
+        guard sqlite3_prepare_v2(dest, "ATTACH DATABASE ? AS legacy", -1, &attachStmt, nil) == SQLITE_OK else {
+            NSLog("[db] migration: ATTACH prepare failed")
+            return
         }
+        sqlite3_bind_text(attachStmt, 1, oldDbPath, -1, SQLITE_TRANSIENT)
+        let attachRC = sqlite3_step(attachStmt)
+        sqlite3_finalize(attachStmt)
+        guard attachRC == SQLITE_DONE else {
+            NSLog("[db] migration: ATTACH failed")
+            return
+        }
+        defer { _ = sqlite3_exec(dest, "DETACH DATABASE legacy", nil, nil, nil) }
+
+        NSLog("[db] migrating %lld legacy tracks to split tracks DB", legacyCount)
+        // Copy with FKs off so table order does not matter; restore afterwards.
+        _ = sqlite3_exec(dest, "PRAGMA foreign_keys=OFF", nil, nil, nil)
+        defer { _ = sqlite3_exec(dest, "PRAGMA foreign_keys=ON", nil, nil, nil) }
 
         let tables = ["tracks", "playlists", "playlist_tracks", "play_history"]
-        for table in tables {
-            // Copy the columns BOTH schemas have. A bare `SELECT *` only works
-            // while the two are column-for-column identical: the moment this
-            // build adds a column (lrc_path, then the *_source trio) a legacy
-            // file written by an older version has fewer values than the
-            // destination has columns, the INSERT fails, and the migration
-            // silently copies NOTHING — the user's library looks wiped.
-            let columns = sharedColumns(table, dest: dest)
-            guard !columns.isEmpty else {
-                NSLog("[db] migration skipped %@: no shared columns", table)
-                continue
+        var migrated = true
+        do {
+            try inTracksTransaction {
+                for table in tables {
+                    // Copy the columns BOTH schemas have. A bare `SELECT *` only
+                    // works while the two are column-for-column identical: the
+                    // moment this build adds a column (lrc_path, then the
+                    // *_source trio) a legacy file written by an older version
+                    // has fewer values than the destination has columns, the
+                    // INSERT fails, and the migration silently copies NOTHING.
+                    let columns = sharedColumns(table, dest: dest)
+                    guard !columns.isEmpty else {
+                        NSLog("[db] migration skipped %@: no shared columns", table)
+                        continue
+                    }
+                    let list = columns.joined(separator: ", ")
+                    let sql = "INSERT INTO main.\(table) (\(list)) SELECT \(list) FROM legacy.\(table)"
+                    var err: UnsafeMutablePointer<CChar>?
+                    let rc = sqlite3_exec(dest, sql, nil, nil, &err)
+                    if rc != SQLITE_OK {
+                        let message = err.map { String(cString: $0) } ?? "?"
+                        if let err { sqlite3_free(err) }
+                        NSLog("[db] migration copy failed for %@: %@", table, message)
+                        throw TransactionError.statementFailed("tracks", "migrate \(table)")
+                    }
+                }
+                // Keep AUTOINCREMENT sequences above the copied ids so future
+                // inserts (which pass NULL rowids) never collide with them.
+                for table in tables {
+                    let seqSQL = "DELETE FROM main.sqlite_sequence WHERE name = '\(table)';"
+                        + " INSERT INTO main.sqlite_sequence(name, seq)"
+                        + " SELECT '\(table)', COALESCE(MAX(id), 0) FROM main.\(table);"
+                    var err: UnsafeMutablePointer<CChar>?
+                    let rc = sqlite3_exec(dest, seqSQL, nil, nil, &err)
+                    if rc != SQLITE_OK {
+                        let message = err.map { String(cString: $0) } ?? "?"
+                        if let err { sqlite3_free(err) }
+                        NSLog("[db] migration sequence failed for %@: %@", table, message)
+                        throw TransactionError.statementFailed("tracks", "migrate sequence \(table)")
+                    }
+                }
             }
-            let list = columns.joined(separator: ", ")
-            let sql = "INSERT INTO main.\(table) (\(list)) SELECT \(list) FROM legacy.\(table)"
-            if sqlite3_exec(dest, sql, nil, nil, &err) != SQLITE_OK {
-                NSLog("[db] migration copy failed for %@: %s", table, err.map { String(cString: $0) } ?? "?")
-                if let err { sqlite3_free(err) }
-                err = nil
-            }
+        } catch {
+            migrated = false
+            NSLog("[db] migration rolled back: %@", error.localizedDescription)
         }
-        // Keep AUTOINCREMENT sequences above the copied ids so future inserts
-        // (which pass NULL rowids) never collide with migrated rows.
-        for table in tables {
-            let seqSQL = "DELETE FROM main.sqlite_sequence WHERE name = '\(table)';"
-                + " INSERT INTO main.sqlite_sequence(name, seq) SELECT '\(table)', MAX(id) FROM main.\(table);"
-            _ = sqlite3_exec(dest, seqSQL, nil, nil, &err)
-            if let err { sqlite3_free(err) }
-            err = nil
-        }
-        _ = sqlite3_exec(dest, "DETACH DATABASE legacy; PRAGMA foreign_keys=ON;", nil, nil, nil)
+
+        guard migrated else { return }
+        _ = setSetting(splitMigrationDoneKey, "1")
         NSLog("[db] migration complete")
     }
 
@@ -520,9 +561,18 @@ enum Database {
             + " channels, cover_path, replaygain_gain, replaygain_peak, meta_source, cover_source)"
             + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             + " ON CONFLICT(file_path) DO UPDATE SET"
-            + " title = excluded.title, artist = excluded.artist, album = excluded.album,"
-            + " track_number = excluded.track_number, disc_number = excluded.disc_number,"
-            + " genre = excluded.genre, year = excluded.year, duration = excluded.duration,"
+            // A manual edit (meta_source='user') owns the descriptive fields:
+            // re-importing the file must not silently revert a title/artist the
+            // user typed. Technical facts (duration, bitrate, format, …) still
+            // follow the file, because those are read from the file itself.
+            + " title = CASE WHEN tracks.meta_source = 'user' THEN tracks.title ELSE excluded.title END,"
+            + " artist = CASE WHEN tracks.meta_source = 'user' THEN tracks.artist ELSE excluded.artist END,"
+            + " album = CASE WHEN tracks.meta_source = 'user' THEN tracks.album ELSE excluded.album END,"
+            + " track_number = CASE WHEN tracks.meta_source = 'user' THEN tracks.track_number ELSE excluded.track_number END,"
+            + " disc_number = CASE WHEN tracks.meta_source = 'user' THEN tracks.disc_number ELSE excluded.disc_number END,"
+            + " genre = CASE WHEN tracks.meta_source = 'user' THEN tracks.genre ELSE excluded.genre END,"
+            + " year = CASE WHEN tracks.meta_source = 'user' THEN tracks.year ELSE excluded.year END,"
+            + " duration = excluded.duration,"
             + " file_name = excluded.file_name, file_size = excluded.file_size,"
             + " file_format = excluded.file_format, bitrate = excluded.bitrate,"
             + " sample_rate = excluded.sample_rate, channels = excluded.channels,"
@@ -531,7 +581,9 @@ enum Database {
             // only replaces a value it actually has something to say about.
             + " cover_path = COALESCE(excluded.cover_path, tracks.cover_path),"
             + " cover_source = COALESCE(excluded.cover_source, tracks.cover_source),"
-            + " meta_source = excluded.meta_source,"
+            // Keep the provenance flag too: without this the next re-import
+            // would no longer know the row was hand-edited.
+            + " meta_source = CASE WHEN tracks.meta_source = 'user' THEN 'user' ELSE excluded.meta_source END,"
             + " replaygain_gain = excluded.replaygain_gain, replaygain_peak = excluded.replaygain_peak,"
             + " updated_at = CURRENT_TIMESTAMP",
             [t["title"] ?? "", t["artist"] ?? "Unknown Artist", t["album"] ?? "Unknown Album",
@@ -714,8 +766,22 @@ enum Database {
 
     @discardableResult
     static func setPlaylistTracks(_ playlistId: Int64, _ trackIds: [Any]) -> Bool {
-        guard runTracksExec("DELETE FROM playlist_tracks WHERE playlist_id = ?", [NSNumber(value: playlistId)]) else { return false }
-        return insertPlaylistTracks(playlistId, trackIds, startAt: 0, orIgnore: false)
+        // DELETE + every INSERT must be one unit: a failure halfway through the
+        // old two-step left the playlist emptied instead of unchanged.
+        do {
+            return try inTracksTransaction {
+                guard runTracksExec("DELETE FROM playlist_tracks WHERE playlist_id = ?", [NSNumber(value: playlistId)]) else {
+                    throw TransactionError.statementFailed("tracks", "DELETE playlist_tracks")
+                }
+                guard insertPlaylistTracks(playlistId, trackIds, startAt: 0, orIgnore: false) else {
+                    throw TransactionError.statementFailed("tracks", "INSERT playlist_tracks")
+                }
+                return true
+            }
+        } catch {
+            NSLog("[db] setPlaylistTracks failed: %@", error.localizedDescription)
+            return false
+        }
     }
 
     static func getPlaylistTracks(_ playlistId: Int64) -> [[String: Any]] {
@@ -743,20 +809,68 @@ enum Database {
 
     // MARK: - transactions
 
-    // Tracks DB (tracks, playlists, play_history)
-    static func beginTransaction() -> Bool { runTracksExec("BEGIN IMMEDIATE", []) }
-    static func commitTransaction() -> Bool { runTracksExec("COMMIT", []) }
-    static func rollbackTransaction() -> Bool { runTracksExec("ROLLBACK", []) }
+    /// A transaction that fails for any reason is surfaced to the caller; the
+    /// old `begin/commit/rollback` trio acquired the lock separately for each
+    /// statement, so two writers could interleave and a rollback could take the
+    /// other writer's rows with it. `inTracksTransaction` holds `dbLock` for the
+    /// whole scope: no other reader/writer can join, BEGIN/COMMIT/ROLLBACK
+    /// cannot race, and a body that throws always rolls back.
+    enum TransactionError: LocalizedError {
+        case beginFailed(String)
+        case commitFailed(String)
+        case statementFailed(String, String)
 
-    // Config DB (settings, imported_symlinks). A transaction belongs to the
-    // connection that opened it, so writers of the config DB — setSetting and
-    // the EQ state — must wrap their writes with these, NOT with the tracks-DB
-    // trio above. The old EQ save opened BEGIN on the tracks DB and then wrote
-    // settings on the config DB: the BEGIN protected nothing, and it silently
-    // failed while an import transaction was open.
-    static func beginConfigTransaction() -> Bool { runExec("BEGIN IMMEDIATE", []) }
-    static func commitConfigTransaction() -> Bool { runExec("COMMIT", []) }
-    static func rollbackConfigTransaction() -> Bool { runExec("ROLLBACK", []) }
+        var errorDescription: String? {
+            switch self {
+            case .beginFailed(let db): return "BEGIN failed on the \(db) database"
+            case .commitFailed(let db): return "COMMIT failed on the \(db) database"
+            case .statementFailed(let db, let sql): return "statement failed on the \(db) database: \(sql)"
+            }
+        }
+    }
+
+    /// Tracks DB (tracks, playlists, play_history). `dbLock` is recursive, so
+    /// the body may call any runTracks*/insert* helper as usual.
+    static func inTracksTransaction<T>(_ body: () throws -> T) throws -> T {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        guard runTracksExec("BEGIN IMMEDIATE", []) else {
+            throw TransactionError.beginFailed("tracks")
+        }
+        do {
+            let value = try body()
+            guard runTracksExec("COMMIT", []) else {
+                _ = runTracksExec("ROLLBACK", [])
+                throw TransactionError.commitFailed("tracks")
+            }
+            return value
+        } catch {
+            _ = runTracksExec("ROLLBACK", [])
+            throw error
+        }
+    }
+
+    /// Config DB (settings, imported_symlinks). A transaction belongs to the
+    /// connection that opened it, so config writers must use this and not the
+    /// tracks scope.
+    static func inConfigTransaction<T>(_ body: () throws -> T) throws -> T {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        guard runExec("BEGIN IMMEDIATE", []) else {
+            throw TransactionError.beginFailed("config")
+        }
+        do {
+            let value = try body()
+            guard runExec("COMMIT", []) else {
+                _ = runExec("ROLLBACK", [])
+                throw TransactionError.commitFailed("config")
+            }
+            return value
+        } catch {
+            _ = runExec("ROLLBACK", [])
+            throw error
+        }
+    }
 
     // MARK: - LRC (tracks DB)
 
@@ -816,15 +930,59 @@ enum Database {
 
     @discardableResult
     static func resetDatabase() -> Bool {
+        // A reset is a promise that the library is gone. Clear the tracks DB in
+        // one transaction, clear the pre-split legacy tables on the config
+        // connection, then leave a marker so migrateToSplitDb can never copy
+        // the old rows back on the next launch. The outer lock keeps a library
+        // switch (which runs the migration) from slotting in between the phases.
         dbLock.lock(); defer { dbLock.unlock() }
-        guard let db = gTracksDb else { return false }
-        var err: UnsafeMutablePointer<CChar>?
-        let rc = sqlite3_exec(db,
-            "DELETE FROM playlist_tracks; DELETE FROM play_history; DELETE FROM playlists;"
-            + " DELETE FROM tracks;",
-            nil, nil, &err)
-        if let err { sqlite3_free(err) }
-        return rc == SQLITE_OK
+        do {
+            try inTracksTransaction {
+                guard let db = gTracksDb else {
+                    throw TransactionError.statementFailed("tracks", "reset: database closed")
+                }
+                var err: UnsafeMutablePointer<CChar>?
+                let rc = sqlite3_exec(db,
+                    "DELETE FROM playlist_tracks; DELETE FROM play_history; DELETE FROM playlists;"
+                    + " DELETE FROM tracks;",
+                    nil, nil, &err)
+                if rc != SQLITE_OK {
+                    let message = err.map { String(cString: $0) } ?? "?"
+                    if let err { sqlite3_free(err) }
+                    NSLog("[db] reset failed: %@", message)
+                    throw TransactionError.statementFailed("tracks", "reset")
+                }
+            }
+        } catch {
+            NSLog("[db] reset rolled back: %@", error.localizedDescription)
+            return false
+        }
+
+        clearLegacySplitTables()
+        _ = setSetting(splitMigrationDoneKey, "1")
+        return true
+    }
+
+    /// Remove the pre-split track tables and the symlink trust records from the
+    /// config DB. A reset must not leave a second copy of the library that the
+    /// next migration can resurrect.
+    private static func clearLegacySplitTables() {
+        dbLock.lock(); defer { dbLock.unlock() }
+        guard let db = gDb else { return }
+        // The tables only exist in pre-split databases; missing-table errors on
+        // a fresh install are expected. Run each DELETE separately so one absent
+        // table cannot stop the others from being cleared.
+        for table in ["playlist_tracks", "play_history", "playlists", "tracks"] {
+            var err: UnsafeMutablePointer<CChar>?
+            let rc = sqlite3_exec(db, "DELETE FROM \(table)", nil, nil, &err)
+            if rc != SQLITE_OK, let err {
+                NSLog("[db] legacy clear %@ failed: %@", table, String(cString: err))
+                sqlite3_free(err)
+            }
+        }
+        // Symlink trust records describe tracks that no longer exist after the
+        // reset; a later import records the ones it re-creates.
+        _ = sqlite3_exec(db, "DELETE FROM imported_symlinks", nil, nil, nil)
     }
 
     // MARK: - tracks DB path accessor

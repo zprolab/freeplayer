@@ -309,6 +309,31 @@ describe('usePlayback session lifecycle', () => {
   });
 });
 
+describe('usePlayback empty transport', () => {
+  it('starts the first track instead of resuming an element with no src', async () => {
+    window.freeplayer.playStart = vi.fn(async () => 7);
+    const { audio, dispatch } = mount({ state: {
+      tracks, queue: [], queueIndex: -1, playMode: 'sequential',
+      shuffledQueue: [], volume: 0.8, isPlaying: false, currentTrack: null,
+    } });
+    handlers.togglePlayPause();
+    await flush();
+    expect(dispatch).toHaveBeenCalledWith({ type: 'SET_QUEUE', payload: tracks });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'SET_QUEUE_INDEX', payload: 0 });
+    expect(audio.src).toBe('media://path-A');
+    expect(window.freeplayer.playStart).toHaveBeenCalledWith(tracks[0].id);
+  });
+
+  it('does nothing for an empty library (no rejected play)', () => {
+    const { audio } = mount({ state: {
+      tracks: [], queue: [], queueIndex: -1, playMode: 'sequential',
+      shuffledQueue: [], volume: 0.8, isPlaying: false, currentTrack: null,
+    } });
+    handlers.togglePlayPause();
+    expect(audio.play).not.toHaveBeenCalled();
+  });
+});
+
 describe('usePlayback volume', () => {
   it('clamps out-of-range input and rejects non-finite input', async () => {
     const { dispatch } = mount();

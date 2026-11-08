@@ -415,8 +415,8 @@ const Settings = memo(function Settings({
           <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
             <h3 className="confirm-title">Reset Database</h3>
             <p className="confirm-message">
-              This will permanently delete all tracks, play history, playlists, and settings from the database.
-              Your music files on disk will not be touched.
+              This will permanently delete all tracks, play history, and playlists from the database.
+              Your music files and settings on disk will not be touched.
               <br /><br />
               This action cannot be undone.
             </p>

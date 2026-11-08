@@ -14,11 +14,13 @@ enum HttpClient {
         return URLSession(configuration: cfg)
     }()
 
-    // S6: SSRF guard — https-only (http is tolerated solely for localhost, i.e.
-    // the dev server), and the host must not resolve to loopback / link-local /
-    // private / multicast / unspecified addresses. Every resolved address must
-    // be public: a hostname that resolves to a mix of public + private IPs is
-    // rejected (getaddrinfo on the bare host, then one check per address).
+    // S6: SSRF guard — https-only, and the host must not resolve to loopback /
+    // link-local / private / multicast / unspecified addresses. Every resolved
+    // address must be public: a hostname that resolves to a mix of public +
+    // private IPs is rejected (getaddrinfo on the bare host, then one check per
+    // address). There is deliberately no localhost/http exception: the dev
+    // server page is loaded by WKWebView directly, not through this client, so
+    // the exception only gave plugins a way to read local services.
     /// 0.0.0.0/8, 127/8, 169.254/16, 10/8, 172.16/12, 192.168/16, 224/4.
     /// Shared by the AF_INET path and the IPv4-mapped AF_INET6 path so the two
     /// can't drift.
@@ -33,10 +35,8 @@ enum HttpClient {
     }
 
     static func urlAllowed(_ url: URL) -> Bool {
-        guard url.scheme == "https" || url.scheme == "http" else { return false }
+        guard url.scheme == "https" else { return false }
         guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
-        if url.scheme == "http" && host != "localhost" { return false }
-        if host == "localhost" { return true }
 
         var hints = addrinfo()
         hints.ai_family = AF_UNSPEC

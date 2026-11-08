@@ -5,6 +5,7 @@ import ImmersiveMode from '@/features/playback/ui/ImmersiveMode.jsx';
 import CoverArt from '@/features/playback/ui/CoverArt.jsx';
 import { formatTime } from '@/utils/format.js';
 import { useCoverArt } from '@/features/lyrics/useCoverArt.js';
+import { invalidateCachedCover } from '@/features/lyrics/coverCache.js';
 import { sourceLabel, sourceKind } from '@/features/metadata/provenance.js';
 import { fetchAndSaveLyrics, fetchAndSaveCover } from '@/features/metadata/metaPersistence.js';
 import * as client from '@/core/client.js';
@@ -110,6 +111,10 @@ export default function NowPlaying({
     try {
       const { saved, coverPath, reason } = await fetchAndSaveCover(currentTrack, meta);
       if (saved && coverPath) {
+        // The new image is written to the same `cover-<id>.jpg` path; a
+        // path-keyed cache would keep serving the previous art.
+        invalidateCachedCover(currentTrack.cover_path);
+        invalidateCachedCover(coverPath);
         onCoverSaved(coverPath);
       } else {
         setCoverFailReason(reason || 'not-found');
@@ -135,7 +140,11 @@ export default function NowPlaying({
         return;
       }
       const fresh = await client.library.track(currentTrack.id).catch(() => null);
-      if (fresh && onTrackReset) onTrackReset(fresh);
+      if (fresh && onTrackReset) {
+        invalidateCachedCover(currentTrack.cover_path);
+        invalidateCachedCover(fresh.cover_path);
+        onTrackReset(fresh);
+      }
       const lrcResult = await client.lyrics.get(currentTrack.id).catch(() => null);
       setLrcContent(lrcResult && lrcResult.content ? lrcResult.content : null);
       setLrcSource(lrcResult && lrcResult.content ? (lrcResult.source || null) : null);

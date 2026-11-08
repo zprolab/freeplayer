@@ -4,6 +4,8 @@
 // that decides ORDER is where a silent regression is hardest to notice (a list
 // that is merely mis-sorted still looks fine).
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const tracksMock = vi.fn();
 
@@ -11,11 +13,21 @@ vi.mock('@/core/client.js', () => ({
   library: { tracks: (...args) => tracksMock(...args) },
 }));
 
-const { fetchTracks, compareTracks, sortTracks } = await import('@/features/library/store.js');
+const { fetchTracks, compareTracks, sortTracks, SORTABLE_KEYS } = await import('@/features/library/store.js');
 
 const T = (over = {}) => ({
   id: 1, title: 'Alpha', artist: 'Beta', album: 'Gamma', genre: 'Delta',
   year: 2000, duration: 100, ...over,
+});
+
+describe('sort-key contract with the host', () => {
+  it('matches Database.getAllTracks allowed list exactly', () => {
+    const swift = readFileSync(join(__dirname, '..', 'shell/Sources/Core/Database.swift'), 'utf8');
+    const match = /let allowed = \[([^\]]+)\]/.exec(swift);
+    expect(match, 'Database.getAllTracks allowed list not found').toBeTruthy();
+    const native = [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+    expect([...SORTABLE_KEYS].sort()).toEqual(native);
+  });
 });
 
 describe('fetchTracks', () => {
@@ -39,6 +51,24 @@ describe('fetchTracks', () => {
     tracksMock.mockResolvedValue([]);
     await fetchTracks({ sortBy: 'meta_source' });
     expect(tracksMock).toHaveBeenCalledWith(expect.objectContaining({ sortBy: 'title' }));
+  });
+
+  it('forwards every key the host accepts, including imported_at', async () => {
+    tracksMock.mockResolvedValue([]);
+    for (const key of ['title', 'artist', 'album', 'duration', 'imported_at', 'year']) {
+      tracksMock.mockClear();
+      await fetchTracks({ sortBy: key });
+      expect(tracksMock).toHaveBeenCalledWith(expect.objectContaining({ sortBy: key }));
+    }
+  });
+
+  it('rejects keys the host does not accept (no silent drift)', async () => {
+    tracksMock.mockResolvedValue([]);
+    for (const key of ['genre', 'meta_source', 'file_path']) {
+      tracksMock.mockClear();
+      await fetchTracks({ sortBy: key });
+      expect(tracksMock).toHaveBeenCalledWith(expect.objectContaining({ sortBy: 'title' }));
+    }
   });
 
   it('normalises a non-ASC direction to ASC', async () => {

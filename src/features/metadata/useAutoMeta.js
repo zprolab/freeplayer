@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { needsMetadataFill } from '@/features/library/backfill.js';
 import * as client from '@/core/client.js';
+import { invalidateCachedCover } from '@/features/lyrics/coverCache.js';
 
 // One fetch attempt per track per app session; failures stay quiet.
 // meta = { fetchLyrics, fetchCover, fetchMetadata, getBackend } from the
@@ -76,6 +77,8 @@ export function useAutoMeta(currentTrack, meta, dispatch) {
           if (coverMissing) {
             const { saved, coverPath: newCoverPath } = await meta.fetchCover(track);
             if (saved && newCoverPath) {
+              invalidateCachedCover(track.cover_path);
+              invalidateCachedCover(newCoverPath);
               coverPath = newCoverPath;
               coverSaved = true;
             }
@@ -101,10 +104,13 @@ export function useAutoMeta(currentTrack, meta, dispatch) {
             }
           }
         }
-        const changed = coverPath !== track.cover_path || lyricsSaved || metaSaved;
+        // A cover is written to the SAME `cover-<id>.jpg` path. `coverSaved`
+        // must therefore count as a change on its own, or the invalidated cache
+        // has no re-render to trigger the refetch and the old art stays.
+        const changed = coverSaved || coverPath !== track.cover_path || lyricsSaved || metaSaved;
         if (changed) {
           const fields = {};
-          if (coverPath !== track.cover_path) {
+          if (coverSaved || coverPath !== track.cover_path) {
             fields.cover_path = coverPath;
             if (coverSaved) fields.cover_source = 'plugin';
           }

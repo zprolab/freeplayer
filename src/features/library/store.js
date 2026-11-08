@@ -14,8 +14,19 @@
 
 import * as client from '@/core/client.js';
 
-/** Sort keys the host accepts for the library query. */
-const HOST_SORTABLE = new Set(['title', 'artist', 'album', 'genre', 'year', 'duration']);
+/**
+ * Sort keys the host accepts for the library query.
+ *
+ * This must stay identical to `Database.getAllTracks`'s `allowed` list: a key
+ * missing here is silently rewritten to `title` while the table header still
+ * shows the requested column (the "Added" column used to open sorted by title).
+ * `genre` was here but the host does not accept it; `imported_at` was not.
+ *
+ * Exported so `libraryStore.test.js` can diff it against the Swift source and
+ * fail when the two drift again.
+ */
+export const SORTABLE_KEYS = Object.freeze(['title', 'artist', 'album', 'duration', 'imported_at', 'year']);
+const HOST_SORTABLE = new Set(SORTABLE_KEYS);
 
 /**
  * Load tracks for the library view.

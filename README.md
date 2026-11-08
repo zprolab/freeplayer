@@ -11,7 +11,7 @@
 
 前端 React 19 + Vite，原生外壳 Swift（Cocoa + WebKit + AVFoundation 等系统框架），数据库用系统自带的 SQLite，元数据解析也是原生实现的。无需 Electron，没有运行时 npm 依赖。非常精简的安装包。
 
-支持格式：MP3、FLAC、WAV、OGG、M4A、AAC、WMA、Opus、AIFF、APE。
+支持格式：MP3、FLAC、WAV、OGG、M4A、AAC、Opus、AIFF。WMA、APE、WavPack、TAK、DTS、AC3、AMR 不在支持范围：WebKit 没有这些格式的解码器，导入时会被跳过（而不是导入后无法播放）。
 
 ## 源码结构
 
@@ -50,11 +50,11 @@ JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
 - **波形可视化**：播放时实时画波形（Web Audio Analyser），自带频谱图。
 - **均衡器**：10 段（31Hz~16kHz），内置几个预设，独立小窗调节，设置全局持久化。
 - **沉浸模式**：全屏无干扰播放界面。
-- 深色主题，标题栏隐藏，界面字体只用本机已装字体（设置里可以选等宽字体）。
+- 浅色内容区 + 深色侧栏/沉浸面板，标题栏隐藏，界面字体只用本机已装字体（设置里可以选等宽字体）。
 
 ## 已知限制
 
-- ReplayGain 只解析 MP3（ID3 TXXX）与 FLAC（Vorbis comment）里的标签；M4A 的 freeform atom、OGG 容器不做解析，这些格式的曲目增益按 0 处理。
+- 支持格式以 WebKit 的解码能力为准（MP3/FLAC/WAV/OGG/M4A/AAC/Opus/AIFF）；WMA/APE/WavPack/TAK/DTS/AC3/AMR 会被导入扫描跳过。ReplayGain 只解析 MP3（ID3 TXXX）与 FLAC（Vorbis comment）里的标签；M4A 的 freeform atom、OGG 容器不做解析，这些格式的曲目增益按 0 处理。
 - iPad/iPhone 只写 Now Playing 信息，锁屏/控制中心/耳机键的播放控制尚未注册（`MPRemoteCommandCenter` 只在 macOS 侧接）。
 
 ## 插件

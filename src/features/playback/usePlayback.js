@@ -66,20 +66,30 @@ export function usePlayback() {
   }, [engine, dispatch]);
 
   const togglePlayPause = useCallback(() => {
-    if (engine.paused) {
-      if (!engine.audio?.src && state.tracks.length > 0) {
-        // Starting from a stopped state: seed the queue as well, or Next/Prev
-        // bail out and the newly playing track cannot be advanced. The index
-        // must be reset with it — leaving whatever index the previous queue had
-        // made Next/Prev skip to an unrelated position.
-        dispatch({ type: 'SET_QUEUE', payload: state.tracks });
-        dispatch({ type: 'SET_QUEUE_INDEX', payload: 0 });
-      }
-      engine.resume();
-    } else {
+    if (!engine.audio) return;
+    if (!engine.paused) {
       engine.pause();
+      return;
     }
-  }, [engine, state.tracks, dispatch]);
+    if (!engine.audio?.src) {
+      // Nothing is loaded yet. `resume()` on an element with no src rejects
+      // with PLAY_REJECTED, so the old code showed an error banner instead of
+      // starting music. Seed the queue as well, or Next/Prev bail out and the
+      // newly playing track cannot be advanced.
+      const track = state.currentTrack || state.tracks[0];
+      if (!track) return;
+      const queue = state.tracks.length > 0 ? state.tracks : [track];
+      dispatch({ type: 'SET_QUEUE', payload: queue });
+      const idx = queue.findIndex((t) => t.id === track.id);
+      dispatch({ type: 'SET_QUEUE_INDEX', payload: idx < 0 ? 0 : idx });
+      if (state.playMode === 'shuffle') {
+        dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: buildShuffleOrder(queue, track.id) });
+      }
+      playTrack(track);
+      return;
+    }
+    engine.resume();
+  }, [engine, state.tracks, state.currentTrack, state.playMode, dispatch, playTrack]);
 
   const handleNext = useCallback(() => {
     const { queue, queueIndex, playMode, shuffledQueue, currentTrack } = state;

@@ -6,9 +6,15 @@ import Foundation
 
 enum Paths {
 
+    /// Extensions WebKit can actually decode on the supported macOS/iOS
+    /// versions. WMA/APE/WavPack/TAK/DTS/AC3/AMR are intentionally absent:
+    /// `canPlayType` returns "" for them and the media:// player has no native
+    /// fallback, so accepting them at import time only produced tracks that
+    /// could never play. Keep this list aligned with what the <audio> element
+    /// can start, not with what a third-party tag parser can read.
     static let audioExtensions: Set<String> = [
-        "mp3", "flac", "m4a", "mp4", "aac", "wav", "ogg", "oga", "opus",
-        "wma", "aif", "aiff", "m4b", "ape", "wv", "tak", "ac3", "dts", "amr",
+        "mp3", "flac", "m4a", "mp4", "aac", "wav", "aif", "aiff", "m4b",
+        "ogg", "oga", "opus",
     ]
 
     /// True for audio file extensions the import pipeline + media:// accept

@@ -52,14 +52,16 @@ describe('createRegistry', () => {
     expect(byId.good.status).toBe('disabled');
     expect(byId.old.status).toBe('incompatible');
   });
-  it('user plugin overrides builtin with the same id', async () => {
+  it('a user directory cannot replace a builtin id', async () => {
     const { registry, deps } = makeRegistry();
     deps.listPlugins.mockResolvedValue([{ id: 'x', manifestRaw: MANIFEST('x'), builtin: false }]);
     registry.registerBuiltin({ id: 'x', manifestRaw: MANIFEST('x', { version: '9.9.9' }), builtin: true });
     await registry.discover();
     const p = registry.getPlugin('x');
-    expect(p.builtin).toBe(false);
-    expect(p.manifest.version).toBe('1.0.0');
+    // The builtin keeps its identity and permissions; the impostor is ignored.
+    expect(p.builtin).toBe(true);
+    expect(p.manifest.version).toBe('9.9.9');
+    expect(deps.log).toHaveBeenCalledWith('x', 'warn', expect.stringMatching(/reserved/));
   });
   it('builtin module is forwarded to the loader for direct import', async () => {
     const { registry, deps } = makeRegistry();
@@ -242,6 +244,29 @@ describe('createRegistry', () => {
     expect(deps.loader.activate.mock.calls[0][0]).toBe('sub');
     expect(subCb).toHaveBeenCalledWith({ id: 9 });
   });
+  it('trims track paths from hook payloads without player:read', async () => {
+    const { registry, deps } = makeRegistry();
+    deps.listPlugins.mockResolvedValue([
+      { id: 'blind', manifestRaw: MANIFEST('blind', { activationEvents: ['track:changed'] }), builtin: true },
+      { id: 'reader', manifestRaw: MANIFEST('reader', { activationEvents: ['track:changed'] }), builtin: true },
+    ]);
+    const blindCb = vi.fn();
+    const readerCb = vi.fn();
+    deps.loader.activate.mockImplementation(async (id) => ({
+      hooks: { onTrackChanged: id === 'blind' ? blindCb : readerCb },
+      deactivate: vi.fn(),
+    }));
+    await registry.discover();
+    await registry.enable('blind', []);
+    await registry.enable('reader', ['player:read']);
+
+    const track = { id: 9, title: 'Song', file_path: '/secret/song.mp3', cover_path: '/secret/c.jpg' };
+    await registry.emit('trackChanged', track);
+
+    expect(blindCb).toHaveBeenCalledWith({ id: 9, title: 'Song' });
+    expect(readerCb).toHaveBeenCalledWith(track);
+  });
+
   it('audit log is per-plugin and bounded', async () => {
     const { registry, deps } = makeRegistry();
     deps.listPlugins.mockResolvedValue([{ id: 'pp', manifestRaw: MANIFEST('pp'), builtin: true }]);
