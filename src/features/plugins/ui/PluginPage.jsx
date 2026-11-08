@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { ToggleSwitch } from '@/ui/components/index.js';
 import { Button } from '@/ui/components/index.js';
 import { sanitizeSvgIcon } from '@/plugins/svgIcon.js';
+import { orderPlugins } from '@/features/plugins/order.js';
 import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill.js';
 import * as client from '@/core/client.js';
 import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings.js';
@@ -269,11 +270,11 @@ export default function PluginPage({ registry, meta, tracks }) {
   }
 
   const noticePlugins = plugins.filter(isNew);
-  const sorted = [...plugins].sort((a, b) => {
-    const order = { NEW: 0, incompatible: 1, error: 2, enabled: 3, active: 3, disabled: 4 };
-    // NEW first: never enabled and not yet viewed
-    return Number(isNew(a)) - Number(isNew(b)) || order[a.status] - order[b.status] || a.id.localeCompare(b.id);
-  });
+  // Stable across enable/disable: the comparator deliberately ignores status
+  // (other than grouping broken plugins) and the NEW flag, both of which change
+  // while the user is flipping a switch. The NEW badge/banner still surfaces
+  // unseen plugins; only the row position stays put.
+  const sorted = orderPlugins(plugins);
   return (
     <div className="plugins-page">
       <div className="page-header">
