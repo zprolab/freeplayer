@@ -75,9 +75,16 @@ enum Database {
 
     private static func bindParam(_ stmt: OpaquePointer, _ i: Int32, _ p: Any) {
         if let num = p as? NSNumber {
-            // M4: bind by type — binding everything as double truncates int64 > 2^53
-            let t = CFNumberGetType(num as CFNumber)
-            if t == .doubleType || t == .floatType || t == .cgFloatType {
+            // M4: bind by type — binding everything as double truncates int64 > 2^53.
+            //
+            // CFNumberIsFloatType is the correct discriminator. The previous
+            // check compared CFNumberGetType against .doubleType/.floatType,
+            // but a Double built by NSNumber(value:) reports .float64Type (raw
+            // 6), so EVERY fractional value was bound with int64Value and
+            // silently truncated: a measured -17.84 LUFS was stored as -17, and
+            // a 0.93 sample peak as 0. Durations, ReplayGain gains and the
+            // dynamic-volume measurements all lost their fraction this way.
+            if CFNumberIsFloatType(num) {
                 sqlite3_bind_double(stmt, i, num.doubleValue)
             } else {
                 sqlite3_bind_int64(stmt, i, num.int64Value)
