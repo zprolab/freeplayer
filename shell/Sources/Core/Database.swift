@@ -268,6 +268,8 @@ enum Database {
          file_path TEXT NOT NULL UNIQUE, file_name TEXT NOT NULL, file_size INTEGER DEFAULT 0,
          file_format TEXT, bitrate INTEGER, sample_rate INTEGER, channels INTEGER,
          cover_path TEXT, replaygain_gain REAL DEFAULT 0, replaygain_peak REAL DEFAULT 0,
+         loudness_lufs REAL, loudness_peak REAL,
+         loudness_failed INTEGER DEFAULT 0, loudness_measured_at DATETIME,
          meta_source TEXT, cover_source TEXT, lyrics_source TEXT,
          imported_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS play_history (
@@ -305,6 +307,16 @@ enum Database {
         // Migrations
         _ = sqlite3_exec(db, "ALTER TABLE tracks ADD COLUMN replaygain_gain REAL DEFAULT 0", nil, nil, nil)
         _ = sqlite3_exec(db, "ALTER TABLE tracks ADD COLUMN replaygain_peak REAL DEFAULT 0", nil, nil, nil)
+        // Dynamic volume (features/playback/loudness.js + Core/Loudness.swift):
+        // every track is measured once with BS.1770-style integrated loudness.
+        // `loudness_lufs` NULL = not measured yet; `loudness_failed` stops a
+        // file the decoder cannot read (OGG/Opus, damaged files) from being
+        // retried forever. `loudness_peak` is the linear sample peak, used to
+        // avoid pushing a track into clipping on the way to the target.
+        _ = sqlite3_exec(db, "ALTER TABLE tracks ADD COLUMN loudness_lufs REAL", nil, nil, nil)
+        _ = sqlite3_exec(db, "ALTER TABLE tracks ADD COLUMN loudness_peak REAL", nil, nil, nil)
+        _ = sqlite3_exec(db, "ALTER TABLE tracks ADD COLUMN loudness_failed INTEGER DEFAULT 0", nil, nil, nil)
+        _ = sqlite3_exec(db, "ALTER TABLE tracks ADD COLUMN loudness_measured_at DATETIME", nil, nil, nil)
         _ = sqlite3_exec(db, "ALTER TABLE tracks ADD COLUMN lrc_path TEXT", nil, nil, nil)
         // Provenance of the track's metadata: 'file' when the audio file itself
         // carried the value, 'filename' when it was derived from the file name,
@@ -635,6 +647,14 @@ enum Database {
             // would no longer know the row was hand-edited.
             + " meta_source = CASE WHEN tracks.meta_source = 'user' THEN 'user' ELSE excluded.meta_source END,"
             + " replaygain_gain = excluded.replaygain_gain, replaygain_peak = excluded.replaygain_peak,"
+            // A measurement belongs to the bytes that were measured. Re-importing
+            // the same file (same size) keeps it, so a library-wide re-import
+            // does not throw away the analysis; a changed file drops it and the
+            // background sweep measures the new bytes on its next pass.
+            + " loudness_lufs = CASE WHEN tracks.file_size = excluded.file_size THEN tracks.loudness_lufs ELSE NULL END,"
+            + " loudness_peak = CASE WHEN tracks.file_size = excluded.file_size THEN tracks.loudness_peak ELSE NULL END,"
+            + " loudness_failed = CASE WHEN tracks.file_size = excluded.file_size THEN tracks.loudness_failed ELSE 0 END,"
+            + " loudness_measured_at = CASE WHEN tracks.file_size = excluded.file_size THEN tracks.loudness_measured_at ELSE NULL END,"
             + " updated_at = CURRENT_TIMESTAMP",
             [t["title"] ?? "", t["artist"] ?? "Unknown Artist", t["album"] ?? "Unknown Album",
              t["track_number"] ?? NSNull(), t["disc_number"] ?? NSNull(),
@@ -695,6 +715,86 @@ enum Database {
     static func getTotalDuration() -> Double {
         let rows = runTracksQuery("SELECT COALESCE(SUM(duration), 0) AS d FROM tracks", [])
         return (rows.first?["d"] as? NSNumber)?.doubleValue ?? 0
+    }
+
+    // MARK: - loudness (tracks DB)
+    //
+    // Dynamic volume: `Core/Loudness.swift` decodes each track once and writes
+    // the BS.1770 integrated loudness here. Nothing else writes these columns.
+    // A NULL `loudness_lufs` means "not measured"; `loudness_failed` means "the
+    // decoder rejected this file", which keeps the background sweep from
+    // retrying a track forever.
+
+    /// Store one real measurement. Rejects non-finite values so a broken decode
+    /// can never poison the gain calculation.
+    @discardableResult
+    static func setTrackLoudness(_ id: Int64, _ lufs: Double, _ peak: Double) -> Bool {
+        guard id > 0, lufs.isFinite, peak.isFinite else { return false }
+        return runTracksExec(
+            "UPDATE tracks SET loudness_lufs = ?, loudness_peak = ?, loudness_failed = 0,"
+            + " loudness_measured_at = datetime('now') WHERE id = ?",
+            [NSNumber(value: lufs), NSNumber(value: peak), NSNumber(value: id)])
+    }
+
+    /// Record that a file could not be measured (unsupported container, damaged
+    /// stream). The track stays playable on its ReplayGain tag; the sweep skips
+    /// it until `resetLoudnessFailures()` clears the flag.
+    @discardableResult
+    static func markTrackLoudnessFailed(_ id: Int64) -> Bool {
+        guard id > 0 else { return false }
+        return runTracksExec(
+            "UPDATE tracks SET loudness_failed = 1 WHERE id = ? AND loudness_lufs IS NULL",
+            [NSNumber(value: id)])
+    }
+
+    /// Tracks the sweep still has work for, oldest first.
+    static func pendingLoudnessTracks(_ limit: Int) -> [[String: Any]] {
+        let capped = Swift.min(Swift.max(limit, 1), 50)
+        return runTracksQuery(
+            "SELECT id, file_path FROM tracks"
+            + " WHERE loudness_lufs IS NULL AND COALESCE(loudness_failed, 0) = 0"
+            + " ORDER BY id LIMIT ?",
+            [NSNumber(value: capped)])
+    }
+
+    /// One track's pending row, for measuring the track the user just started
+    /// first (the sweep is otherwise ordered by id).
+    static func pendingLoudnessTrack(_ id: Int64) -> [String: Any]? {
+        guard id > 0 else { return nil }
+        return runTracksQuery(
+            "SELECT id, file_path FROM tracks"
+            + " WHERE id = ? AND loudness_lufs IS NULL"
+            + " AND COALESCE(loudness_failed, 0) = 0 LIMIT 1",
+            [NSNumber(value: id)]).first
+    }
+
+    /// Coverage counters for the settings page and the sweep loop.
+    static func loudnessStatus() -> [String: Any] {
+        let rows = runTracksQuery("""
+            SELECT COUNT(*) AS total,
+                   COALESCE(SUM(CASE WHEN loudness_lufs IS NOT NULL THEN 1 ELSE 0 END), 0) AS measured,
+                   COALESCE(SUM(CASE WHEN loudness_lufs IS NULL
+                                     AND COALESCE(loudness_failed, 0) = 0 THEN 1 ELSE 0 END), 0) AS pending,
+                   COALESCE(SUM(CASE WHEN loudness_lufs IS NULL
+                                     AND COALESCE(loudness_failed, 0) = 1 THEN 1 ELSE 0 END), 0) AS failed
+            FROM tracks
+            """, [])
+        let row = rows.first ?? [:]
+        return [
+            "total": row["total"] ?? NSNumber(value: 0),
+            "measured": row["measured"] ?? NSNumber(value: 0),
+            "pending": row["pending"] ?? NSNumber(value: 0),
+            "failed": row["failed"] ?? NSNumber(value: 0),
+        ]
+    }
+
+    /// Clear the "decoder rejected it" flag so an explicit "Analyze now" retries
+    /// those tracks (a later macOS can decode a container an older one could not).
+    @discardableResult
+    static func resetLoudnessFailures() -> Bool {
+        runTracksExec(
+            "UPDATE tracks SET loudness_failed = 0 WHERE loudness_lufs IS NULL AND loudness_failed = 1",
+            [])
     }
 
     // MARK: - play_history (tracks DB)

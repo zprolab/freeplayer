@@ -49,9 +49,21 @@ enum FPBridge {
                 guard ["reactive", "balanced", "precise"].contains(tier) else { call.reply(false); return }
                 call.reply(Database.setSetting(key, tier)); return
             }
+            if key == "dynamic_volume_target" {
+                // The renderer computes the applied gain as target − measured
+                // LUFS, so an out-of-range or non-numeric stored value would
+                // either be silently clamped in two places or become NaN and
+                // mute the graph. Keep the one canonical range here.
+                let raw = "\(d["value"] ?? "")"
+                guard let level = Double(raw), level >= -30, level <= -6 else {
+                    call.reply(false); return
+                }
+                call.reply(Database.setSetting(key, raw)); return
+            }
             let plain: Set<String> = [
                 "volume", "tray_enabled", "tray_notify", "start_hidden",
                 "start_on_boot", "default_volume", "default_visualizer",
+                "dynamic_volume",
                 "mono_font", "ui_mode", "sidebar_collapsed",
             ]
             // plugin_seen_<id> is the NEW-badge viewed marker written by

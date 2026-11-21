@@ -20,6 +20,7 @@
 //                 and seeking back does not lower it
 
 import { audioEngine } from '@/features/playback/audio.js';
+import { DEFAULT_TARGET_DB, gainForTrack } from '@/features/playback/loudness.js';
 
 const MEDIA_ERROR_CODES = {
   1: 'MEDIA_ERR_ABORTED',
@@ -52,6 +53,14 @@ export class PlaybackEngine {
     // Kept alongside the id so an error report can name the track that failed
     // (the UI shows it in the playback error notice).
     this._trackTitle = null;
+    // The full row, so a settings change can re-apply this track's gain
+    // without waiting for the next play.
+    this._track = null;
+
+    // Dynamic volume: the playback half of features/playback/useDynamicVolume.
+    // The UI writes this through setNormalization(); every play computes the
+    // gain from the row's stored measurement and the configured target.
+    this._normalization = { enabled: false, targetDb: DEFAULT_TARGET_DB };
   }
 
   // ── events ──
@@ -172,12 +181,13 @@ export class PlaybackEngine {
     }
     this._trackId = id;
     this._trackTitle = track.title ?? null;
+    this._track = track;
     this._lastSecond = -1;
     this._maxPosition = 0;
     this._lastKnownPosition = 0;
 
     audio.src = mediaSrcFor(track.file_path);
-    audioEngine.setGain(track.replaygain_gain || 0);
+    audioEngine.setGain(this.gainForTrack(track));
     // Wire the graph before play(): the EQ must be in the playback path in every
     // view, and re-routing a playing element mid-flight audibly hiccups.
     audioEngine.connect(audio);
@@ -217,6 +227,38 @@ export class PlaybackEngine {
 
   setReplayGain(db) {
     audioEngine.setGain(db || 0);
+  }
+
+  // ── dynamic volume ──
+
+  /**
+   * Update the normalization settings. Does not touch the audio graph on its
+   * own: `refreshGain` applies the new settings to whatever is loaded, and the
+   * caller has the freshest track row (the engine's copy is from play time and
+   * may predate a measurement that just landed).
+   */
+  setNormalization({ enabled = false, targetDb = DEFAULT_TARGET_DB } = {}) {
+    this._normalization = {
+      enabled: !!enabled,
+      targetDb: Number.isFinite(Number(targetDb)) ? Number(targetDb) : DEFAULT_TARGET_DB,
+    };
+  }
+
+  /** The gain this track should play at under the current settings. */
+  gainForTrack(track) {
+    return gainForTrack(track, this._normalization).gainDb;
+  }
+
+  /**
+   * Re-apply the current track's gain. Called when the target changes, when the
+   * feature is toggled, and when a measurement lands for the playing track.
+   * Passing the row explicitly keeps a just-measured track from being missed;
+   * the engine's stored copy is only a fallback for callers without one.
+   */
+  refreshGain(track) {
+    const row = track || this._track;
+    if (!row) return;
+    audioEngine.setGain(this.gainForTrack(row));
   }
 
   get paused() {

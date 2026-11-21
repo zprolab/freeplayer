@@ -31,6 +31,9 @@ enum BridgeScript {
         // History & Stats
         getPlayHistory: (limit) => api._invoke('getPlayHistory', limit),
         getStats: (metric) => api._invoke('getStats', metric),
+        // Dynamic volume: per-track loudness measurement (native decoding)
+        loudnessStatus: () => api._invoke('loudnessStatus'),
+        analyzeLoudness: (options) => api._invoke('analyzeLoudness', options),
         // Cover art
         getCover: (coverPath) => api._invoke('getCover', coverPath),
         // Settings

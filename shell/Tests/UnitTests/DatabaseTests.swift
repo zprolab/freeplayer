@@ -544,6 +544,157 @@ final class DatabaseTests: XCTestCase {
         Database.close()
     }
 
+    // MARK: - dynamic volume (loudness measurements)
+
+    private func insertTrackWithSize(_ title: String, _ path: String, size: Int) {
+        Database.insertTrack([
+            "title": title, "artist": "Artist", "album": "Album",
+            "duration": 100, "file_path": path,
+            "file_name": (path as NSString).lastPathComponent,
+            "file_format": (path as NSString).pathExtension,
+            "file_size": NSNumber(value: size),
+        ])
+    }
+
+    private func trackId(_ path: String) -> Int64? {
+        Database.getTrackIdByPath(path)
+    }
+
+    /// The measurement columns of a row, as the renderer would receive them.
+    private func loudnessRow(_ id: Int64) -> [String: Any]? {
+        Database.getTrackById(id) as? [String: Any]
+    }
+
+    func testLoudnessMeasurementRoundTripAndStatus() {
+        openTracksDb()
+        insertTrack("One", "/tmp/one.mp3")
+        insertTrack("Two", "/tmp/two.mp3")
+        guard let firstId = trackId("/tmp/one.mp3") else { return XCTFail("no id") }
+
+        var status = Database.loudnessStatus()
+        XCTAssertEqual((status["total"] as? NSNumber)?.intValue, 2)
+        XCTAssertEqual((status["measured"] as? NSNumber)?.intValue, 0)
+        XCTAssertEqual((status["pending"] as? NSNumber)?.intValue, 2)
+
+        XCTAssertTrue(Database.setTrackLoudness(firstId, -17.84, 0.93))
+        let row = loudnessRow(firstId)
+        XCTAssertEqual((row?["loudness_lufs"] as? NSNumber)?.doubleValue ?? 0, -17.84, accuracy: 0.0001)
+        XCTAssertEqual((row?["loudness_peak"] as? NSNumber)?.doubleValue ?? 0, 0.93, accuracy: 0.0001)
+        XCTAssertEqual((row?["loudness_failed"] as? NSNumber)?.intValue, 0)
+
+        status = Database.loudnessStatus()
+        XCTAssertEqual((status["measured"] as? NSNumber)?.intValue, 1)
+        XCTAssertEqual((status["pending"] as? NSNumber)?.intValue, 1)
+        // `SELECT *` rows carry the columns, so the renderer receives them.
+        let listed = Database.getAllTracks("", "imported_at", "DESC")
+        XCTAssertTrue(listed.contains { ($0["loudness_lufs"] as? NSNumber)?.doubleValue == -17.84 })
+    }
+
+    func testFailedMeasurementIsSkippedUntilExplicitRetry() {
+        openTracksDb()
+        insertTrack("Broken", "/tmp/broken.ogg")
+        guard let id = trackId("/tmp/broken.ogg") else { return XCTFail("no id") }
+
+        XCTAssertTrue(Database.markTrackLoudnessFailed(id))
+        XCTAssertEqual((Database.loudnessStatus()["pending"] as? NSNumber)?.intValue, 0)
+        // The counter is what stops the Settings page from saying "all tracks
+        // measured" while some files could not be decoded.
+        XCTAssertEqual((Database.loudnessStatus()["failed"] as? NSNumber)?.intValue, 1)
+        XCTAssertTrue(Database.pendingLoudnessTracks(10).isEmpty)
+
+        // "Analyze now" clears the flag and the row becomes eligible again.
+        XCTAssertTrue(Database.resetLoudnessFailures())
+        XCTAssertEqual(Database.pendingLoudnessTracks(10).count, 1)
+        XCTAssertEqual((Database.loudnessStatus()["failed"] as? NSNumber)?.intValue, 0)
+
+        // A successful measurement also clears a stale failure flag.
+        XCTAssertTrue(Database.markTrackLoudnessFailed(id))
+        XCTAssertTrue(Database.setTrackLoudness(id, -20, 0.5))
+        XCTAssertEqual((loudnessRow(id)?["loudness_failed"] as? NSNumber)?.intValue, 0)
+    }
+
+    func testPendingLoudnessIsCappedAndOrdered() {
+        openTracksDb()
+        for i in 0..<12 {
+            insertTrack("T\(i)", "/tmp/t\(i).mp3")
+        }
+        XCTAssertEqual(Database.pendingLoudnessTracks(3).count, 3)
+        // The cap is a defensive upper bound, not just the caller's number.
+        XCTAssertLessThanOrEqual(Database.pendingLoudnessTracks(500).count, 50)
+        let ids = Database.pendingLoudnessTracks(10).compactMap { ($0["id"] as? NSNumber)?.int64Value }
+        XCTAssertEqual(ids, ids.sorted(), "oldest rows are measured first")
+    }
+
+    func testPendingLoudnessTrackOnlyReturnsEligibleRows() {
+        openTracksDb()
+        insertTrack("Pending", "/tmp/pending.mp3")
+        insertTrack("Measured", "/tmp/measured.mp3")
+        insertTrack("Failed", "/tmp/failed.mp3")
+        guard let pendingId = trackId("/tmp/pending.mp3"),
+              let measuredId = trackId("/tmp/measured.mp3"),
+              let failedId = trackId("/tmp/failed.mp3") else { return XCTFail("no ids") }
+        XCTAssertTrue(Database.setTrackLoudness(measuredId, -18, 0.6))
+        XCTAssertTrue(Database.markTrackLoudnessFailed(failedId))
+
+        // The renderer passes the track it just started so the sweep measures
+        // it first; only a row that is actually pending may be selected.
+        XCTAssertEqual((Database.pendingLoudnessTrack(pendingId)?["id"] as? NSNumber)?.int64Value, pendingId)
+        XCTAssertNil(Database.pendingLoudnessTrack(measuredId))
+        XCTAssertNil(Database.pendingLoudnessTrack(failedId))
+        XCTAssertNil(Database.pendingLoudnessTrack(0))
+        XCTAssertNil(Database.pendingLoudnessTrack(-5))
+    }
+
+    func testInvalidMeasurementIsRejected() {
+        openTracksDb()
+        insertTrack("One", "/tmp/one.mp3")
+        guard let id = trackId("/tmp/one.mp3") else { return XCTFail("no id") }
+        XCTAssertFalse(Database.setTrackLoudness(id, .nan, 0.5))
+        XCTAssertFalse(Database.setTrackLoudness(id, -18, .infinity))
+        XCTAssertNil(loudnessRow(id)?["loudness_lufs"] as? NSNumber)
+    }
+
+    func testFractionalValuesAreNotTruncatedByTheBindLayer() {
+        // Regression: CFNumberGetType on a Double NSNumber reports
+        // .float64Type, which the old .doubleType/.floatType comparison missed,
+        // so every fractional bind went through int64Value. Loudness is read to
+        // 0.1 dB and a peak below 1.0 would truncate to zero, but the same
+        // defect hit durations and ReplayGain gains.
+        openTracksDb()
+        Database.insertTrack([
+            "title": "Fractional", "artist": "Artist", "album": "Album",
+            "duration": 123.456, "file_path": "/tmp/fractional.flac",
+            "file_name": "fractional.flac", "file_format": "flac",
+            "replaygain_gain": -3.25, "replaygain_peak": 0.8375,
+        ])
+        guard let id = trackId("/tmp/fractional.flac"),
+              let row = Database.getTrackById(id) as? [String: Any] else {
+            return XCTFail("track missing")
+        }
+        XCTAssertEqual((row["duration"] as? NSNumber)?.doubleValue ?? 0, 123.456, accuracy: 0.0001)
+        XCTAssertEqual((row["replaygain_gain"] as? NSNumber)?.doubleValue ?? 0, -3.25, accuracy: 0.0001)
+        XCTAssertEqual((row["replaygain_peak"] as? NSNumber)?.doubleValue ?? 0, 0.8375, accuracy: 0.0001)
+    }
+
+    func testReimportKeepsMeasurementForUnchangedBytesAndDropsItForNewBytes() {
+        openTracksDb()
+        insertTrackWithSize("One", "/tmp/one.mp3", size: 1000)
+        guard let id = trackId("/tmp/one.mp3") else { return XCTFail("no id") }
+        XCTAssertTrue(Database.setTrackLoudness(id, -18, 0.7))
+
+        // Same path and same size: a library re-import must not throw away the
+        // analysis (the sweep would otherwise remeasure the whole library).
+        insertTrackWithSize("One", "/tmp/one.mp3", size: 1000)
+        XCTAssertEqual((loudnessRow(id)?["loudness_lufs"] as? NSNumber)?.doubleValue ?? 0,
+                       -18, accuracy: 0.0001)
+
+        // Different bytes at the same path: the old measurement is no longer
+        // valid, so it is dropped and the track becomes pending again.
+        insertTrackWithSize("One", "/tmp/one.mp3", size: 2000)
+        XCTAssertNil(loudnessRow(id)?["loudness_lufs"] as? NSNumber)
+        XCTAssertEqual(Database.pendingLoudnessTracks(10).count, 1)
+    }
+
     // MARK: - bridge reply contracts (P0-1)
 
     private func dispatchCreatePlaylist(args: [Any]) -> (reply: Any?, rejected: String?) {

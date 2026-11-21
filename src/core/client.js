@@ -94,6 +94,16 @@ export const library = {
   history: (limit) => call('getPlayHistory', limit),
 };
 
+// ── dynamic volume (per-track loudness measurements) ─────────────────────────
+// `status` is the coverage counter, `analyze` asks the shell to measure up to
+// `limit` unmeasured tracks and returns the fresh counters plus the rows it
+// updated. Both run on the native side (AVFoundation), so no track bytes cross
+// the bridge.
+export const loudness = {
+  status: () => call('loudnessStatus'),
+  analyze: (options) => call('analyzeLoudness', options),
+};
+
 // ── tracks (metadata writes) ─────────────────────────────────────────────────
 // The payload is FLAT: `updateTrack({ id, title, artist, ... })`. Nesting the
 // columns under a `fields` key makes the host's column whitelist match nothing

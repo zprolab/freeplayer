@@ -40,5 +40,30 @@ extension FPBridge {
                 DispatchQueue.main.async { call.reply(Database.getListeningStats(metric)) }
             }
         }
+
+        // ── Dynamic volume (per-track loudness measurement) ──
+        core.register("loudnessStatus") { call in
+            // A three-row aggregate; the DB lock is held for microseconds, but
+            // keep it off the main thread like every other tracks-DB read.
+            DispatchQueue.global(qos: .utility).async {
+                DispatchQueue.main.async { call.reply(Database.loudnessStatus()) }
+            }
+        }
+
+        core.register("analyzeLoudness") { call in
+            // Decoding a track is slow (hundreds of ms to seconds), so the
+            // renderer asks for a small batch and loops. Limit and flags are
+            // validated here: the renderer is untrusted input.
+            let options = (call.args.first as? [String: Any]) ?? [:]
+            var limit = (options["limit"] as? NSNumber)?.intValue ?? 2
+            if limit < 1 || limit > 10 { limit = 2 }
+            let retryFailed = (options["retryFailed"] as? NSNumber)?.boolValue ?? false
+            let trackId = (options["trackId"] as? NSNumber)?.int64Value
+            DispatchQueue.global(qos: .utility).async {
+                let result = LoudnessAnalyzer.analyzePending(
+                    limit: limit, retryFailed: retryFailed, priorityId: trackId)
+                DispatchQueue.main.async { call.reply(result) }
+            }
+        }
     }
 }

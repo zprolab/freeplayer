@@ -33,6 +33,10 @@ global.window = {
     httpGetJson: async () => ({ ok: false, status: 404, error: 'not mocked' }),
     getStats: async () => ({ totalTime: 0, totalPlays: 0, uniqueTracksPlayed: 0, topTracks: [], topArtists: [], dailyStats: [] }),
     getPlayHistory: async () => [],
+    loudnessStatus: async () => ({ total: 0, measured: 0, pending: 0 }),
+    analyzeLoudness: async () => ({
+      total: 0, measured: 0, pending: 0, analyzed: 0, failed: 0, updated: [],
+    }),
     playStart: async () => 1,
     playEnd: async () => {},
     getSetting: async () => null,

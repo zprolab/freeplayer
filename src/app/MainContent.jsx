@@ -115,6 +115,7 @@ export default function MainContent({
             qualityTiers={settings.qualityTiers}
             onQualityChange={settings.onQualityChange}
             onResetDatabase={settings.onResetDatabase}
+            loudness={settings.loudness}
           />
         ) : !state.isSetup ? (
           <AppWelcome onSetup={openImport} />
@@ -152,6 +153,7 @@ export default function MainContent({
                 queueIndex={state.queueIndex}
                 onPlayFromQueue={player.playTrackFromList}
                 audioElement={player.audioElement}
+                loudness={settings.loudness}
                 visualizerMode={state.visualizerMode}
                 onVisualizerModeChange={(m) => dispatch({ type: 'SET', payload: { visualizerMode: m } })}
                 onCoverSaved={(coverPath) => dispatch({

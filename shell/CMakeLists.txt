@@ -17,6 +17,8 @@ set(SWIFT_SOURCES
   Sources/App/NavGate.swift
   Sources/Core/Database.swift
   Sources/Core/Metadata.swift
+  Sources/Core/LoudnessMath.swift
+  Sources/Core/Loudness.swift
   Sources/Core/Paths.swift
   Sources/Bridge/BridgeCore.swift
   Sources/Bridge/BridgeHandler.swift

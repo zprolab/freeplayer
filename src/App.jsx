@@ -17,6 +17,8 @@ import { usePlaylists } from '@/features/playlists/usePlaylists.js';
 import { useAutoMeta } from '@/features/metadata/useAutoMeta.js';
 import { useVisualizerQuality } from '@/features/preferences/useVisualizerQuality.js';
 import { audioEngine } from '@/features/playback/audio.js';
+import { getPlaybackEngine } from '@/features/playback/engine.js';
+import { useDynamicVolume } from '@/features/playback/useDynamicVolume.js';
 import { createRegistry } from '@/plugins/registry.js';
 import { createMetadataRegistry } from '@/plugins/metadataRegistry.js';
 import { BUILTIN_PLUGINS } from '@/plugins/builtin/index.js';
@@ -119,6 +121,10 @@ export default function App() {
     handleDefaultVolumeChange, handleDefaultVisualizerChange,
     handleResetDatabase, handleSidebarCollapsedChange, loadTracks,
   } = useLibrary();
+  // Dynamic volume: settings, per-track measurement sweep and coverage. The
+  // player computes the actual gain (see the effect below); this hook owns the
+  // preference and the background analysis.
+  const dynamicVolume = useDynamicVolume();
   const {
     handleSelectPlaylist, handleCreatePlaylist, handleRenamePlaylist, handleDeletePlaylist,
     handleUpdatePlaylistTracks, loadPlaylists,
@@ -323,6 +329,19 @@ export default function App() {
     return client.equalizer.onChange((s) => eqHandlerRef.current(s));
   }, []);
 
+  // Dynamic volume → playback. The engine holds the settings and computes the
+  // gain from the row; re-running on track-field changes is what applies a
+  // measurement that landed while the track was already playing (the row object
+  // is replaced by SET_TRACK_FIELDS).
+  useEffect(() => {
+    const engine = getPlaybackEngine();
+    engine.setNormalization({
+      enabled: dynamicVolume.enabled,
+      targetDb: dynamicVolume.targetDb,
+    });
+    engine.refreshGain(state.currentTrack);
+  }, [dynamicVolume.enabled, dynamicVolume.targetDb, state.currentTrack]);
+
   // Appearance: Classic / Unified layout (defaults to Unified). Settings writes
 // broadcast `fp-appearance-changed` so the switch applies without a restart.
 useEffect(() => {
@@ -372,7 +391,25 @@ useEffect(() => {
   const onTracksChanged = useCallback(() => {
     if (state.activePlaylistId === null) loadTracks();
     else handleSelectPlaylist(state.activePlaylistId);
-  }, [state.activePlaylistId, loadTracks, handleSelectPlaylist]);
+    // Deletions change the loudness coverage counters the Settings page shows.
+    dynamicVolume.refreshStatus();
+  }, [state.activePlaylistId, loadTracks, handleSelectPlaylist, dynamicVolume.refreshStatus]);
+
+  // Importing adds rows that have no measurement yet. The sweep is only worth
+  // starting when the feature is on (useDynamicVolume checks that); without
+  // this, a freshly imported album would wait for the Settings page.
+  const handleImportCompleteWithLoudness = useCallback(async (result) => {
+    await handleImportComplete(result);
+    dynamicVolume.onTracksImported();
+    // New rows change the counters even when the feature is off (the Settings
+    // page can be opened before it was ever enabled).
+    dynamicVolume.refreshStatus();
+  }, [handleImportComplete, dynamicVolume.onTracksImported, dynamicVolume.refreshStatus]);
+
+  const handleResetDatabaseWithLoudness = useCallback(async () => {
+    await handleResetDatabase();
+    dynamicVolume.refreshStatus();
+  }, [handleResetDatabase, dynamicVolume.refreshStatus]);
 
   const onSort = useCallback((col) => {
     // Same column toggles direction; a new column starts at its natural order.
@@ -431,6 +468,26 @@ useEffect(() => {
 
   const libraryProps = useMemo(() => ({ onTracksChanged, onSort }), [onTracksChanged, onSort]);
 
+  // The Settings page and Now Playing render the same live object, so the
+  // toggle, the slider and the per-track readout cannot disagree.
+  const loudnessProps = useMemo(() => ({
+    loaded: dynamicVolume.loaded,
+    enabled: dynamicVolume.enabled,
+    targetDb: dynamicVolume.targetDb,
+    status: dynamicVolume.status,
+    percent: dynamicVolume.percent,
+    analyzing: dynamicVolume.analyzing,
+    error: dynamicVolume.error,
+    onChangeEnabled: dynamicVolume.changeEnabled,
+    onChangeTarget: dynamicVolume.changeTarget,
+    onScanNow: dynamicVolume.scanNow,
+  }), [
+    dynamicVolume.loaded, dynamicVolume.enabled, dynamicVolume.targetDb,
+    dynamicVolume.status, dynamicVolume.percent, dynamicVolume.analyzing,
+    dynamicVolume.error, dynamicVolume.changeEnabled, dynamicVolume.changeTarget,
+    dynamicVolume.scanNow,
+  ]);
+
   const settingsProps = useMemo(() => ({
     onImportModeChange: handleImportModeChange,
     onLibraryDirChange,
@@ -439,11 +496,12 @@ useEffect(() => {
     qualityTier: visualizerQualityTier,
     qualityTiers: visualizerQualityTiers,
     onQualityChange: changeVisualizerQuality,
-    onResetDatabase: handleResetDatabase,
+    onResetDatabase: handleResetDatabaseWithLoudness,
+    loudness: loudnessProps,
   }), [
     handleImportModeChange, onLibraryDirChange, handleDefaultVolumeChange,
     handleDefaultVisualizerChange, visualizerQualityTier, visualizerQualityTiers,
-    changeVisualizerQuality, handleResetDatabase,
+    changeVisualizerQuality, handleResetDatabaseWithLoudness, loudnessProps,
   ]);
 
   const playlistsProps = useMemo(() => ({
@@ -527,7 +585,7 @@ useEffect(() => {
       {state.importModalOpen && (
         <ImportModal
           onClose={closeImport}
-          onComplete={handleImportComplete}
+          onComplete={handleImportCompleteWithLoudness}
           importMode={state.importMode}
         />
       )}

@@ -33,6 +33,8 @@ export const KEYS = Object.freeze({
   defaultVolume: 'default_volume',
   defaultVisualizer: 'default_visualizer',
   visualizerQuality: 'visualizer_quality',
+  dynamicVolume: 'dynamic_volume',
+  dynamicVolumeTarget: 'dynamic_volume_target',
   monoFont: 'mono_font',
   uiMode: 'ui_mode',
   sidebarCollapsed: 'sidebar_collapsed',
@@ -54,6 +56,10 @@ export const KEYS = Object.freeze({
 export const DEFAULTS = Object.freeze({
   [KEYS.importMode]: 'copy',
   [KEYS.visualizerQuality]: 'balanced',
+  // Kept as the stored string; must agree with DEFAULT_TARGET_DB in
+  // features/playback/loudness.js (tests/settingsDefaults.test.js locks them
+  // together so the UI and the player cannot disagree about the reference).
+  [KEYS.dynamicVolumeTarget]: '-18',
   [KEYS.uiMode]: 'unified',
   [KEYS.lyricsBackend]: 'lrclib-lyrics',
   [KEYS.coverBackend]: 'itunes-cover',

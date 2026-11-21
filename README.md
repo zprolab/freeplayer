@@ -46,6 +46,7 @@ JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
 - **LRC 歌词**：手动关联 .lrc 文件，自动识别编码（UTF-8 失败后依次尝试 GBK、GB18030、GB2312、Shift_JIS、EUC-KR、Big5），中英日韩歌词都不会乱码。
 - **封面**：导入时自动提取内嵌封面，存到专辑目录下的 `.covers` 子目录；同一专辑目录的封面在内容变化时会刷新。
 - **ReplayGain**：读取内嵌的 ReplayGain 标签（MP3 的 ID3 TXXX、FLAC 的 Vorbis comment 中的 `REPLAYGAIN_TRACK_GAIN/PEAK`），播放时自动调整音量；M4A/OGG 暂未解析（见"已知限制"）。
+- **动态音量（响度归一化）**：设置里开启后，原生层用 AVFoundation 解码每首歌，计算 BS.1770 综合响度（LUFS）与采样峰值，把结果记到 `tracks` 行；播放时自动用 `目标响度 − 实测响度` 调整增益，并按峰值上限（−1 dBFS）防止削波。目标可设 −30 到 −6 LUFS，默认 −18 LUFS（ReplayGain 2.0 参考）。曲线标定与 pyloudnorm 一致；没有测量结果或功能关闭时，仍回退到文件自带的 ReplayGain 标签。开启后旧曲库会在后台逐批补测，新导入的曲目导入完成后自动补测，设置页显示进度，也可以手动 "Analyze now" 重试解码失败的曲目。
 - **全局媒体键**：播放/暂停、上一首、下一首，窗口在后台也能响应。iPad/iPhone 上会把正在播放的信息同步到控制中心（锁屏/控制中心的按钮接线见"已知限制"）。
 - **波形可视化**：播放时实时画波形（Web Audio Analyser），自带频谱图。
 - **均衡器**：10 段（31Hz~16kHz），内置几个预设，独立小窗调节，设置全局持久化。
@@ -55,6 +56,7 @@ JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
 ## 已知限制
 
 - 支持格式以 WebKit 的解码能力为准（MP3/FLAC/WAV/OGG/M4A/AAC/Opus/AIFF）；WMA/APE/WavPack/TAK/DTS/AC3/AMR 会被导入扫描跳过。ReplayGain 只解析 MP3（ID3 TXXX）与 FLAC（Vorbis comment）里的标签；M4A 的 freeform atom、OGG 容器不做解析，这些格式的曲目增益按 0 处理。
+- 动态音量的测量走 AVFoundation：它不认识的容器（多数 macOS 版本上的 OGG Vorbis/Opus）会被标记为测量失败并跳过，这些曲目继续使用 ReplayGain 标签（没有标签就按 0 dB）。单曲测量上限为 1 小时；超过部分不参与计算。测量结果与文件大小绑定：同一路径的文件被替换后，旧测量作废并在后台重测。
 - iPad/iPhone 只写 Now Playing 信息，锁屏/控制中心/耳机键的播放控制尚未注册（`MPRemoteCommandCenter` 只在 macOS 侧接）。
 
 ## 插件
@@ -73,7 +75,7 @@ JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
 
 | 表 | 内容 |
 | --- | --- |
-| `tracks` | 曲目信息（标题、艺人、专辑、时长、路径、格式、比特率、ReplayGain 等） |
+| `tracks` | 曲目信息（标题、艺人、专辑、时长、路径、格式、比特率、ReplayGain、实测响度/峰值等） |
 | `play_history` | 播放记录（曲目 ID、开始/结束时间、时长、播放比例） |
 | `playlists` | 播放列表 |
 | `playlist_tracks` | 播放列表内的曲目（含排序位置） |

@@ -7,6 +7,9 @@ import { formatTime } from '@/utils/format.js';
 import { useCoverArt } from '@/features/lyrics/useCoverArt.js';
 import { invalidateCachedCover } from '@/features/lyrics/coverCache.js';
 import { sourceLabel, sourceKind } from '@/features/metadata/provenance.js';
+import {
+  DEFAULT_TARGET_DB, gainForTrack, formatGainDb, formatLufs, hasLoudnessMeasurement,
+} from '@/features/playback/loudness.js';
 import { fetchAndSaveLyrics, fetchAndSaveCover } from '@/features/metadata/metaPersistence.js';
 import * as client from '@/core/client.js';
 
@@ -15,6 +18,7 @@ export default function NowPlaying({
   onSeek, onTogglePlay, onNext, onPrev,
   queue, queueIndex, onPlayFromQueue,
   audioElement,
+  loudness,
   visualizerMode, onVisualizerModeChange,
   onCoverSaved,
   onTrackReset,
@@ -176,6 +180,23 @@ export default function NowPlaying({
   if (currentTrack.sample_rate) specRows.push(['Sample', `${(currentTrack.sample_rate / 1000).toFixed(1)} kHz`]);
   if (currentTrack.year) specRows.push(['Year', currentTrack.year]);
   if (currentTrack.genre) specRows.push(['Genre', currentTrack.genre]);
+
+  // Dynamic volume readout: the stored measurement and the gain it produces
+  // under the current target. An unmeasured track gets no row — it would only
+  // say "pending", which the Settings page already explains. A track with only
+  // a ReplayGain tag still shows that gain, because it is what playback applies.
+  const gainInfo = gainForTrack(currentTrack, {
+    enabled: !!loudness?.enabled,
+    targetDb: loudness?.targetDb ?? DEFAULT_TARGET_DB,
+  });
+  if (hasLoudnessMeasurement(currentTrack)) {
+    specRows.push(['Loudness', formatLufs(currentTrack.loudness_lufs)]);
+  }
+  if (gainInfo.source === 'dynamic') {
+    specRows.push(['Gain', `${formatGainDb(gainInfo.gainDb)} to ${formatLufs(loudness?.targetDb ?? DEFAULT_TARGET_DB)}`]);
+  } else if (gainInfo.source === 'tag') {
+    specRows.push(['Gain', `${formatGainDb(gainInfo.gainDb)} (ReplayGain)`]);
+  }
 
   // Only the values whose provenance the shell actually recorded (rows
   // imported before the columns existed have none yet).
