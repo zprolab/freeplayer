@@ -35,12 +35,34 @@ export function mediaSrcFor(filePath) {
   return `media://${encodeURIComponent(filePath)}`;
 }
 
+// The element factory. A MediaElementAudioSourceNode may exist only once per
+// element, so recovering from a dead AudioContext (the audio device was taken
+// away by another app, the context was interrupted past its last chance) means
+// replacing the element as well: the old one can never be routed again.
+function createAudioElement() {
+  if (typeof Audio !== 'undefined') return new Audio();
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    return document.createElement('audio');
+  }
+  return null;
+}
+
+// How often the output watchdog samples the element/context clocks while audio
+// is playing, how many consecutive bad samples mean "not rendering", how long a
+// rebuild must not repeat, and how many rebuilds one playback stretch is worth.
+const HEALTH_INTERVAL_MS = 1000;
+const HEALTH_STALLS = 2;
+const REBUILD_COOLDOWN_MS = 10_000;
+const MAX_REBUILDS = 6;
+
 export class PlaybackEngine {
-  constructor({ audio, bridge } = {}) {
-    this.audio = audio || (typeof Audio !== 'undefined' ? new Audio() : null);
+  constructor({ audio, bridge, createElement } = {}) {
+    this._createElement = typeof createElement === 'function' ? createElement : createAudioElement;
+    this.audio = audio || this._createElement();
     this.bridge = bridge || (typeof window !== 'undefined' ? window.freeplayer : null);
     this._listeners = new Set();
     this._bound = false;
+    this._boundElement = null;
     this._lastSecond = -1;
 
     // Session + accounting state
@@ -61,6 +83,23 @@ export class PlaybackEngine {
     // The UI writes this through setNormalization(); every play computes the
     // gain from the row's stored measurement and the configured target.
     this._normalization = { enabled: false, targetDb: DEFAULT_TARGET_DB };
+    // User volume, retained because a pipeline rebuild has to restore it on the
+    // replacement element before the graph takes over as the volume authority.
+    this._volume = 1;
+
+    // Output watchdog + pipeline recovery (see _healthTick/_rebuildPipeline).
+    this._healthTimer = null;
+    this._recoveryTimer = null;
+    this._rebuilding = false;
+    this._disposed = false;
+    this._health = {
+      lastElementTime: 0,
+      lastContextTime: 0,
+      stalls: 0,
+      rebuilds: 0,
+      lastRebuildAt: 0,
+      lostReported: false,
+    };
   }
 
   // ── events ──
@@ -83,11 +122,20 @@ export class PlaybackEngine {
   // ── element wiring ──
 
   // Idempotent: binds the element's media events once. Safe to call after a
-  // remount — the engine outlives the UI layer.
+  // remount — the engine outlives the UI layer. The same routine re-attaches
+  // after a pipeline rebuild swaps in a replacement element.
   bind() {
-    const audio = this.audio;
-    if (!audio || this._bound) return;
-    this._bound = true;
+    if (!this.audio || this._boundElement === this.audio) return;
+    this._attach(this.audio);
+  }
+
+  unbind() {
+    if (this._boundElement) this._detach(this._boundElement);
+  }
+
+  _attach(audio) {
+    if (!audio || this._boundElement === audio) return;
+    if (this._boundElement) this._detach(this._boundElement);
 
     this._handlers = {
       timeupdate: () => {
@@ -102,6 +150,7 @@ export class PlaybackEngine {
       durationchange: () => this._emit('durationchange', audio.duration || 0),
       ended: () => {
         this._closeSegment();
+        this._stopHealthMonitor();
         this._emit('ended', null);
       },
       play: () => {
@@ -110,13 +159,16 @@ export class PlaybackEngine {
         audioEngine.connect(audio);
         audioEngine.resume();
         if (this._segmentStart == null) this._segmentStart = Date.now();
+        this._startHealthMonitor();
         this._emit('playing', true);
       },
       pause: () => {
         this._closeSegment();
+        this._stopHealthMonitor();
         this._emit('playing', false);
       },
       error: () => {
+        this._stopHealthMonitor();
         const err = audio.error;
         this._emit('error', {
           code: err?.code,
@@ -145,16 +197,224 @@ export class PlaybackEngine {
       duration: audio.duration,
     });
     for (const name of this._mediaStateEvents) audio.addEventListener(name, this._handlers.mediaState);
+    this._boundElement = audio;
+    this._bound = true;
+
+    // A bind() that happens after playback already started (a remount while
+    // audio is running) must still put the watchdog to work.
+    if (!audio.paused) this._startHealthMonitor();
   }
 
-  unbind() {
-    const audio = this.audio;
-    if (!audio || !this._bound) return;
+  _detach(audio) {
+    if (!audio || !this._handlers || this._boundElement !== audio) return;
     for (const name of ['timeupdate', 'durationchange', 'ended', 'play', 'pause', 'error']) {
       audio.removeEventListener(name, this._handlers[name]);
     }
-    for (const name of this._mediaStateEvents) audio.removeEventListener(name, this._handlers.mediaState);
+    if (this._mediaStateEvents) {
+      for (const name of this._mediaStateEvents) {
+        audio.removeEventListener(name, this._handlers.mediaState);
+      }
+    }
+    this._boundElement = null;
     this._bound = false;
+  }
+
+  // ── output watchdog ──
+  //
+  // WebKit reports playback from the media pipeline, not from the audio output
+  // device: after another app grabs the output (or the device changes), the
+  // element keeps advancing while the routed AudioContext silently stops
+  // rendering. Nothing in the API says "you are inaudible", so the watchdog
+  // compares the two clocks: the element's position must advance together with
+  // the context's clock. A context that is not 'running' counts as stalled
+  // immediately (resume() is already retrying it).
+
+  _startHealthMonitor() {
+    if (this._healthTimer != null || this._disposed) return;
+    if (typeof setInterval !== 'function') return;
+    this._health.lastElementTime = Number(this.audio?.currentTime) || 0;
+    this._health.lastContextTime = audioEngine.contextTime || 0;
+    this._health.stalls = 0;
+    this._healthTimer = setInterval(() => this._healthTick(), HEALTH_INTERVAL_MS);
+  }
+
+  _stopHealthMonitor() {
+    if (this._healthTimer != null) {
+      clearInterval(this._healthTimer);
+      this._healthTimer = null;
+    }
+  }
+
+  _healthTick() {
+    if (this._disposed || this._rebuilding) return;
+    const audio = this.audio;
+    if (!audio) {
+      this._stopHealthMonitor();
+      return;
+    }
+    if (audio.paused) {
+      this._stopHealthMonitor();
+      return;
+    }
+
+    if (!audioEngine.isConnectedTo(audio)) {
+      // Direct element output (the graph never took over) is audible without a
+      // context, so there is no clock to compare. Only an element WebKit has
+      // permanently captured but no longer renders needs a rebuild.
+      if (audioEngine.isElementBurnt(audio)) this._requestRecovery('burnt-element');
+      return;
+    }
+
+    const state = audioEngine.state;
+    const elementTime = Number(audio.currentTime) || 0;
+    const contextTime = Number(audioEngine.contextTime) || 0;
+    const elementAdvanced = elementTime - this._health.lastElementTime > 0.25;
+    const contextAdvanced = contextTime - this._health.lastContextTime > 0.1;
+    this._health.lastElementTime = elementTime;
+    this._health.lastContextTime = contextTime;
+
+    if (state === 'running' && contextAdvanced) {
+      // Audible path is healthy: the rebuild budget is per-problem, not
+      // per-session, so a later interruption still gets its own retries.
+      this._health.stalls = 0;
+      this._health.rebuilds = 0;
+      this._health.lostReported = false;
+      return;
+    }
+    // No element progress means buffering/seeking, not an output failure.
+    if (state === 'running' && !elementAdvanced) return;
+
+    this._health.stalls += 1;
+    if (this._health.stalls < HEALTH_STALLS) return;
+    this._health.stalls = 0;
+    this._requestRecovery(state === 'running' ? 'stalled-context' : `context-${state}`);
+  }
+
+  // Public: the native shells call this after an audio-session interruption,
+  // wake-from-sleep or output-route change (window.__freeplayerAudioRecovery).
+  //
+  // A resume usually suffices, so the rebuild is delayed and skipped when the
+  // context came back. `force` is for an event that changed the OUTPUT DEVICE
+  // itself (macOS default-output change, iOS route change): the context can
+  // still report 'running' while its audio unit points at a device that no
+  // longer exists — the exact silent-but-"playing" state — so the graph is
+  // rebuilt on the new device instead of trusting the state flag.
+  requestRecovery(reason = 'external', { force = false } = {}) {
+    if (this._disposed || !this.audio) return;
+    audioEngine.resume();
+    this._health.stalls = 0;
+    this._health.lostReported = false;
+    if (!force && audioEngine.state === 'running' && audioEngine.isConnectedTo(this.audio)) return;
+    this._scheduleRecovery(reason, 1200, force);
+  }
+
+  _requestRecovery(reason) {
+    audioEngine.resume();
+    if (this._rebuilding) return;
+    if (this._health.rebuilds >= MAX_REBUILDS) {
+      if (!this._health.lostReported) {
+        this._health.lostReported = true;
+        this._emit('outputLost', { reason });
+      }
+      return;
+    }
+    const now = Date.now();
+    if (now - this._health.lastRebuildAt < REBUILD_COOLDOWN_MS) return;
+    this._health.lastRebuildAt = now;
+    this._health.rebuilds += 1;
+    // The watchdog already proved the context is not rendering (its clock is
+    // frozen even though it reports 'running'), so this rebuild must not be
+    // skipped by the "state says running" re-check used for external requests.
+    this._scheduleRecovery(reason, 0, true);
+  }
+
+  _scheduleRecovery(reason, delay, force = false) {
+    if (this._disposed || this._rebuilding) return;
+    if (this._recoveryTimer != null) return;
+    const run = () => {
+      this._recoveryTimer = null;
+      if (this._disposed || this._rebuilding) return;
+      const audio = this.audio;
+      if (!audio || audio.paused) return;
+      if (!force && audioEngine.state === 'running' && audioEngine.isConnectedTo(audio)) return;
+      this._rebuildPipeline(reason);
+    };
+    if (delay > 0 && typeof setTimeout === 'function') {
+      this._recoveryTimer = setTimeout(run, delay);
+    } else {
+      run();
+    }
+  }
+
+  // Replace element + AudioContext, keeping source, position and play state.
+  //
+  // Everything in the old context is dead, and the old element can never be
+  // routed again (createMediaElementSource is once per element), so this is the
+  // only recovery path — and it is deliberately observable: the adapter swaps
+  // its audioRef on 'audioelement', and 'outputRecovered'/'outputLost' reach the
+  // diagnostics log.
+  async _rebuildPipeline(reason) {
+    if (this._disposed || this._rebuilding) return false;
+    const old = this.audio;
+    if (!old) return false;
+
+    const wasPlaying = !old.paused;
+    const position = Number(old.currentTime) || 0;
+    const src = old.src;
+    this._rebuilding = true;
+    try {
+      // Detach BEFORE pausing: the pause handler would close the listening
+      // segment and split one play into two history rows.
+      this._detach(old);
+      try { old.pause(); } catch {}
+      audioEngine.dispose();
+      if (!src) return false;
+
+      const next = this._createElement();
+      if (!next) return false;
+      this.audio = next;
+      this._attach(next);
+      next.src = src;
+      next.volume = this._volume;
+      if (position > 0) {
+        try { next.currentTime = position; } catch {}
+      }
+
+      audioEngine.connect(next);
+      if (!audioEngine.isConnectedTo(next)) {
+        this._emit('outputLost', { reason });
+        return false;
+      }
+      // The adapter points its audioRef (and the visualiser's prop) at the new
+      // element; without this the UI keeps observing a dead one.
+      this._emit('audioelement', next);
+
+      if (wasPlaying) {
+        try {
+          await next.play();
+        } catch (err) {
+          this._emit('error', {
+            name: 'PLAY_REJECTED',
+            message: String(err?.message || err),
+            src,
+            trackId: this._trackId,
+            trackTitle: this._trackTitle,
+          });
+        }
+      }
+      this._emit('outputRecovered', { reason });
+      return true;
+    } catch (err) {
+      console.warn('Audio pipeline rebuild failed:', err);
+      this._emit('outputLost', { reason });
+      return false;
+    } finally {
+      this._rebuilding = false;
+      this._health.lastElementTime = Number(this.audio?.currentTime) || 0;
+      this._health.lastContextTime = audioEngine.contextTime || 0;
+      this._health.stalls = 0;
+      if (!this._disposed) this._startHealthMonitor();
+    }
   }
 
   // ── playback ──
@@ -164,8 +424,7 @@ export class PlaybackEngine {
   // (the caller decides whether that is fatal — a session is never opened for a
   // track that failed to start).
   async play(track) {
-    const audio = this.audio;
-    if (!audio || !track) return false;
+    if (!this.audio || !track) return false;
 
     const id = track.id ?? null;
     // A repeat of the SAME track still ends the previous session first: one
@@ -185,6 +444,15 @@ export class PlaybackEngine {
     this._lastSecond = -1;
     this._maxPosition = 0;
     this._lastKnownPosition = 0;
+    this._health.stalls = 0;
+    this._health.rebuilds = 0;
+    this._health.lostReported = false;
+
+    // Re-read the element AFTER the session await: an output recovery can swap
+    // the element while the previous session closes, and the old one is no
+    // longer able to make sound.
+    const audio = this.audio;
+    if (!audio) return false;
 
     audio.src = mediaSrcFor(track.file_path);
     audioEngine.setGain(this.gainForTrack(track));
@@ -221,6 +489,7 @@ export class PlaybackEngine {
   }
 
   setVolume(v) {
+    if (Number.isFinite(v)) this._volume = Math.min(Math.max(v, 0), 1);
     if (this.audio) this.audio.volume = v;
     audioEngine.setVolume(v);
   }
@@ -346,6 +615,12 @@ export class PlaybackEngine {
   }
 
   dispose() {
+    this._disposed = true;
+    this._stopHealthMonitor();
+    if (this._recoveryTimer != null) {
+      clearTimeout(this._recoveryTimer);
+      this._recoveryTimer = null;
+    }
     this.unbind();
     audioEngine.dispose();
   }

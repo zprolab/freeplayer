@@ -38,6 +38,7 @@ set(SWIFT_SOURCES
   Sources/UI/PlatformBridge.swift
   Sources/UI/DebugLog.swift
   Sources/Platform/macOS/AppDelegate.swift
+  Sources/Platform/macOS/AudioRouteMonitor.swift
   Sources/Platform/macOS/Windows.swift
   Sources/Platform/macOS/Tray.swift
   Sources/Platform/macOS/PluginFS.swift
@@ -56,6 +57,7 @@ target_link_libraries(FreePlayerShell
   "-framework AVFoundation"
   "-framework CoreMedia"
   "-framework AudioToolbox"
+  "-framework CoreAudio"
   "-framework MediaPlayer"
   "-framework ServiceManagement"
   "-framework UserNotifications"

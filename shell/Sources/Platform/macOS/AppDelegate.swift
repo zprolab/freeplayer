@@ -7,6 +7,9 @@ import WebKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var backgroundActivity: NSObjectProtocol?
+    // Watches CoreAudio so a default-output or exclusive-access change can be
+    // handed to the renderer (see AudioRouteMonitor.swift).
+    private let audioRouteMonitor = AudioRouteMonitor()
 
     // Menu actions targeting the renderer (playback, views, import) are routed
     // through one selector; the action string is a controlled whitelist in JS.
@@ -231,6 +234,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         Tray.shared.create()
 
+        // Wake from sleep: the WebView keeps "playing" while CoreAudio rebuilds
+        // its output device, so the element position advances and no sound comes
+        // out. The renderer's watchdog can take ten seconds to notice; a nudge
+        // right here resumes the AudioContext (or rebuilds the pipeline when the
+        // old one is dead) before the user reaches for the volume key.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(workspaceDidWake(_:)),
+            name: NSWorkspace.didWakeNotification,
+            object: nil)
+
+        // Output device switched (or another app released exclusive access):
+        // the page's audio unit may still point at a device that is no longer
+        // audible, while its AudioContext reports 'running'. Force a rebuild on
+        // the current device — a resume cannot move an existing audio unit.
+        audioRouteMonitor.start { [weak self] in
+            self?.nudgeAudioRecovery(reason: "output-device", force: true)
+        }
+
         // Deterministic close for teardown debugging: FP_AUTOCLOSE_SECONDS
         if let autoClose = ProcessInfo.processInfo.environment["FP_AUTOCLOSE_SECONDS"],
            let secs = Double(autoClose) {
@@ -263,6 +285,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if Database.getSetting("library_dir", nil) == nil {
             window.orderOut(nil)
             Windows.openOnboardingWindow()
+        }
+    }
+
+    @objc private func workspaceDidWake(_ notification: Notification) {
+        // After sleep CoreAudio rebuilds its device stack; a graph built before
+        // sleep may be bound to a device that no longer exists.
+        nudgeAudioRecovery(reason: "wake", force: true)
+    }
+
+    /// Ask the renderer to restore its audio output. `force` makes it rebuild
+    /// element + AudioContext instead of trusting `AudioContext.state`, which
+    /// stays 'running' for a device it can no longer reach.
+    private func nudgeAudioRecovery(reason: String, force: Bool) {
+        let js = "window.__freeplayerAudioRecovery && "
+            + "window.__freeplayerAudioRecovery('\(reason)', \(force ? "true" : "false"));"
+        DispatchQueue.main.async {
+            AppContext.shared.webView?.evaluateJavaScript(js)
         }
     }
 
@@ -314,6 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // counter — the group drains exactly when the last import batch completed
         // (including the exception paths), so sqlite3_close no longer races a
         // background insert. Database functions are null-guarded as a safety net.
+        audioRouteMonitor.stop()
         _ = AppContext.shared.importGroup.wait(timeout: .now() + 10)
         Database.close()
     }

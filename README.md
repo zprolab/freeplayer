@@ -47,6 +47,7 @@ JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
 - **封面**：导入时自动提取内嵌封面，存到专辑目录下的 `.covers` 子目录；同一专辑目录的封面在内容变化时会刷新。
 - **ReplayGain**：读取内嵌的 ReplayGain 标签（MP3 的 ID3 TXXX、FLAC 的 Vorbis comment 中的 `REPLAYGAIN_TRACK_GAIN/PEAK`），播放时自动调整音量；M4A/OGG 暂未解析（见"已知限制"）。
 - **动态音量（响度归一化）**：设置里开启后，原生层用 AVFoundation 解码每首歌，计算 BS.1770 综合响度（LUFS）与采样峰值，把结果记到 `tracks` 行；播放时自动用 `目标响度 − 实测响度` 调整增益，并按峰值上限（−1 dBFS）防止削波。目标可设 −30 到 −6 LUFS，默认 −18 LUFS（ReplayGain 2.0 参考）。曲线标定与 pyloudnorm 一致；没有测量结果或功能关闭时，仍回退到文件自带的 ReplayGain 标签。开启后旧曲库会在后台逐批补测，新导入的曲目导入完成后自动补测，设置页显示进度，也可以手动 "Analyze now" 重试解码失败的曲目。
+- **音频输出中断恢复**：系统音频被其他 App 占用、通话/Siri 打断、输出设备切换或休眠唤醒后，WebKit 可能让 `<audio>` 继续"播放"但 AudioContext 不再出声。现在监听 `statechange`，把 Safari 的 `interrupted` 状态按 suspended 处理并重试 `resume()`；同时用元素时钟和 AudioContext 时钟做看门狗，发现"元素在走、上下文时钟冻住"时重建 AudioContext 和 `<audio>` 元素（`MediaElementAudioSourceNode` 每个元素只能创建一次，所以必须换元素），保留播放位置与播放状态。macOS 侧用 CoreAudio 监听默认输出设备变化和独占访问（hog mode）的释放，iOS 侧监听 AVAudioSession 中断结束与路由变化，主动让页面在新的输出设备上重建音频链路；macOS 休眠唤醒也会主动触发。
 - **全局媒体键**：播放/暂停、上一首、下一首，窗口在后台也能响应。iPad/iPhone 上会把正在播放的信息同步到控制中心（锁屏/控制中心的按钮接线见"已知限制"）。
 - **波形可视化**：播放时实时画波形（Web Audio Analyser），自带频谱图。
 - **均衡器**：10 段（31Hz~16kHz），内置几个预设，独立小窗调节，设置全局持久化。

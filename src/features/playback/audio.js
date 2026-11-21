@@ -27,8 +27,32 @@ export class AudioEngine {
     this._pendingGainDb = 0;
     this._pendingVolume = 1;
     this._resumeRetrying = false;
+    // A media element may own exactly one MediaElementAudioSourceNode for its
+    // whole life. Remembering which elements were captured is what lets a late
+    // connect() from a stale view refuse to re-wire one instead of throwing and
+    // tearing down the live graph.
+    this._capturedElements = new WeakSet();
+    this._burntElement = null;
+    // Raised when resume() exhausts its retries; the playback watchdog uses it
+    // to decide between "try again" and "rebuild the pipeline".
+    this._recoveryNeeded = false;
     this._fftSize = ANALYSIS_FFT_SIZE;
     this._fftListeners = new Set();
+    this._stateListeners = new Set();
+    this._onContextStateChange = () => {
+      const state = this.state;
+      if (state === 'running') {
+        this._recoveryNeeded = false;
+        this._resumeRetrying = false;
+      } else if (state === 'suspended' || state === 'interrupted') {
+        // The system took the output device away (another app, a call, a
+        // device change). WebKit leaves the context suspended/interrupted and
+        // does not resume it on its own; until that happens the element routed
+        // through the graph is inaudible.
+        this.resume();
+      }
+      this._emitState(state);
+    };
     // WKWebView/Safari freeze the AudioContext without a user gesture;
     // any interaction unlocks it so late-mounted visualizers get data.
     this._unlock = () => this.resume();
@@ -102,8 +126,23 @@ export class AudioEngine {
 
   connect(audioElement) {
     if (!audioElement) return null;
+    // Returning early is only safe while the context can actually make sound.
+    // The previous check only rejected 'closed', so after an interruption this
+    // path returned the analyser without ever asking the context to resume —
+    // the element stayed routed into a context that was not rendering, which is
+    // exactly the "no sound after the system took the audio device" symptom.
     if (this.ctx && this.ctx.state !== 'closed'
       && this.connectedElement === audioElement && this.analyser) {
+      if (this.ctx.state !== 'running') this.resume();
+      return this.analyser;
+    }
+    // An element can be captured once, ever. A late connect() from a view that
+    // still holds the pre-rebuild element must not attempt createMediaElementSource
+    // again: WebKit throws InvalidStateError, the catch below resets the whole
+    // graph, and the live audio dies with it. Treat it as stale and hand back
+    // the current analyser instead.
+    if (this.connectedElement !== audioElement && this._capturedElements.has(audioElement)) {
+      this._burntElement = audioElement;
       return this.analyser;
     }
 
@@ -114,6 +153,7 @@ export class AudioEngine {
         // createMediaElementSource on the same element throw InvalidStateError.
         this._resetGraph();
         this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        this._watchContextState();
       }
       if (!this.analyser) {
         this.analyser = this.ctx.createAnalyser();
@@ -150,6 +190,8 @@ export class AudioEngine {
           try { this.sourceNode.disconnect(); } catch {}
         }
         this.sourceNode = this.ctx.createMediaElementSource(audioElement);
+        this._capturedElements.add(audioElement);
+        this._burntElement = null;
         // From here on the element output flows through this graph, where
         // its own volume/mute attributes no longer apply (WKWebView).
         // Normalize it so the graph gain node is the only volume control
@@ -187,26 +229,42 @@ export class AudioEngine {
     // not each spawn their own loop.
     if (this._resumeRetrying) return;
     this._resumeRetrying = true;
-    const MAX_RETRIES = 20;
+    // ~10 s: long enough to survive a device change or another app releasing
+    // the output, short enough that the watchdog still rebuilds promptly if it
+    // never comes back. Safari's non-standard 'interrupted' state is retried
+    // like 'suspended' — the old code gave up after one attempt on it.
+    const MAX_RETRIES = 40;
     let attempts = 0;
     const scheduleRetry = () => setTimeout(tryOnce, 250);
     const tryOnce = () => {
-      if (!this.ctx || this.ctx.state === 'closed' || this.ctx.state === 'running') {
+      const state = this.state;
+      if (!this.ctx || state === 'closed' || state === 'running') {
         this._resumeRetrying = false;
+        if (state === 'running') this._recoveryNeeded = false;
         return;
       }
       if (attempts >= MAX_RETRIES) {
-        // Give up quietly — the next interaction triggers a fresh resume().
+        // Give up on the context itself. The flag tells the playback layer to
+        // rebuild element + context; a plain retry can never recover an
+        // element that WebKit has permanently taken out of the audio path.
         this._resumeRetrying = false;
+        this._recoveryNeeded = true;
         return;
       }
       attempts++;
       try {
-        this.ctx.resume().then(() => {
-          if (this.ctx && this.ctx.state === 'suspended') {
-            scheduleRetry();
-          } else {
+        const pending = this.ctx.resume();
+        if (!pending || typeof pending.then !== 'function') {
+          if (this.state === 'running') this._resumeRetrying = false;
+          else scheduleRetry();
+          return;
+        }
+        pending.then(() => {
+          if (this.state === 'running') {
             this._resumeRetrying = false;
+            this._recoveryNeeded = false;
+          } else {
+            scheduleRetry();
           }
         }).catch(() => scheduleRetry());
       } catch {
@@ -214,6 +272,62 @@ export class AudioEngine {
       }
     };
     tryOnce();
+  }
+
+  // ── context state / health ──
+
+  /** Current AudioContext state, or 'closed' when no context exists yet. */
+  get state() {
+    return this.ctx ? this.ctx.state : 'closed';
+  }
+
+  /** The context clock. A frozen value while the element advances means the
+   * context is not rendering (see PlaybackEngine's watchdog). */
+  get contextTime() {
+    return this.ctx && typeof this.ctx.currentTime === 'number' ? this.ctx.currentTime : 0;
+  }
+
+  /** True once resume() gave up: only a full pipeline rebuild can restore audio. */
+  get recoveryNeeded() {
+    return this._recoveryNeeded;
+  }
+
+  /** True when `element` is the element currently routed through this graph. */
+  isConnectedTo(element) {
+    return !!element && this.connectedElement === element && !!this.analyser
+      && !!this.ctx && this.ctx.state !== 'closed';
+  }
+
+  /**
+   * True when the element was captured earlier but is no longer the live
+   * source. Such an element can never be re-wired; the playback layer replaces
+   * it with a fresh one.
+   */
+  isElementBurnt(element) {
+    return !!element && this._burntElement === element;
+  }
+
+  subscribeState(listener) {
+    this._stateListeners.add(listener);
+    return () => this._stateListeners.delete(listener);
+  }
+
+  _emitState(state) {
+    for (const listener of this._stateListeners) {
+      try {
+        listener(state);
+      } catch (err) {
+        console.error('Audio state listener failed:', err);
+      }
+    }
+  }
+
+  _watchContextState() {
+    const ctx = this.ctx;
+    // Mock contexts in tests (and older WebKit builds) do not implement the
+    // event interface; resume() and the watchdog remain the fallback.
+    if (!ctx || typeof ctx.addEventListener !== 'function') return;
+    ctx.addEventListener('statechange', this._onContextStateChange);
   }
 
   setGain(gainDb) {
@@ -270,6 +384,7 @@ export class AudioEngine {
   dispose() {
     this._resetGraph();
     this._resumeRetrying = false;
+    this._recoveryNeeded = false;
     if (this.ctx && this.ctx.state !== 'closed') {
       try { this.ctx.close(); } catch {}
     }

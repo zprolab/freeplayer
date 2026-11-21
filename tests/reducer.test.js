@@ -110,6 +110,16 @@ describe('PlayerContext reducer', () => {
     expect(next.sidebarCollapsed).toBe(true);
   });
 
+  it('SET_AUDIO_ELEMENT carries the element an output recovery swapped in', () => {
+    // The engine rebuilds element + context when the audio device is taken
+    // away. Components observe the element through state, so a stale
+    // audioRef.current cannot leave the visualiser watching a dead element.
+    expect(initialState.audioElement).toBeNull();
+    const element = { src: 'media://x' };
+    const next = reducer(baseState(), { type: 'SET_AUDIO_ELEMENT', payload: element });
+    expect(next.audioElement).toBe(element);
+  });
+
   it('existing actions keep working', () => {
     let state = baseState();
     state = reducer(state, { type: 'SET', payload: { isPlaying: true } });

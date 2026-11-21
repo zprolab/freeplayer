@@ -1,6 +1,24 @@
 // vitest global setup — mock window.freeplayer IPC bridge
 class MockAudioContext {
-  constructor() { this.state = 'running'; this.destination = {}; this.currentTime = 0; }
+  constructor() {
+    this.state = 'running';
+    this.destination = {};
+    this.currentTime = 0;
+    this._listeners = new Map();
+  }
+  addEventListener(type, cb) {
+    if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+    this._listeners.get(type).add(cb);
+  }
+  removeEventListener(type, cb) {
+    this._listeners.get(type)?.delete(cb);
+  }
+  // Test helper: drive the context's statechange surface the way WebKit does
+  // when the system takes the output device away.
+  emitStateChange(state) {
+    if (state) this.state = state;
+    for (const cb of this._listeners.get('statechange') || []) cb();
+  }
   createAnalyser() { return { fftSize: 2048, smoothingTimeConstant: 0.65, minDecibels: -90, maxDecibels: -10, frequencyBinCount: 1024, connect() {}, disconnect() {} }; }
   createGain() { return { gain: { value: 1, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} }; }
   createBiquadFilter() {

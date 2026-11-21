@@ -461,10 +461,12 @@ useEffect(() => {
     onPrev: handlePrev,
     onSeek: handleSeek,
     playTrackFromList,
-    audioElement: audioRef.current,
-    // audioRef is a stable ref object; its .current is read here and re-read by
-    // App only when playback state changes, which is when this memo can rerun.
-  }), [togglePlayPause, handleNext, handlePrev, handleSeek, playTrackFromList, audioRef]);
+    // The engine's current element. After an output recovery it swaps the
+    // element and dispatches SET_AUDIO_ELEMENT, which is what re-renders this
+    // memo with the replacement (audioRef alone is stable, so it would keep
+    // handing the visualiser the dead one).
+    audioElement: state.audioElement || audioRef.current,
+  }), [togglePlayPause, handleNext, handlePrev, handleSeek, playTrackFromList, audioRef, state.audioElement]);
 
   const libraryProps = useMemo(() => ({ onTracksChanged, onSort }), [onTracksChanged, onSort]);
 

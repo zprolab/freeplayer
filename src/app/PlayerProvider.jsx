@@ -1,4 +1,5 @@
 import { createContext, useContext, useReducer, useRef } from 'react';
+import { getPlaybackEngine } from '@/features/playback/engine.js';
 
 const PlayerContext = createContext(null);
 
@@ -25,6 +26,10 @@ export const initialState = {
   currentTime: 0,
   duration: 0,
   volume: 0.8,
+  // The engine replaces the media element when it has to rebuild a dead audio
+  // path (after an audio interruption). Components observe the element through
+  // this value so they never hold the dead one.
+  audioElement: null,
   isLoading: true,
   isSetup: false,
   libraryDir: '',
@@ -77,6 +82,7 @@ export function reducer(state, action) {
     case 'SET_QUEUE_INDEX': return { ...state, queueIndex: action.payload };
     case 'SET_SHUFFLED_QUEUE': return { ...state, shuffledQueue: action.payload };
     case 'SET_VOLUME': return { ...state, volume: action.payload };
+    case 'SET_AUDIO_ELEMENT': return { ...state, audioElement: action.payload };
     case 'SET_PLAY_MODE': return { ...state, playMode: action.payload, shuffledQueue: action.payload === 'shuffle' ? state.shuffledQueue : [] };
     case 'SET_PLAYLISTS': return { ...state, playlists: action.payload || [] };
     case 'SELECT_PLAYLIST': return { ...state, activePlaylistId: action.payload, playlistTracks: [], view: VIEWS.LIBRARY };
@@ -89,7 +95,10 @@ export function PlayerProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const audioRef = useRef(null);
   if (!audioRef.current) {
-    audioRef.current = new Audio();
+    // The playback engine owns the media element: recovery swaps it for a fresh
+    // one (a MediaElementAudioSourceNode can never be re-created for the same
+    // element), and the adapter mirrors that replacement into this ref.
+    audioRef.current = getPlaybackEngine().audio || new Audio();
   }
   const playSessionIdRef = useRef(null);
   const playStartTimeRef = useRef(null);

@@ -34,6 +34,19 @@ final class WebViewController: UIViewController, WKNavigationDelegate {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
 
+        // A phone call, Siri or another app taking the audio session silences
+        // the WebView while the page keeps "playing"; after the interruption the
+        // Web Audio context can stay suspended (and the element routed into it
+        // stays inaudible). Tell the renderer when the session comes back and
+        // when the output route changes, so its watchdog does not have to wait.
+        let session = AVAudioSession.sharedInstance()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(audioSessionInterruption(_:)),
+            name: AVAudioSession.interruptionNotification, object: session)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(audioSessionRouteChange(_:)),
+            name: AVAudioSession.routeChangeNotification, object: session)
+
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -130,6 +143,44 @@ final class WebViewController: UIViewController, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         diag("didFailProvisional: \(error.localizedDescription) url=\(webView.url?.absoluteString ?? "?")")
+    }
+
+    // MARK: - Audio session
+
+    @objc private func audioSessionInterruption(_ notification: Notification) {
+        guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        guard type == .ended else { return }
+        // The session must be active again before the page can render audio.
+        try? AVAudioSession.sharedInstance().setActive(true)
+        resumeWebAudio(reason: "interruption-ended")
+    }
+
+    @objc private func audioSessionRouteChange(_ notification: Notification) {
+        guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+        switch reason {
+        case .oldDeviceUnavailable, .newDeviceAvailable, .override:
+            // An output-route change rebinds the audio session; the page's
+            // existing graph can stay bound to the old route, so force a rebuild.
+            resumeWebAudio(reason: "route-change", force: true)
+        default:
+            break
+        }
+    }
+
+    private func resumeWebAudio(reason: String, force: Bool = false) {
+        // AVAudioSession notifications do not arrive on the main queue, and
+        // evaluateJavaScript is main-thread only.
+        let js = "window.__freeplayerAudioRecovery && "
+            + "window.__freeplayerAudioRecovery('\(reason)', \(force ? "true" : "false"));"
+        DispatchQueue.main.async { [weak self] in
+            self?.webView?.evaluateJavaScript(js)
+        }
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     override func viewWillDisappear(_ animated: Bool) {

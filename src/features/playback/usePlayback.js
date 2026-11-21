@@ -17,8 +17,11 @@ export function usePlayback() {
   const engine = getPlaybackEngine();
 
   // The player provider owns the <audio> element; hand it to the engine once.
-  // In production both are process-lifetime singletons.
-  engine.audio = audioRef.current;
+  // In production both are process-lifetime singletons. A recovery after an
+  // audio interruption replaces the element (see engine._rebuildPipeline), and
+  // that event writes the replacement back into this ref — never overwrite the
+  // engine's live element with a stale ref value.
+  if (audioRef.current) engine.audio = audioRef.current;
   engine.bridge = typeof window !== 'undefined' ? window.freeplayer : engine.bridge;
 
   // Serialises session transitions: every playTrack queues behind the one
@@ -203,6 +206,21 @@ export function usePlayback() {
         case 'mediastate':
           client.diagnostics.log('playback', 'info', `Media event ${payload.type}: ${JSON.stringify(payload)}`);
           break;
+        case 'audioelement':
+          // The engine replaced the element while recovering the output path.
+          // Both the ref and the reducer carry it: the visualiser receives it as
+          // a prop and must stop observing the dead element.
+          audioRef.current = payload;
+          dispatch({ type: 'SET_AUDIO_ELEMENT', payload });
+          break;
+        case 'outputRecovered':
+          client.diagnostics.log('playback', 'warn',
+            `Audio output recovered (${payload?.reason || 'unknown'})`);
+          break;
+        case 'outputLost':
+          client.diagnostics.log('playback', 'error',
+            `Audio output lost after repeated recovery attempts (${payload?.reason || 'unknown'})`);
+          break;
         default:
           break;
       }
@@ -240,6 +258,20 @@ export function usePlayback() {
       // The client rejects when there is no bridge; this is fire-and-forget.
       client.playback.sendState(state.isPlaying).catch(() => {});
   }, [state.isPlaying]);
+
+  // The native shells cannot resume a Web Audio context for us (it lives in the
+  // page), so they call this global after an audio-session interruption ends, a
+  // wake from sleep or an output-route change. requestRecovery() resumes and,
+  // only if the context stays dead, rebuilds the pipeline.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.__freeplayerAudioRecovery = (reason, force) => {
+      engine.requestRecovery(reason || 'native', { force: force === true });
+    };
+    return () => {
+      if (window.__freeplayerAudioRecovery) delete window.__freeplayerAudioRecovery;
+    };
+  }, [engine]);
 
   // System media keys — one global handler, dispatching through the ref so the
   // latest handlers are used. Unmount re-registers a no-op rather than leaving a
