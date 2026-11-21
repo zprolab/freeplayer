@@ -94,6 +94,11 @@ export const library = {
   history: (limit) => call('getPlayHistory', limit),
 };
 
+// ── stats (plugin query browser) ─────────────────────────────────────────────
+export const stats = {
+  query: (params) => call('queryStats', params),
+};
+
 // ── dynamic volume (per-track loudness measurements) ─────────────────────────
 // `status` is the coverage counter, `analyze` asks the shell to measure up to
 // `limit` unmeasured tracks and returns the fresh counters plus the rows it

@@ -10,6 +10,7 @@
 // silently wire the wrong thing (the previous shape had ~20 handlers in one
 // scope) and the signature documents what each area needs.
 
+import { useCallback } from 'react';
 import { VIEWS } from '@/app/PlayerProvider.jsx';
 import { Button } from '@/ui/components/index.js';
 import { AppWelcome } from '@/app/AppStates.jsx';
@@ -43,6 +44,7 @@ export default function MainContent({
   playlists,
   plugins,
 }) {
+  const openPlugins = useCallback(() => dispatch({ type: 'SET', payload: { view: VIEWS.PLUGINS } }), [dispatch]);
   const openImport = () => dispatch({ type: 'SET', payload: { importModalOpen: true } });
 
   return (
@@ -171,7 +173,12 @@ export default function MainContent({
                 meta={plugins.meta}
               />
             )}
-            {state.view === VIEWS.STATS && <Stats />}
+            {state.view === VIEWS.STATS && (
+              <Stats
+                registry={plugins.runtime?.registry}
+                onOpenPlugins={openPlugins}
+              />
+            )}
           </>
         )}
       </div>

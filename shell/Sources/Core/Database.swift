@@ -1219,6 +1219,142 @@ enum Database {
         return d
     }
 
+    /// Escape LIKE wildcards so a search for "100%" is a literal search.
+    private static func likePattern(_ raw: String) -> String {
+        let escaped = raw
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+        return "%\(escaped)%"
+    }
+
+    /// Paginated, whitelisted query surface for the Extended Stats plugin.
+    ///
+    /// The renderer/plugin never supplies SQL: it selects a view, a search
+    /// string and one of that view's sort keys. All ordering identifiers come
+    /// from the maps below; only the search text and LIMIT/OFFSET are bound.
+    static func queryStats(_ params: [String: Any]) -> [String: Any] {
+        let view = (params["view"] as? String) ?? ""
+        let rawSearch = (params["search"] as? String) ?? ""
+        let search = String(rawSearch.prefix(200)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let limit = Swift.min(Swift.max((params["limit"] as? NSNumber)?.intValue ?? 50, 1), 200)
+        let offset = Swift.min(Swift.max((params["offset"] as? NSNumber)?.intValue ?? 0, 0), 1_000_000)
+        let sortBy = (params["sortBy"] as? String) ?? ""
+        let sortDir = ((params["sortDir"] as? String) ?? "desc").lowercased() == "asc" ? "ASC" : "DESC"
+        let metric = (params["metric"] as? String) == "time" ? "time" : "plays"
+        let pattern = likePattern(search)
+        let hasSearch = !search.isEmpty
+        let likeArgs: [Any] = hasSearch ? [pattern, pattern] : []
+
+        func page(_ rows: [[String: Any]], _ total: Int) -> [String: Any] {
+            ["rows": rows, "total": NSNumber(value: total),
+             "limit": NSNumber(value: limit), "offset": NSNumber(value: offset)]
+        }
+        func total(_ sql: String, _ args: [Any]) -> Int {
+            (runTracksQuery(sql, args).first?["c"] as? NSNumber)?.intValue ?? 0
+        }
+
+        switch view {
+        case "top_tracks":
+            let whereSQL = hasSearch ? "WHERE (t.title LIKE ? ESCAPE '\\' OR t.artist LIKE ? ESCAPE '\\')" : ""
+            let order = metric == "time"
+                ? "total_listen_time DESC, play_count DESC, t.title ASC"
+                : "play_count DESC, total_listen_time DESC, t.title ASC"
+            let totalRows = total("SELECT COUNT(DISTINCT h.track_id) AS c FROM play_history h"
+                + " JOIN tracks t ON t.id = h.track_id \(whereSQL)", likeArgs)
+            var args = likeArgs
+            args.append(contentsOf: [NSNumber(value: limit), NSNumber(value: offset)])
+            let rows = runTracksQuery("""
+                SELECT t.id, t.title, t.artist,
+                       COUNT(h.id) AS play_count,
+                       COALESCE(SUM(h.duration_seconds), 0) AS total_listen_time
+                FROM play_history h JOIN tracks t ON t.id = h.track_id
+                \(whereSQL)
+                GROUP BY h.track_id ORDER BY \(order) LIMIT ? OFFSET ?
+                """, args)
+            return page(rows, totalRows)
+
+        case "top_artists":
+            let whereSQL = hasSearch ? "WHERE t.artist LIKE ? ESCAPE '\\'" : ""
+            let args: [Any] = hasSearch ? [pattern] : []
+            let order = metric == "time"
+                ? "total_listen_time DESC, play_count DESC, t.artist ASC"
+                : "play_count DESC, total_listen_time DESC, t.artist ASC"
+            let totalRows = total("SELECT COUNT(DISTINCT t.artist) AS c FROM play_history h"
+                + " JOIN tracks t ON t.id = h.track_id \(whereSQL)", args)
+            var rowsArgs = args
+            rowsArgs.append(contentsOf: [NSNumber(value: limit), NSNumber(value: offset)])
+            let rows = runTracksQuery("""
+                SELECT t.artist,
+                       COUNT(h.id) AS play_count,
+                       COALESCE(SUM(h.duration_seconds), 0) AS total_listen_time
+                FROM play_history h JOIN tracks t ON t.id = h.track_id
+                \(whereSQL)
+                GROUP BY t.artist ORDER BY \(order) LIMIT ? OFFSET ?
+                """, rowsArgs)
+            return page(rows, totalRows)
+
+        case "history":
+            let sortMap = ["started_at": "h.started_at", "duration_seconds": "h.duration_seconds",
+                           "play_percentage": "h.play_percentage", "title": "t.title", "artist": "t.artist"]
+            let orderCol = sortMap[sortBy] ?? "h.started_at"
+            let whereSQL = hasSearch ? "WHERE (t.title LIKE ? ESCAPE '\\' OR t.artist LIKE ? ESCAPE '\\')" : ""
+            let totalRows = total("SELECT COUNT(*) AS c FROM play_history h"
+                + " JOIN tracks t ON t.id = h.track_id \(whereSQL)", likeArgs)
+            var args = likeArgs
+            args.append(contentsOf: [NSNumber(value: limit), NSNumber(value: offset)])
+            let rows = runTracksQuery("""
+                SELECT h.id, h.track_id, t.title, t.artist, h.started_at, h.ended_at,
+                       h.duration_seconds, h.play_percentage
+                FROM play_history h JOIN tracks t ON t.id = h.track_id
+                \(whereSQL)
+                ORDER BY \(orderCol) \(sortDir), h.id \(sortDir) LIMIT ? OFFSET ?
+                """, args)
+            return page(rows, totalRows)
+
+        case "tracks":
+            let sortMap = ["title": "title", "artist": "artist", "album": "album",
+                           "year": "year", "duration": "duration", "imported_at": "imported_at"]
+            let orderCol = sortMap[sortBy] ?? "imported_at"
+            let whereSQL = hasSearch
+                ? "WHERE (title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\'"
+                    + " OR album LIKE ? ESCAPE '\\' OR genre LIKE ? ESCAPE '\\')"
+                : ""
+            let args: [Any] = hasSearch ? [pattern, pattern, pattern, pattern] : []
+            let totalRows = total("SELECT COUNT(*) AS c FROM tracks \(whereSQL)", args)
+            var rowsArgs = args
+            rowsArgs.append(contentsOf: [NSNumber(value: limit), NSNumber(value: offset)])
+            let rows = runTracksQuery("""
+                SELECT id, title, artist, album, genre, year, duration, file_format,
+                       bitrate, sample_rate, imported_at
+                FROM tracks \(whereSQL)
+                ORDER BY \(orderCol) \(sortDir), id \(sortDir) LIMIT ? OFFSET ?
+                """, rowsArgs)
+            return page(rows, totalRows)
+
+        case "playlists":
+            let sortMap = ["name": "p.name", "created_at": "p.created_at",
+                           "updated_at": "p.updated_at", "track_count": "track_count"]
+            let orderCol = sortMap[sortBy] ?? "p.updated_at"
+            let whereSQL = hasSearch
+                ? "WHERE (p.name LIKE ? ESCAPE '\\' OR p.description LIKE ? ESCAPE '\\')"
+                : ""
+            let totalRows = total("SELECT COUNT(*) AS c FROM playlists p \(whereSQL)", likeArgs)
+            var args = likeArgs
+            args.append(contentsOf: [NSNumber(value: limit), NSNumber(value: offset)])
+            let rows = runTracksQuery("""
+                SELECT p.id, p.name, p.description, p.created_at, p.updated_at,
+                       (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count
+                FROM playlists p \(whereSQL)
+                ORDER BY \(orderCol) \(sortDir), p.id \(sortDir) LIMIT ? OFFSET ?
+                """, args)
+            return page(rows, totalRows)
+
+        default:
+            return page([], 0)
+        }
+    }
+
     static func getAllPlaylists() -> [[String: Any]] {
         runTracksQuery("SELECT * FROM playlists ORDER BY updated_at DESC", [])
     }

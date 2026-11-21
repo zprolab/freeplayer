@@ -10,6 +10,7 @@ function makeDeps(over = {}) {
       saveLyrics: vi.fn(async () => ({ success: true })), saveCover: vi.fn(async () => ({ success: true })),
       updateTrack: vi.fn(async () => true), removeLyrics: vi.fn(async () => true),
     },
+    stats: { query: vi.fn(async () => ({ rows: [], total: 0 })) },
   };
   const player = {
     getState: vi.fn(() => ({ isPlaying: false })), getTrack: vi.fn(() => ({ id: 1 })),
@@ -28,6 +29,12 @@ describe('createPluginApi', () => {
     const api = createPluginApi('p1', ['http'], deps);
     await api.http.getJson('https://x');
     expect(deps.bridge.http.getJson).toHaveBeenCalledWith('https://x');
+  });
+  it('stats.query goes through the host bridge', async () => {
+    const deps = makeDeps();
+    const api = createPluginApi('p1', ['stats:read'], deps);
+    await api.stats.query({ view: 'top_tracks', limit: 50 });
+    expect(deps.bridge.stats.query).toHaveBeenCalledWith({ view: 'top_tracks', limit: 50 });
   });
   it('does not expose deleteTrack or resetDatabase', () => {
     const api = createPluginApi('p1', ['metadata:admin', 'settings:admin'], makeDeps());
@@ -99,6 +106,13 @@ describe('wrapApi', () => {
     const api = createPluginApi('p1', [], deps);
     const wrapped = wrapApi('p1', [], api, vi.fn());
     expect(() => wrapped.http.getJson('x')).toThrow(/Permission denied/);
+  });
+  it('gates stats.query on stats:read', () => {
+    const deps = makeDeps();
+    const api = createPluginApi('p1', ['stats:read'], deps);
+    expect(() => wrapApi('p1', ['stats:read'], api, vi.fn()).stats.query({})).not.toThrow();
+    const denied = wrapApi('p1', [], api, vi.fn());
+    expect(() => denied.stats.query({})).toThrow(/Permission denied/);
   });
   it('allows permitted calls', () => {
     const deps = makeDeps();

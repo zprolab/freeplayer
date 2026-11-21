@@ -110,6 +110,25 @@ describe('validateManifest', () => {
     expect(r.ok).toBe(false);
     expect(r.errors.join()).toContain('lyrics:fetch');
   });
+  it('accepts provides.stats with stats:query + stats:read', () => {
+    const r = validateManifest({
+      ...base,
+      provides: { stats: true },
+      activationEvents: ['stats:query'],
+      permissions: ['stats:read'],
+    });
+    expect(r.ok).toBe(true);
+  });
+
+  it('rejects provides.stats without its activation event or read permission', () => {
+    const noEvent = validateManifest({ ...base, provides: { stats: true }, permissions: ['stats:read'] });
+    expect(noEvent.ok).toBe(false);
+    expect(noEvent.errors.join()).toContain('stats:query');
+    const noPerm = validateManifest({ ...base, provides: { stats: true }, activationEvents: ['stats:query'] });
+    expect(noPerm.ok).toBe(false);
+    expect(noPerm.errors.join()).toContain('stats:read');
+  });
+
   it('accepts provides.lyrics with matching activation and write permission', () => {
     const r = validateManifest({
       ...base,

@@ -1,26 +1,15 @@
 import { useState, useEffect, memo } from 'react';
 import { SegmentedControl } from '@/ui/components/index.js';
+import ExtendedStats from '@/features/library/ui/ExtendedStats.jsx';
+import { formatDuration, formatNumber } from '@/features/library/statsFormat.js';
 import * as client from '@/core/client.js';
-
-function formatDuration(seconds) {
-  if (!seconds || seconds === 0) return '0m';
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-}
-
-function formatNumber(num) {
-  if (!num) return '0';
-  return num.toLocaleString();
-}
 
 const RANK_OPTIONS = [
   { value: 'plays', label: 'Plays' },
   { value: 'time', label: 'Play Time' },
 ];
 
-const Stats = memo(function Stats() {
+const Stats = memo(function Stats({ registry, onOpenPlugins }) {
   const [stats, setStats] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -28,6 +17,17 @@ const Stats = memo(function Stats() {
   // The host orders the top lists (LIMIT 20) by the selected metric, so the
   // ranking is correct rather than "sort the top-20-by-plays locally".
   const [rankBy, setRankBy] = useState('plays');
+  const [tab, setTab] = useState('overview');
+  const [extendedView, setExtendedView] = useState('top_tracks');
+  const extendedPlugin = registry?.getPlugin?.('extended-stats');
+  const hasExtended = !!extendedPlugin;
+  const extendedReady = !!(extendedPlugin
+    && (extendedPlugin.status === 'enabled' || extendedPlugin.status === 'active')
+    && extendedPlugin.perms?.granted?.includes('stats:read'));
+  const openExtended = (viewId) => {
+    setExtendedView(viewId);
+    setTab('extended');
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -80,8 +80,8 @@ const Stats = memo(function Stats() {
 
   if (!stats) return null;
 
-  return (
-    <div className="stats">
+  const overview = (
+    <>
       {/* Overview cards */}
       <div className="stats-cards">
         <div className="stat-card">
@@ -137,7 +137,12 @@ const Stats = memo(function Stats() {
       <div className="stats-grid">
         {/* Top tracks */}
         <div className="stats-panel">
-          <h3 className="panel-title">Top Tracks</h3>
+          <h3 className="panel-title">
+            <span>Top Tracks</span>
+            {extendedReady && (
+              <button type="button" className="panel-action" onClick={() => openExtended('top_tracks')}>View all</button>
+            )}
+          </h3>
           {stats.topTracks.length === 0 ? (
             <p className="panel-empty">No play data yet.</p>
           ) : (
@@ -168,7 +173,12 @@ const Stats = memo(function Stats() {
 
         {/* Top artists */}
         <div className="stats-panel">
-          <h3 className="panel-title">Top Artists</h3>
+          <h3 className="panel-title">
+            <span>Top Artists</span>
+            {extendedReady && (
+              <button type="button" className="panel-action" onClick={() => openExtended('top_artists')}>View all</button>
+            )}
+          </h3>
           {stats.topArtists.length === 0 ? (
             <p className="panel-empty">No play data yet.</p>
           ) : (
@@ -225,7 +235,12 @@ const Stats = memo(function Stats() {
 
       {/* Recent history */}
       <div className="stats-panel stats-panel--full">
-        <h3 className="panel-title">Recent Plays</h3>
+        <h3 className="panel-title">
+          <span>Recent Plays</span>
+          {extendedReady && (
+            <button type="button" className="panel-action" onClick={() => openExtended('history')}>View all</button>
+          )}
+        </h3>
         {history.length === 0 ? (
           <p className="panel-empty">No play history yet.</p>
         ) : (
@@ -257,6 +272,36 @@ const Stats = memo(function Stats() {
           </table>
         )}
       </div>
+    </>
+  );
+
+  return (
+    <div className="stats">
+      {hasExtended && (
+        <div className="stats-tabs" role="tablist" aria-label="Statistics views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'overview'}
+            className={`stats-tab${tab === 'overview' ? ' stats-tab--active' : ''}`}
+            onClick={() => setTab('overview')}
+          >
+            Overview
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'extended'}
+            className={`stats-tab${tab === 'extended' ? ' stats-tab--active' : ''}`}
+            onClick={() => setTab('extended')}
+          >
+            Extended Stats
+          </button>
+        </div>
+      )}
+      {tab === 'extended' && hasExtended
+        ? <ExtendedStats registry={registry} initialView={extendedView} onOpenPlugins={onOpenPlugins} />
+        : overview}
     </div>
   );
 });

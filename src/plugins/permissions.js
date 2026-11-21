@@ -1,7 +1,7 @@
 import { normalizePermissions } from '@/plugins/manifest.js';
 
 const DOMAIN_LEVEL = {
-  http: 1, player: 2, audio: 1, metadata: 3, settings: 3,
+  http: 1, player: 2, audio: 1, metadata: 3, settings: 3, stats: 1,
 };
 
 const LEVEL_RANK = { read: 1, write: 2, admin: 3 };
@@ -19,6 +19,7 @@ const METHOD_LEVEL = {
     deleteTrack: 'admin',
   },
   settings: { get: 'read', set: 'write' },
+  stats: { query: 'read' },
   events: { on: 'read', off: 'read' },
 };
 

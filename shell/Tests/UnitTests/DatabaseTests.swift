@@ -318,6 +318,45 @@ final class DatabaseTests: XCTestCase {
         Database.close()
     }
 
+    func testQueryStatsPagesSearchesAndEscapesWildcards() {
+        openTracksDb()
+        insertTrack("Alpha", "/tmp/alpha.mp3", 100)
+        insertTrack("Beta", "/tmp/beta.mp3", 200)
+        let ids = Dictionary(uniqueKeysWithValues: Database.getAllTracks("", "title", "ASC").map {
+            (($0["title"] as? String) ?? "", ($0["id"] as? NSNumber)?.int64Value ?? 0)
+        })
+        for _ in 0..<2 {
+            let s = Database.startPlaySession(ids["Alpha"] ?? 0)
+            _ = Database.endPlaySession(s, 100, 100)
+        }
+        let b = Database.startPlaySession(ids["Beta"] ?? 0)
+        _ = Database.endPlaySession(b, 200, 100)
+
+        let top = Database.queryStats(["view": "top_tracks", "metric": "plays",
+                                       "limit": NSNumber(value: 1), "offset": NSNumber(value: 0)])
+        XCTAssertEqual((top["total"] as? NSNumber)?.intValue, 2)
+        let rows = top["rows"] as? [[String: Any]]
+        XCTAssertEqual(rows?.count, 1)
+        XCTAssertEqual(rows?.first?["title"] as? String, "Alpha")
+
+        let second = Database.queryStats(["view": "top_tracks", "metric": "plays",
+                                          "limit": NSNumber(value: 1), "offset": NSNumber(value: 1)])
+        XCTAssertEqual((second["rows"] as? [[String: Any]])?.first?["title"] as? String, "Beta")
+
+        let search = Database.queryStats(["view": "history", "search": "Beta",
+                                          "limit": NSNumber(value: 50), "offset": NSNumber(value: 0)])
+        XCTAssertEqual((search["total"] as? NSNumber)?.intValue, 1)
+
+        // LIKE wildcards in user input are literals, not "match everything".
+        let wildcard = Database.queryStats(["view": "tracks", "search": "%",
+                                            "limit": NSNumber(value: 50), "offset": NSNumber(value: 0)])
+        XCTAssertEqual((wildcard["total"] as? NSNumber)?.intValue, 0)
+
+        let bogus = Database.queryStats(["view": "../tracks", "limit": NSNumber(value: 50)])
+        XCTAssertEqual((bogus["rows"] as? [[String: Any]])?.count, 0)
+        Database.close()
+    }
+
     // MARK: - Playlists
 
     func testCreatePlaylist() {

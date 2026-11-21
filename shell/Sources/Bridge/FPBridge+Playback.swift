@@ -41,6 +41,15 @@ extension FPBridge {
             }
         }
 
+        core.register("queryStats") { call in
+            // Extended Stats plugin: paginated, whitelisted views only. The
+            // DB layer validates every identifier and binds the search text.
+            let params = (call.args.first as? [String: Any]) ?? [:]
+            DispatchQueue.global(qos: .userInitiated).async {
+                DispatchQueue.main.async { call.reply(Database.queryStats(params)) }
+            }
+        }
+
         // ── Dynamic volume (per-track loudness measurement) ──
         core.register("loudnessStatus") { call in
             // A three-row aggregate; the DB lock is held for microseconds, but

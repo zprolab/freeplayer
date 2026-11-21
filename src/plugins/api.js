@@ -37,6 +37,7 @@ const NOOP_PLAYER = {
 };
 const NOOP_EVENTS = { on: noop, off: noop, removeOwner: noop };
 const NOOP_AUDIO = { getSource: () => null };
+const NOOP_STATS = { query: () => Promise.reject(new Error('stats query unavailable')) };
 
 // api.settings.* must never reach the global settings table: a plugin with
 // settings:read could otherwise read other plugins' secrets
@@ -58,6 +59,7 @@ export function createPluginApi(pluginId, granted, deps) {
   const player = deps.player || NOOP_PLAYER;
   const events = deps.events || NOOP_EVENTS;
   const audio = deps.audio || (deps.bridge && deps.bridge.audio) || NOOP_AUDIO;
+  const stats = (deps.bridge && deps.bridge.stats) || NOOP_STATS;
   return {
     http: {
       getJson: (url) => deps.bridge.http.getJson(url),
@@ -75,6 +77,9 @@ export function createPluginApi(pluginId, granted, deps) {
     },
     audio: {
       getSource: () => audio.getSource(),
+    },
+    stats: {
+      query: (params) => stats.query(params),
     },
     metadata: {
       getTrackInfo: (id) => deps.bridge.metadata.getTrackInfo(id),

@@ -58,6 +58,9 @@ async function getPluginRuntime(liveBridge) {
           getJson: (url) => client.http.getJson(url),
           getBase64: (url) => client.http.getBase64(url),
         },
+        stats: {
+          query: (params) => client.stats.query(params),
+        },
         metadata: {
           getTrackInfo: (id) => client.library.track(id),
           getLyrics: (id) => client.lyrics.get(id).then((r) => r && r.content),

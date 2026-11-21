@@ -6,7 +6,9 @@ import diagnosticsManifest from '../../src/plugins/builtin/diagnostics/manifest.
 
 describe('BUILTIN_PLUGINS', () => {
   it('entries carry id/manifestRaw/builtin/module with a valid manifest', () => {
-    expect(BUILTIN_PLUGINS.map((p) => p.id)).toEqual(['lrclib-lyrics', 'itunes-cover', 'musicbrainz-meta']);
+    expect(BUILTIN_PLUGINS.map((p) => p.id)).toEqual([
+      'lrclib-lyrics', 'itunes-cover', 'musicbrainz-meta', 'extended-stats',
+    ]);
     for (const p of BUILTIN_PLUGINS) {
       expect(p.builtin).toBe(true);
       expect(p.manifestRaw.id).toBe(p.id);
@@ -46,7 +48,7 @@ describe('BUILTIN_PLUGINS', () => {
     for (const p of BUILTIN_PLUGINS) {
       const entry = { manifest: validateManifest(p.manifestRaw).manifest, builtin: true, module: p.module };
       const res = await loader.activate(p.id, entry);
-      const hook = res.hooks.fetchLyrics || res.hooks.fetchCover;
+      const hook = res.hooks.fetchLyrics || res.hooks.fetchCover || res.hooks.query;
       expect(typeof hook).toBe('function');
       res.deactivate();
     }

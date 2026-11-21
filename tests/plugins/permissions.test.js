@@ -18,6 +18,10 @@ describe('checkPermission', () => {
   it('denies nothing-granted', () => {
     expect(checkPermission([], 'http')).toBe(false);
   });
+  it('gates stats.query on stats:read', () => {
+    expect(checkPermission(['stats:read'], 'stats:query')).toBe(true);
+    expect(checkPermission([], 'stats:query')).toBe(false);
+  });
   it('maps methods to levels: metadata:write grants saveLyrics', () => {
     expect(checkPermission(['metadata:write'], 'metadata:saveLyrics')).toBe(true);
   });

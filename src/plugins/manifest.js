@@ -6,10 +6,12 @@ export const PERMISSIONS = [
   'http', 'player:read', 'player:write', 'audio:read',
   'metadata:read', 'metadata:write', 'metadata:admin',
   'settings:read', 'settings:write', 'settings:admin',
+  'stats:read',
 ];
 
 export const ACTIVATION_EVENTS = [
-  'lyrics:fetch', 'cover:fetch', 'metadata:fetch', 'track:changed', 'playback:changed',
+  'lyrics:fetch', 'cover:fetch', 'metadata:fetch', 'stats:query',
+  'track:changed', 'playback:changed',
 ];
 
 const WRITE_IMPLIES_READ = {
@@ -65,6 +67,8 @@ export function validateManifest(raw) {
   if (provides.cover && !events.includes('cover:fetch')) errors.push('provides.cover requires activationEvents cover:fetch');
   if (provides.metadata && !events.includes('metadata:fetch')) errors.push('provides.metadata requires activationEvents metadata:fetch');
   if (provides.metadata && !perms.includes('metadata:write')) errors.push('provides.metadata requires permission metadata:write');
+  if (provides.stats && !events.includes('stats:query')) errors.push('provides.stats requires activationEvents stats:query');
+  if (provides.stats && !perms.includes('stats:read')) errors.push('provides.stats requires permission stats:read');
   // Provider hooks are persisted by the host on the plugin's behalf, so a
   // provider must explicitly request the write permission it relies on —
   // otherwise the permission model would let any lyrics/cover backend write

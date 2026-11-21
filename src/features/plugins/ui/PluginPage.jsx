@@ -19,6 +19,7 @@ const PERM_DESC = {
   'settings:read': 'Read global settings',
   'settings:write': 'Write global settings',
   'settings:admin': 'Reset the database (not exposed in v1)',
+  'stats:read': 'Query listening history, tracks and playlists',
 };
 
 // Icon string is only ever injected as HTML through the SVG sanitizer —
@@ -542,6 +543,16 @@ export default function PluginPage({ registry, meta, tracks }) {
                     )}
                   </div>
                 ))}
+                {p.manifest.provides?.stats && (
+                  <div className="playback-row">
+                    <div className="playback-label-group">
+                      <span className="playback-label">Extended Statistics</span>
+                      <span className="playback-hint">
+                        Adds paged Top lists and a searchable database browser to the Statistics page.
+                      </span>
+                    </div>
+                  </div>
+                )}
                 {p.id === 'diagnostics-log' && (
                   <div className="playback-row">
                     <div className="playback-label-group">
@@ -551,7 +562,9 @@ export default function PluginPage({ registry, meta, tracks }) {
                     <code className="plugins-dir-path">{diagnosticsPath || '~/Library/Application Support/FreePlayer/diagnostics/freeplayer-diagnostics.log'}</code>
                   </div>
                 )}
-                {(p.manifest.settings || []).length === 0 && !p.manifest.provides?.lyrics && !p.manifest.provides?.cover && !p.manifest.provides?.metadata && (
+                {(p.manifest.settings || []).length === 0 && !p.manifest.provides?.lyrics
+                  && !p.manifest.provides?.cover && !p.manifest.provides?.metadata
+                  && !p.manifest.provides?.stats && (
                   <p className="plugin-empty">This plugin has no settings.</p>
                 )}
                 {p.manifest.notice && (

@@ -137,7 +137,7 @@ final class BridgeCoreTests: XCTestCase {
             // playback history
             "playStart", "playEnd",
             // stats
-            "getPlayHistory", "getStats",
+            "getPlayHistory", "getStats", "queryStats",
             // cover
             "getCover",
             // network

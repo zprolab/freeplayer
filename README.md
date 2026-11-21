@@ -64,6 +64,8 @@ JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
 
 内置 MusicBrainz 插件可以补全曲目元数据（标题/艺人/专辑/流派/年份/音轨号）和封面（Cover Art Archive）。
 
+内置 **Extended Stats** 插件（默认关闭，需授予 `stats:read`）在 Statistics 页增加分页的完整 Top 列表和数据库浏览器：可按行搜索、点列排序，并浏览 Play History / Tracks / Playlists；查询走白名单视图，不执行任意 SQL。
+
 用之前先看版权与数据许可：
 
 - 请使用**自己的** API 凭证。MusicBrainz 公共 API 不需要 key；自建实例或更高级的用法自己申请/配置，不要共用别人的凭证。
