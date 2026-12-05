@@ -9,34 +9,40 @@
 
 ## 技术栈
 
-前端 React 19 + Vite，原生外壳 Swift（Cocoa + WebKit + AVFoundation 等系统框架），数据库用系统自带的 SQLite，元数据解析也是原生实现的。无需 Electron，没有运行时 npm 依赖。非常精简的安装包。
+前端 React 19 + Vite；数据/元数据/响度/导入/路径策略/桥接/URL scheme 服务是一个平台中立的 C++ 核心（`core/`，同一份代码编进 macOS、iOS，将来 Windows 也复用它）。平台宿主只保留 WebView、窗口/托盘、原生对话框、音频会话和 AVFoundation/ImageIO/URLSession 这类系统机制；SQLite 用系统库，无 Electron、无运行时 npm 依赖，安装包很小。
 
 支持格式：MP3、FLAC、WAV、OGG、M4A、AAC、Opus、AIFF。WMA、APE、WavPack、TAK、DTS、AC3、AMR 不在支持范围：WebKit 没有这些格式的解码器，导入时会被跳过（而不是导入后无法播放）。
 
 ## 源码结构
 
-所有 Swift 源码共用一棵树（`shell/Sources/`），macOS / iPad / iPhone 各自从里面挑平台层编译：
+只有一个实现树：平台中立的 C++ 核心 + 各平台宿主（平台代码只允许出现在 `core/src/platform/`）。
 
 ```
-shell/Sources/
-├── Core/         跨平台：SQLite 数据库、AVFoundation 元数据、路径安全
-├── Bridge/       跨平台：JS bridge（三层：通用桥层 + fp注册层 + 平台分配层）、导入管线、HTTP
-├── UI/           跨平台：SchemeHandler、AppContext、PlatformBridge 协议
-├── App/          跨平台：导航门
-└── Platform/
-    ├── macOS/    macOS 平台层（AppDelegate、窗口、托盘、插件 FS）
-    ├── iPad/     iPad 平台层（App 入口、WKWebView 容器、平台桥、沙盒导入）
-    └── iPhone/   iPhone 入口（复用 iPad 平台层）
+src/                     Web 前端（React + Vite）
+core/                    唯一实现树 / 唯一 CMake 入口
+├── include/fp/          平台中立公共头 + C ABI（fp/core.h）
+├── src/                 平台中立实现：数据库/元数据/响度/导入/路径策略/网络策略/桥注册/URL scheme 服务/诊断
+│   └── platform/        平台层（唯一允许 OS 代码的地方）
+│       ├── posix.cpp    规范化/软链接/DNS/时间戳（POSIX）
+│       ├── win32.cpp    同上（Windows 实现）
+│       └── apple/       Apple 宿主
+│           ├── shared/  WebKit 传输、C-ABI 适配、SchemeHandler、HostServices（AVFoundation/ImageIO/URLSession）
+│           ├── macos/   AppDelegate、窗口、托盘、平台对话框、音频路由
+│           └── ios/     App 入口、WKWebView 容器、沙盒导入、安全书签
+├── bridge/fp-shim.js    注入的 window.freeplayer（所有宿主共享的唯一一份 JS 契约）
+├── tools/devhost/       无头宿主：loopback HTTP + 真 dist + headless Chrome 冒烟
+├── tests/               C++ 单测（含平台中立性门禁）
+└── CMakeLists.txt       唯一构建入口（fpcore / fp_tests / fp_devhost / macOS App）
 ```
 
-JS bridge 拆成三层，Web 层 `window.freeplayer` API 不变：
+桥接调用链：渲染层 `window.freeplayer` → 主机传输（WebKit / HTTP / WebView2 / Android）→ **core 的方法注册表优先**（`fp_core_has_method` / `fp_core_invoke`），只有平台专属方法（对话框、托盘、登录项、打开 EQ 窗等）留在宿主。宿主不再知道桥方法清单、URL scheme 的 MIME/Range/库内策略、导航锁定规则或诊断文件格式，这些都从 core 的 C ABI 拿。
 
-- **通用桥层**（`Bridge/BridgeCore.swift`）：无 WebKit 依赖的方法注册表 + 分发 + 出站事件，可脱离 WebView 单测；未来 Android/Windows 移植照抄同一套语义
-- **fp注册层**（`Bridge/FPBridge.swift`）：FreePlayer 的全部跨平台方法（曲目、播放统计、播放列表、歌词、封面、EQ、导入、HTTP）注册进通用桥层；平台差异通过能力查询委托给平台层
-- **平台分配层**（`UI/PlatformBridge.swift` + 各平台实现）：`platformId`/`allowedImportModes` 能力 + 平台专属方法（导入对话框、登录项、插件、媒体键、EQ 窗口）由各平台自己注册
+构建：
 
-- macOS：CMake + Ninja（`shell/CMakeLists.txt` 只编译 macOS 平台层）
-- iPad / iPhone：XcodeGen（`shell/project.yml` 引用同一源码树 + `Platform/iPad`，iPhone 复用该平台层）
+- macOS：`cmake -S core -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/macos --target FreePlayerShell`，或直接 `pnpm run bundle` 生成 `build/macos/FreePlayer.app`
+- iPad / iPhone：XcodeGen（`core/src/platform/apple/project.yml`，引用同一 core 源码树 + iOS 平台层）
+- core 测试：`cmake -S core -B build/core -DFP_SANITIZERS=ON -DFP_BUILD_MACOS_APP=OFF && cmake --build build/core && ./build/core/fp_tests`
+- 无头冒烟：`pnpm run smoke:headless`
 
 ## 功能
 
@@ -107,7 +113,7 @@ bash scripts/test-simulator.sh unit   # iOS 模拟器 XCTest（需要 Xcode）
 ```sh
 pnpm run build        # vite build → dist/
 pnpm run bundle       # 打包 FreePlayer.app
-pnpm run dist         # build + bundle → zip + dmg，输出到 shell/release/
+pnpm run dist         # build + bundle → zip + dmg，输出到 build/release/
 ```
 
 产物命名：`FreePlayer-<version>-mac-arm64-<timestamp>.{zip,dmg}`。

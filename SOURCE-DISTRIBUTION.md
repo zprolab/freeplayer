@@ -34,7 +34,7 @@ lockfile, is the complete source used to build the shipped binary.
 pnpm install --frozen-lockfile
 pnpm test
 pnpm run build        # web bundle -> dist/
-pnpm run bundle       # -> shell/build/FreePlayer.app
+pnpm run bundle       # -> build/macos/FreePlayer.app
 ```
 
 `pnpm run install:app` additionally copies the bundle to `/Applications`.
@@ -56,7 +56,7 @@ pnpm build:iphone:device
   libraries that are bundled into the web assets are credited in
   `THIRD-PARTY-NOTICES.txt`; the React/React DOM/Scheduler source is available
   from the npm registry and from <https://github.com/facebook/react>.
-- The native shell links only against Apple SDK frameworks and the system
+- The host links only against Apple SDK frameworks and the system
   SQLite (public domain). No third-party C/C++ library is vendored, so there is
   no separate native source archive to obtain.
 - Build-only tooling (Vite, Terser, Lightning CSS, ESLint, Vitest, XcodeGen,
