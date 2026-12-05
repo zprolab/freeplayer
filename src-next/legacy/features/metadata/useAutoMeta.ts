@@ -17,14 +17,22 @@ import { invalidateCachedCover } from '@/features/lyrics/coverCache';
 //  - "changed" check: no pointless re-render / re-fetch when nothing was
 //    actually saved.
 
-function autoSettingOn(value) {
+function autoSettingOn(value: unknown): boolean {
   const s = String(value ?? '').toLowerCase();
   return s === '1' || s === '1.0' || s === 'true' || s === 'yes' || s === 'on';
 }
 
-export function useAutoMeta(currentTrack, meta, dispatch) {
-  const attempted = useRef(new Set());
-  const [auto, setAuto] = useState({ lyrics: false, cover: false, metadata: false });
+export function useAutoMeta(
+  currentTrack: any,
+  meta: any,
+  dispatch: (action: { type: string; payload?: any }) => void,
+): void {
+  const attempted = useRef<Set<number>>(new Set());
+  const [auto, setAuto] = useState<{ lyrics: boolean; cover: boolean; metadata: boolean }>({
+    lyrics: false,
+    cover: false,
+    metadata: false,
+  });
 
   // Resolve per-backend auto-fetch switches; re-runs when the plugin runtime
   // (meta) appears so toggling a switch in the Plugins page takes effect on
@@ -68,7 +76,7 @@ export function useAutoMeta(currentTrack, meta, dispatch) {
         let coverSaved = false;
         let lyricsSaved = false;
         let metaSaved = false;
-        let updated = null;
+        let updated: any = null;
         if (auto.cover) {
           // cover_path set but file deleted (getCover -> null) still counts
           // as missing, per the "only fetch when missing" rule.
@@ -85,7 +93,7 @@ export function useAutoMeta(currentTrack, meta, dispatch) {
           }
         }
         if (auto.lyrics) {
-          const lrc = await client.lyrics.get(track.id);
+          const lrc: any = await client.lyrics.get(track.id);
           if (!lrc || !lrc.content) {
             const { saved } = await meta.fetchLyrics(track);
             if (saved) lyricsSaved = true;
@@ -109,7 +117,7 @@ export function useAutoMeta(currentTrack, meta, dispatch) {
         // has no re-render to trigger the refetch and the old art stays.
         const changed = coverSaved || coverPath !== track.cover_path || lyricsSaved || metaSaved;
         if (changed) {
-          const fields = {};
+          const fields: Record<string, any> = {};
           if (coverSaved || coverPath !== track.cover_path) {
             fields.cover_path = coverPath;
             if (coverSaved) fields.cover_source = 'plugin';
@@ -121,7 +129,7 @@ export function useAutoMeta(currentTrack, meta, dispatch) {
           // never lost — the DB row is updated, the UI must follow.
           dispatch({ type: 'SET_TRACK_FIELDS', payload: { id: track.id, fields } });
         }
-      } catch (err) {
+      } catch (err: any) {
         console.warn('Auto meta fetch failed:', err.message || err);
       }
     })();

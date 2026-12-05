@@ -4,29 +4,35 @@ import * as client from '@/core/client';
 import {
   chunkFiles,
   mergeImportResults,
-} from '@/features/metadata/importBatching.js';
+} from '@/features/metadata/importBatching';
 
-export default function ImportModal({ onClose, onComplete, importMode }) {
-  const [step, setStep] = useState('select-source');
-  const [sourceDir, setSourceDir] = useState('');
-  const [files, setFiles] = useState([]);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState('');
-  const [errorDetails, setErrorDetails] = useState([]);
+export interface ImportModalProps {
+  onClose: () => void;
+  onComplete: (result: any) => void;
+  importMode?: string;
+}
+
+export default function ImportModal({ onClose, onComplete, importMode }: ImportModalProps) {
+  const [step, setStep] = useState<string>('select-source');
+  const [sourceDir, setSourceDir] = useState<string>('');
+  const [files, setFiles] = useState<any[]>([]);
+  const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState<string>('');
+  const [errorDetails, setErrorDetails] = useState<any[]>([]);
   // Files already submitted during a batched import — drives the progress line.
-  const [progress, setProgress] = useState({ processed: 0, total: 0 });
-  const startedRef = useRef(false);
+  const [progress, setProgress] = useState<{ processed: number; total: number }>({ processed: 0, total: 0 });
+  const startedRef = useRef<boolean>(false);
 
   const handleSelectSource = useCallback(async () => {
     try {
-      const result = await client.library.importDialog();
+      const result: any = await client.library.importDialog();
       if (result.canceled) {
         onComplete({ canceled: true });
         return;
       }
       setSourceDir(result.sourceDir);
       setStep('scanning');
-      const foundFiles = await client.library.scanDirectory(result.sourceDir);
+      const foundFiles: any = await client.library.scanDirectory(result.sourceDir);
       // Native returns { files, truncated, scannedCount } so the UI can warn on
       // truncation; older builds may return a bare array — accept both. Treating
       // the dict as an array here crashed the confirm screen (files.slice is not
@@ -34,7 +40,7 @@ export default function ImportModal({ onClose, onComplete, importMode }) {
       setFiles(Array.isArray(foundFiles) ? foundFiles : (foundFiles?.files ?? []));
       client.diagnostics.log('import-ui', 'info', `Scan completed: ${JSON.stringify({ sourceDir: result.sourceDir, files: Array.isArray(foundFiles) ? foundFiles.length : foundFiles?.files?.length || 0, truncated: foundFiles?.truncated, scannedCount: foundFiles?.scannedCount })}`);
       setStep('confirm');
-    } catch (err) {
+    } catch (err: any) {
       console.error('Import scan error:', err);
       setError(err.message || 'Failed to scan directory');
       setStep('error');
@@ -51,14 +57,14 @@ export default function ImportModal({ onClose, onComplete, importMode }) {
     // as serial batches. One call at a time keeps DB writes ordered and lets the
     // wizard show how far it has got.
     const batches = chunkFiles(files);
-    const results = [];
+    const results: any[] = [];
     let processed = 0;
     setProgress({ processed: 0, total: files.length });
     try {
       for (let i = 0; i < batches.length; i += 1) {
-        const res = await client.library.importFiles({ files: batches[i] });
+        const res: any = await client.library.importFiles({ files: batches[i] });
         results.push(res);
-        processed += batches[i].length;
+        processed += batches[i]!.length;
         setProgress({ processed, total: files.length });
         client.diagnostics.log(
           'import-ui',
@@ -80,7 +86,7 @@ export default function ImportModal({ onClose, onComplete, importMode }) {
       } else {
         setStep('done');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Import error:', err);
       client.diagnostics.log('import-ui', 'error', `Import exception: ${err?.stack || err?.message || String(err)}`);
       // Batches before the failure may already have been written; report them

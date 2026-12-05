@@ -6,11 +6,11 @@ import CoverArt from '@/features/playback/ui/CoverArt';
 import { formatTime } from '@/utils/format';
 import { useCoverArt } from '@/features/lyrics/useCoverArt';
 import { invalidateCachedCover } from '@/features/lyrics/coverCache';
-import { sourceLabel, sourceKind } from '@/features/metadata/provenance.js';
+import { sourceLabel, sourceKind } from '@/features/metadata/provenance';
 import {
   DEFAULT_TARGET_DB, gainForTrack, formatGainDb, formatLufs, hasLoudnessMeasurement,
 } from '@/features/playback/loudness';
-import { fetchAndSaveLyrics, fetchAndSaveCover } from '@/features/metadata/metaPersistence.js';
+import { fetchAndSaveLyrics, fetchAndSaveCover } from '@/features/metadata/metaPersistence';
 import * as client from '@/core/client';
 
 export default function NowPlaying({

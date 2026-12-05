@@ -9,7 +9,7 @@
 //   plugin    written by an online metadata backend
 //   user      hand-edited in the Edit Track dialog
 
-export const SOURCE_LABELS = {
+export const SOURCE_LABELS: Record<string, string> = {
   file: 'From file',
   sidecar: 'Sidecar .lrc',
   filename: 'From filename',
@@ -17,13 +17,13 @@ export const SOURCE_LABELS = {
   user: 'Edited',
 };
 
-export function sourceLabel(source) {
+export function sourceLabel(source: string): string {
   return SOURCE_LABELS[source] || 'Unknown';
 }
 
 /// 'file' (from the audio file / a sidecar next to it) vs 'online' vs 'other',
 /// for styling the badge.
-export function sourceKind(source) {
+export function sourceKind(source: string): 'file' | 'online' | 'user' | 'unknown' {
   if (source === 'file' || source === 'sidecar' || source === 'filename') return 'file';
   if (source === 'plugin') return 'online';
   if (source === 'user') return 'user';

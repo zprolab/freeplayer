@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, memo } from 'react';
-import EditModal from '@/features/metadata/ui/EditModal.jsx';
+import EditModal from '@/features/metadata/ui/EditModal';
 import PlaylistMenu from '@/features/playlists/ui/PlaylistMenu.jsx';
 import { formatTime } from '@/utils/format';
 import { IconButton } from '@/ui/components/index';

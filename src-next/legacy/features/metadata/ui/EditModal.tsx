@@ -2,7 +2,13 @@ import { useState, useRef, useEffect } from 'react';
 import { Button, Modal } from '@/ui/components/index';
 import * as client from '@/core/client';
 
-export default function EditModal({ track, onClose, onSaved }) {
+export interface EditModalProps {
+  track: any;
+  onClose: () => void;
+  onSaved?: () => void;
+}
+
+export default function EditModal({ track, onClose, onSaved }: EditModalProps) {
   const [title, setTitle] = useState(track.title || '');
   const [artist, setArtist] = useState(track.artist || '');
   const [album, setAlbum] = useState(track.album || '');
@@ -10,7 +16,7 @@ export default function EditModal({ track, onClose, onSaved }) {
   const [year, setYear] = useState(track.year ? String(track.year) : '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const titleRef = useRef(null);
+  const titleRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     titleRef.current?.focus();
@@ -56,8 +62,8 @@ export default function EditModal({ track, onClose, onSaved }) {
         // file, so the track stops claiming a file baseline for its tags.
         meta_source: 'user',
       });
-      onSaved();
-    } catch (err) {
+      onSaved?.();
+    } catch (err: any) {
       setError(err.message || 'Failed to save');
     } finally {
       // Released on success too: the caller may keep the dialog mounted, and a
@@ -66,7 +72,7 @@ export default function EditModal({ track, onClose, onSaved }) {
     }
   };
 
-  const handleKeyDown = (e) => {
+  const handleKeyDown = (e: any): void => {
     // Ignore while a save is in flight so the shortcut cannot queue a second one.
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving) {
       e.preventDefault();

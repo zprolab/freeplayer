@@ -10,12 +10,12 @@ export const IMPORT_CHUNK_SIZE = 500;
 // Split `files` into consecutive chunks. Non-array input and an empty list yield
 // no batches (nothing to submit); an invalid chunk size falls back to the
 // default instead of producing an infinite loop.
-export function chunkFiles(files, size = IMPORT_CHUNK_SIZE) {
+export function chunkFiles(files: unknown, size: number = IMPORT_CHUNK_SIZE): any[][] {
   if (!Array.isArray(files) || files.length === 0) return [];
   const chunkSize = Number.isFinite(size) && size > 0
     ? Math.floor(size)
     : IMPORT_CHUNK_SIZE;
-  const chunks = [];
+  const chunks: any[][] = [];
   for (let i = 0; i < files.length; i += chunkSize) {
     chunks.push(files.slice(i, i + chunkSize));
   }
@@ -27,8 +27,14 @@ export function chunkFiles(files, size = IMPORT_CHUNK_SIZE) {
 // per-file errors concatenate, and the first fatal `error` wins. Anything
 // malformed (null, missing fields, a non-array errors list) is tolerated rather
 // than crashing the wizard after some tracks were already written.
-export function mergeImportResults(results) {
-  const merged = { imported: 0, errors: [], error: null };
+export interface ImportResult {
+  imported: number;
+  errors: any[];
+  error: any;
+}
+
+export function mergeImportResults(results: unknown): ImportResult {
+  const merged: ImportResult = { imported: 0, errors: [], error: null };
   if (!Array.isArray(results)) return merged;
 
   for (const res of results) {

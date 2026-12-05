@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react';
 import { parseLRC } from '@/features/lyrics/lrc';
 import { formatTime } from '@/utils/format';
 import { useActiveLineScroll } from '@/features/lyrics/useActiveLineScroll';
-import { sourceLabel, sourceKind } from '@/features/metadata/provenance.js';
+import { sourceLabel, sourceKind } from '@/features/metadata/provenance';
 
 export interface LyricsDisplayProps {
   lrcContent?: string | null;
