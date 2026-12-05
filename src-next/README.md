@@ -1,122 +1,68 @@
-# `src-next/` — clean-room web layer
+# `src-next/` — the FreePlayer web layer (TypeScript)
 
-This tree is the from-scratch web layer for FreePlayer 2.x. It is **not wired
-into the shipping build yet**: `pnpm build` still builds the legacy `src/` app,
-and `pnpm build:next` builds this tree into `dist-next/`. Both use the same
-native core and the same `window.freeplayer` bridge contract, so they can run
-side by side against the same devhost/core for parity checks.
+This is the shipping web UI. `pnpm build` builds it into `dist/`, and the
+macOS / iOS / devhost shells load that bundle against the same native core and
+the same injected `window.freeplayer` bridge contract as before.
 
-> 净室规则：不复制 `src/` 的组件/状态/样式；只复用**协议与行为事实**
-> （60 个桥方法、事件通道、领域规则、以及旧测试里被验证过的行为）。
-> 纯逻辑（播放图、LRC、统计、格式化）在 Phase 2+ 以带类型和测试的方式"移植"，
-> 不重新发明。
+The tree began as a clean-room rewrite and then absorbed the legacy UI **1:1**:
+the DOM, class names and stylesheets are the accumulated design, intentionally
+unchanged. What changed underneath is the language and the seams: all
+application code is TypeScript (`tsc --strict`, no `.js`/`.jsx` under
+`src-next/`), the bridge has one typed owner, and the pure playback/domain logic
+has a typed backbone with its own tests.
 
-## Why a new tree instead of a refactor
-
-The legacy web layer accumulated the failure modes the 2026-12-05 review
-measured: no types, three sources of truth for playback (native, audio element,
-React state), 58 effects orchestrating async work, silent catches, no DOM
-tests. The rewrite targets exactly those layers; the C++ core, Swift hosts and
-the bridge ABI stay untouched.
-
-## Layout (enforced by review, later by eslint boundaries)
+## Layout
 
 ```
-src-next/
-  app/         bootstrap, root shell, ErrorBoundary (composition only)
-  shared/      pure helpers (time/format/result), no React, no bridge
-  contract/    method list + argument/result types + runtime guards
-  bridge/      the only owner of window.freeplayer (client, events, fake)
-  domain/      pure state/logic (player now; library/playlists/settings next)
-  ui/          design-system components (Phase 2)
-  features/    user-facing feature slices, each with an index.ts public API
-  styles/      tokens + global css
-tests live next to the code as *.test.ts(x)
+App.tsx main.tsx     app entry + orchestration
+shell/               React shell: AppStates, MainContent, PlayerProvider, ErrorBoundary
+features/            user-facing slices (playback UI, library, lyrics, metadata,
+                     playlists, preferences, plugins page, onboarding)
+core/                data seam used by the UI: typed bridge facade (client.ts),
+                     settings keys/defaults + plugin-settings codec, onboarding steps
+bridge/ contract/    typed C-ABI client (timeouts/errors/push events/FakeBridge) and
+                     the 60-method contract + runtime guards (parity-tested vs fp-shim.js)
+domain/ app/         typed backbone: playback engine/controller/queue, EQ/loudness,
+                     library/playlists/settings/import/stats stores, Backbone facade
+ui/                  design-system components, shell icons, tokens
+plugins/             plugin runtime (manifest/permissions/registry/loader/sandbox/api),
+                     built-in plugins, metadata registry
+utils/ shared/       pure helpers (formatting, waveform/spectrogram, etc.)
+styles/              design tokens + stylesheets (byte-for-byte from the legacy UI)
 ```
 
-Dependency direction: `app → features → domain → bridge/contract → shared`.
-Nothing outside `bridge/` may reference `window.freeplayer`; nothing in
-`domain/` may import React.
+Dependency direction: `features/shell → core/domain → bridge/contract → shared`.
+Only `core/client.ts` (and the typed `bridge/` client it wraps) touches
+`window.freeplayer`; only `bridge/` owns transport timeouts and error
+normalisation.
 
-## Current status (Phase 1 — real playback)
+## Status
 
-- [x] TypeScript strict + Vite + Vitest (jsdom) toolchain, separate configs.
-- [x] `contract/`: 57 RPC methods typed, runtime guards, parity test against
-      `core/bridge/fp-shim.js` (fails on drift).
-- [x] `bridge/`: typed client with timeouts/error normalisation, push-channel
-      adapters, in-memory `FakeBridge`.
-- [x] `domain/player`: pure state machine + store + selectors, with the
-      "publish attempted track, keep it on failure, ignore stale media events"
-      invariants that caused the legacy bugs.
-- [x] `app/`: boot via `getPlatform/isSetup/getTracks/getPlaylists`; the shell is
-      now a working player (library list, transport, seek, volume, error banner).
-- [x] Phase 1: playback engine port + native event wiring:
-      - `domain/playback/graph.ts` — typed Web Audio graph (EQ → analyser → gain),
-        volume authority, resume retries, pending state before connect.
-      - `domain/playback/engine.ts` — element + graph + media events + play
-        sessions + output watchdog/pipeline rebuild; `mediaSrcFor()` handles both
-        `media://` and devhost HTTP bases.
-      - `domain/playback/controller.ts` — engine events → player store, media
-        keys/tray commands → commands, Now Playing reporting, failed-start keeps
-        the attempted track.
-      - `domain/playback/{loudness,eq,queue}.ts` — typed ports of ReplayGain /
-        dynamic volume maths, EQ presets/curve, and queue navigation.
-      - `scripts/smoke-next.mjs` — headless E2E against the real core: import →
-        play → position advances → media-key pause/resume → seek → volume →
-        no exceptions.
-- [ ] Phase 2: shell + Library (paged/virtualised) + NowPlaying + Settings.
-- [ ] Phase 3: playlists, lyrics, metadata/cover, stats, plugins, EQ.
-- [ ] Phase 4: parity checklist, a11y, perf budget, switch `dist`, delete `src/`.
+- [x] Legacy `src/` deleted; every UI module migrated to `.ts`/`.tsx` in place.
+- [x] `bridge/` + `contract/`: typed client, runtime guards, 60-method parity
+      test against `core/bridge/fp-shim.js`.
+- [x] `domain/`: typed playback graph/engine/controller, queue math, EQ,
+      loudness math, and library/playlists/settings/import/stats stores with
+      unit tests (`pnpm test:next`).
+- [x] Legacy UI copied/ported 1:1; DOM structure, class names and CSS unchanged.
+      Verified by the headless smoke screenshot being byte-identical to the
+      pre-migration build.
+- [ ] Backbone stores are not yet the UI's live data path end-to-end: the shell
+      still drives state through the legacy hooks (`usePlayback`, `useLibrary`,
+      `usePlaylists`, …) which call `core/client.ts`. The typed `Backbone`
+      facade is available for the next step (replacing those hooks' internals
+      one slice at a time without touching the UI).
 
-## Commands
+## Verification
 
 ```bash
-pnpm typecheck:next   # tsc -p src-next/tsconfig.json
-pnpm test:next        # vitest, jsdom, src-next/**/*.test.*
-pnpm build:next       # → dist-next/
-pnpm smoke:next       # headless E2E: real core + dist-next + Chrome
-pnpm dev:next         # vite dev server on :5174 (bridge absent → shell shows an error)
-
-# Run the real thing against the core:
-cmake --build build/core --target fp_devhost
-./build/core/fp_devhost --dist dist-next --db /tmp/fp-next.db --library /tmp/fp-next-lib --port 8099
-# then open http://127.0.0.1:8099/?token=…
+pnpm typecheck:next   # strict TS over src-next/
+pnpm test             # legacy behaviour suite (610 tests)
+pnpm test:next        # backbone/domain tests
+pnpm lint
+pnpm build            # dist/
+pnpm smoke:headless   # real core + Chrome, screenshots build/smoke-headless.png
 ```
 
-`pnpm dev:next` without a host is useful for styles/UI; bridge calls fail loudly
-by design.
-
-## Conventions
-
-- **Types at the boundary, guards at runtime.** Native is untrusted JSON: every
-  payload used by state goes through `contract/guards.ts`.
-- **One truth.** The core/engine owns playback facts; UI state is derived from
-  events. A failed start keeps the attempted track (regression-tested).
-- **No silent failure.** Bridge errors are typed (`BridgeUnavailableError`,
-  `BridgeTimeoutError`, `BridgeCallError`); empty `catch` is forbidden.
-- **Every state transition is tested.** `domain/*` has no React and no timers.
-- `prefers-reduced-motion` and keyboard/focus behaviour are part of the design
-  system from the first component, not a later pass.
-
-## Parity checklist (filled as features land)
-
-| Flow | Legacy behaviour | New status |
-|---|---|---|
-| Boot → setup/first run | isSetup + settings | typed, shell wired |
-| Library list/search/sort | all tracks over bridge | pending (paged/virtualised) |
-| Play / pause / seek / next / prev | engine + native events | state machine done, engine pending |
-| Cover / lyrics | media:// + getLrc | pending |
-| Playlists CRUD | bridge calls | pending |
-| Import (dialog/scan/import) | batching, 1000-file cap | pending |
-| Plugins (sandbox/permissions) | worker + permissions | pending |
-| Settings / EQ / stats / tray | bridge + push events | pending |
-| iOS/Android safe areas + touch | CSS env() + hit targets | pending |
-
-## Bug audit (fill before/while rewriting)
-
-Reproduce each "mysterious bug" against `dist-next` + devhost and classify:
-`web-next`, `legacy-web`, `bridge`, `core`, `host`. Template:
-
-| # | Symptom | Repro steps | Layer | Root cause | Fixed in |
-|---|---|---|---|---|---|
-| 1 | | | | | |
+The smoke image hash is the parity gate: the migrated UI produces the same
+pixels as the pre-migration build (`14455632…d217235` for the standard fixture).

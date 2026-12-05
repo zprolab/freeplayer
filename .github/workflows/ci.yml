@@ -173,7 +173,7 @@ jobs:
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DFP_BUILD_MACOS_APP=OFF -DFP_BUILD_TESTS=OFF
           cmake --build build/core --target fp_devhost
-      - name: Headless smoke (legacy app)
+      - name: Headless smoke (shipping app)
         env:
           CHROME_PATH: /usr/bin/google-chrome
         run: pnpm smoke:headless
