@@ -2,32 +2,58 @@
 // It implements the same callable surface as the shim (method functions plus
 // _invoke) so the real BridgeClient is exercised unchanged.
 
-import type { EqState, MediaAction, SettingValue, SetupState, Track } from '@next/contract/models';
+import type { EqState, MediaAction, Playlist, SettingValue, SetupState, StatsSummary, Track } from '@next/contract/models';
 import type { BridgeGlobal } from './global';
 
 export interface FakeBridgeSeed {
   tracks?: Track[];
+  playlists?: Playlist[];
   setup?: SetupState;
   settings?: Record<string, SettingValue>;
+  scanFiles?: string[];
+  eq?: EqState;
+  stats?: Partial<StatsSummary>;
+  playlistTracks?: Record<number, number[]>;
 }
 
 export class FakeBridge {
   readonly api: BridgeGlobal;
   readonly settings: Map<string, SettingValue>;
-  private readonly tracks: Track[];
+  readonly scanFiles: string[];
+  eq: EqState | null;
+  private tracks: Track[];
+  private playlists: Playlist[];
+  private readonly playlistTrackIds = new Map<number, number[]>();
   private readonly setup: SetupState;
+  private readonly stats: Partial<StatsSummary>;
   private mediaKey: ((action: string) => void) | null = null;
   private playbackControl: ((event: { action?: string }) => void) | null = null;
   private eqChange: ((state: EqState | null) => void) | null = null;
 
   constructor(seed: FakeBridgeSeed = {}) {
-    this.tracks = seed.tracks ?? [];
+    this.tracks = [...(seed.tracks ?? [])];
+    this.playlists = [...(seed.playlists ?? [])];
+    this.scanFiles = [...(seed.scanFiles ?? [])];
     this.setup = seed.setup ?? { setup: false, libraryDir: null };
     this.settings = new Map(Object.entries(seed.settings ?? {}));
+    this.eq = seed.eq ?? null;
+    this.stats = seed.stats ?? {};
+    for (const playlist of this.playlists) {
+      this.playlistTrackIds.set(playlist.id, [...(seed.playlistTracks?.[playlist.id] ?? [])]);
+    }
 
-    this.api = new Proxy({} as BridgeGlobal, {
-      get: (_target, property: string | symbol) => {
+    const overrides: Record<string, unknown> = {};
+    this.api = new Proxy(overrides as BridgeGlobal, {
+      set: (target, property: string | symbol, value: unknown) => {
+        if (typeof property === 'string') target[property] = value as never;
+        return true;
+      },
+      get: (target, property: string | symbol) => {
         if (property === '_invoke') return (method: string, ...args: unknown[]) => this.invoke(method, args);
+        // A test may replace a method implementation (`fake.api.getTracks = …`).
+        if (typeof property === 'string' && property in target) {
+          return (target as Record<string, unknown>)[property];
+        }
         if (property === 'onMediaKey') {
           return (callback: ((action: string) => void) | null | undefined) => {
             this.mediaKey = typeof callback === 'function' ? callback : null;
@@ -48,6 +74,25 @@ export class FakeBridge {
     });
   }
 
+  get allTracks(): readonly Track[] {
+    return this.tracks;
+  }
+
+  get allPlaylists(): readonly Playlist[] {
+    return this.playlists;
+  }
+
+  removeTrack(id: number): void {
+    this.tracks = this.tracks.filter((track) => track.id !== id);
+    for (const [playlistId, ids] of this.playlistTrackIds) {
+      this.playlistTrackIds.set(playlistId, ids.filter((trackId) => trackId !== id));
+    }
+  }
+
+  updateTrack(id: number, fields: Partial<Track>): void {
+    this.tracks = this.tracks.map((track) => (track.id === id ? { ...track, ...fields } : track));
+  }
+
   emitMediaKey(action: MediaAction): void {
     this.mediaKey?.(action);
   }
@@ -57,6 +102,7 @@ export class FakeBridge {
   }
 
   emitEqChange(state: EqState | null): void {
+    this.eq = state;
     this.eqChange?.(state);
   }
 
@@ -82,12 +128,112 @@ export class FakeBridge {
         return this.tracks.length;
       case 'getTotalDuration':
         return this.tracks.reduce((sum, track) => sum + track.duration, 0);
+      case 'deleteTrack': {
+        this.removeTrack(Number(args[0]));
+        return true;
+      }
+      case 'updateTrack': {
+        const patch = args[0] as { id?: number } & Partial<Track>;
+        if (typeof patch.id !== 'number') throw new Error('updateTrack: missing id');
+        this.updateTrack(patch.id, patch);
+        return true;
+      }
       case 'getPlaylists':
+        return this.playlists;
+      case 'createPlaylist': {
+        const payload = args[0] as { name?: string; description?: string | null } | undefined;
+        const id = this.playlists.reduce((max, playlist) => Math.max(max, playlist.id), 0) + 1;
+        this.playlists.push({
+          id,
+          name: payload?.name ?? '',
+          description: payload?.description ?? null,
+          created_at: '',
+          updated_at: '',
+        });
+        this.playlistTrackIds.set(id, []);
+        return id;
+      }
+      case 'renamePlaylist': {
+        const payload = args[0] as { id?: number; name?: string };
+        const playlist = this.playlists.find((entry) => entry.id === payload.id);
+        if (playlist !== undefined && typeof payload.name === 'string') playlist.name = payload.name;
+        return true;
+      }
+      case 'deletePlaylist': {
+        const id = Number(args[0]);
+        this.playlists = this.playlists.filter((playlist) => playlist.id !== id);
+        this.playlistTrackIds.delete(id);
+        return true;
+      }
+      case 'addTracksToPlaylist': {
+        const payload = args[0] as { playlistId: number; trackIds: number[] };
+        const ids = this.playlistTrackIds.get(payload.playlistId) ?? [];
+        for (const id of payload.trackIds) if (!ids.includes(id)) ids.push(id);
+        this.playlistTrackIds.set(payload.playlistId, ids);
+        return true;
+      }
+      case 'setPlaylistTracks': {
+        const payload = args[0] as { playlistId: number; trackIds: number[] };
+        this.playlistTrackIds.set(payload.playlistId, [...payload.trackIds]);
+        return true;
+      }
+      case 'removeFromPlaylist': {
+        const payload = args[0] as { playlistId: number; trackId: number };
+        const ids = this.playlistTrackIds.get(payload.playlistId) ?? [];
+        this.playlistTrackIds.set(payload.playlistId, ids.filter((id) => id !== payload.trackId));
+        return true;
+      }
+      case 'getPlaylistTracks': {
+        const ids = this.playlistTrackIds.get(Number(args[0])) ?? [];
+        return ids
+          .map((id) => this.tracks.find((track) => track.id === id))
+          .filter((track): track is Track => track !== undefined);
+      }
+      case 'getStats':
+        return { trackCount: this.tracks.length, playlistCount: this.playlists.length, playCount: 0, ...this.stats };
+      case 'queryStats':
+        return {};
+      case 'getPlayHistory':
         return [];
-      case 'getPlaylistTracks':
-        return [];
+      case 'scanDirectory':
+        return { files: [...this.scanFiles], truncated: false };
+      case 'importFiles': {
+        const payload = args[0] as { files?: string[] } | undefined;
+        return { imported: payload?.files?.length ?? 0, errors: [] };
+      }
+      case 'getEqState':
+        return this.eq;
+      case 'setEq': {
+        const payload = args[0] as EqState | undefined;
+        if (payload === undefined) throw new Error('setEq: missing payload');
+        this.eq = { enabled: payload.enabled === true, gains: [...payload.gains], preset: payload.preset ?? null };
+        return true;
+      }
+      case 'playStart':
+        return 1;
+      case 'playEnd':
+        return true;
+      case 'sendPlaybackState':
+        return true;
+      case 'getCover':
+        return null;
+      case 'loudnessStatus':
+        return { total: 0, measured: 0, pending: 0, failed: 0 };
+      case 'getLoginItemSettings':
+        return { openAtLogin: false };
       case 'listPlugins':
         return [];
+      case 'readPluginFile':
+        return null;
+      case 'getDiagnosticsPath':
+        return null;
+      case 'setDiagnosticsEnabled':
+      case 'clearDiagnostics':
+      case 'openPluginsDir':
+      case 'finishOnboarding':
+      case 'selectLibraryDir':
+      case 'resetDatabase':
+        return true;
       default:
         throw new Error(`fake bridge: method not implemented: ${method}`);
     }

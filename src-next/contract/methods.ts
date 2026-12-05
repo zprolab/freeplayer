@@ -129,7 +129,7 @@ export interface MethodArgs {
   getPlaylistTracks: [playlistId: PlaylistId];
   removeFromPlaylist: [data: { playlistId: PlaylistId; trackId: TrackId }];
   deletePlaylist: [playlistId: PlaylistId];
-  renamePlaylist: [data: { playlistId: PlaylistId; name: string }];
+  renamePlaylist: [data: { id: PlaylistId; name: string }];
   getLrc: [trackId: TrackId];
   setLrc: [data: Record<string, unknown>];
   uploadLrc: [trackId: TrackId];
