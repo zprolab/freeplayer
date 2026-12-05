@@ -15,7 +15,7 @@ import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
-  { ignores: ['dist/**', 'node_modules/**', 'build/**', 'core/**', 'docs/**', '.codereview/**'] },
+  { ignores: ['dist/**', 'dist-next/**', 'node_modules/**', 'build/**', 'core/**', 'docs/**', '.codereview/**'] },
 
   js.configs.recommended,
 

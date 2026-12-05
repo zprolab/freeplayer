@@ -18,7 +18,8 @@
 只有一个实现树：平台中立的 C++ 核心 + 各平台宿主（平台代码只允许出现在 `core/src/platform/`）。
 
 ```
-src/                     Web 前端（React + Vite）
+src/                     Web 前端（React + Vite，当前发布构建）
+src-next/                Web 净室重写树（TS strict，Phase 0；暂不参与发布构建）
 core/                    唯一实现树 / 唯一 CMake 入口
 ├── include/fp/          平台中立公共头 + C ABI（fp/core.h）
 ├── src/                 平台中立实现：数据库/元数据/响度/导入/路径策略/网络策略/桥注册/URL scheme 服务/诊断
@@ -43,6 +44,7 @@ core/                    唯一实现树 / 唯一 CMake 入口
 - iPad / iPhone：XcodeGen（`core/project.yml`，引用同一 core 源码树 + iOS 平台层）
 - core 测试：`cmake -S core -B build/core -DFP_SANITIZERS=ON -DFP_BUILD_MACOS_APP=OFF && cmake --build build/core && ./build/core/fp_tests`
 - 无头冒烟：`pnpm run smoke:headless`
+- Web 重写树：`pnpm typecheck:next && pnpm test:next && pnpm build:next`（产物 `dist-next/`，可配合 `fp_devhost --dist dist-next` 联调）
 
 ## 功能
 
