@@ -114,7 +114,10 @@ bool Core::start(const Json& config, std::string* error) {
   // The tracks database follows the library; before the user picks one it
   // lives next to the config database, exactly like Database.defaultTracksDbPath.
   const std::string libraryDir = config.getString("library_dir");
-  libraryRoot_ = libraryDir;
+  {
+    std::lock_guard<std::mutex> rootLock(rootMutex_);
+    libraryRoot_ = libraryDir;
+  }
   if (!libraryDir.empty()) {
     if (!library_->switchTracks(libraryDir, error)) return false;
   } else {
@@ -200,7 +203,10 @@ bool Core::invoke(const std::string& method, const Json& args,
   return dispatcher_.dispatch(method, args, std::move(done), error);
 }
 
-std::string Core::libraryRoot() const { return libraryRoot_; }
+std::string Core::libraryRoot() const {
+  std::lock_guard<std::mutex> lock(rootMutex_);
+  return libraryRoot_;
+}
 
 std::string Core::diagnosticsPath() const {
   if (diagnosticsDir_.empty()) return std::string();
@@ -330,7 +336,10 @@ bool Core::setLibraryDir(const std::string& libraryDir, std::string* error) {
   // Persist it: the renderer cannot set library_dir through the bridge, the
   // host is the only writer, and the next launch reads it back.
   library_->setSetting("library_dir", libraryDir);
-  libraryRoot_ = libraryDir;
+  {
+    std::lock_guard<std::mutex> rootLock(rootMutex_);
+    libraryRoot_ = libraryDir;
+  }
   return true;
 }
 

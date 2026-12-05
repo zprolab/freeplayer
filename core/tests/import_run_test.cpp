@@ -453,15 +453,86 @@ FP_TEST(import_run_dotdot_tags_stay_inside_library) {
   const fp::Json result = fixture.run({sourcePath});
   FP_CHECK_EQ(result.getInt64("imported"), static_cast<int64_t>(1));
   FP_CHECK_EQ(result["errors"].size(), static_cast<size_t>(0));
-  // safePathComponent: "../../escape" -> "____escape", ".." -> "_".
-  const std::string target = fixture.libraryPath("____escape/_/Song.flac");
+  // paths::sanitizeName: '/' -> '_', so "../../escape" -> ".._.._escape"; an
+  // album of only dots has nothing left and falls back to "unknown". Neither
+  // component can be ".." on disk (it is never its own path segment).
+  const std::string target = fixture.libraryPath(".._.._escape/unknown/Song.flac");
   FP_CHECK(fs::exists(target));
   FP_CHECK(fixture.policy().isPathInLibrary(target));
   FP_CHECK_EQ(readFile(target), flacFile(tags));
+  // No ".." escape anywhere: nothing was created outside the library root.
+  FP_CHECK(!fs::exists(fixture.root + "/escape"));
   // The raw tag stays in the DB; only the directory name is sanitized.
   const fp::Json row = fixture.trackRow(target);
   FP_CHECK_EQ(jsonString(row["artist"]), std::string("../../escape"));
   FP_CHECK_EQ(jsonString(row["album"]), std::string(".."));
+}
+
+// ── cross-OS directory-name sanitizing (D6) ─────────────────────────────────
+// A tag is attacker/user data, and a library on an external drive is created by
+// macOS and opened on Windows. Every tag-derived directory segment must be a
+// single portable component: a backslash must not survive (toStoredRelative()
+// rewrites '\\' to '/', which would silently add a path level), ".." must not
+// be a component, and Windows device names must not be creatable/ambiguous.
+
+FP_TEST(import_run_sanitizes_cross_os_directory_names) {
+  ImportFixture fixture("run_sanitize");
+
+  FlacTags backslash;
+  backslash.title = "Backslash";
+  backslash.artist = "AC\\DC";
+  backslash.album = "../evil";
+  const std::string backslashSource =
+      fixture.writeSource("Backslash.flac", flacFile(backslash));
+
+  FlacTags reserved;
+  reserved.title = "Reserved";
+  reserved.artist = "CON";
+  reserved.album = "NUL";
+  const std::string reservedSource =
+      fixture.writeSource("Reserved.flac", flacFile(reserved));
+
+  const fp::Json result = fixture.run({backslashSource, reservedSource});
+  FP_CHECK_EQ(result.getInt64("imported"), static_cast<int64_t>(2));
+  FP_CHECK_EQ(result["errors"].size(), static_cast<size_t>(0));
+
+  // "AC\DC" -> "AC_DC" (one component), "../evil" -> ".._evil" (one component).
+  const std::string backslashTarget = fixture.libraryPath("AC_DC/.._evil/Backslash.flac");
+  FP_CHECK(fs::exists(backslashTarget));
+  FP_CHECK(fixture.policy().isPathInLibrary(backslashTarget));
+  FP_CHECK_EQ(readFile(backslashTarget), flacFile(backslash));
+  // The raw values stay in the metadata columns; only the directory is clean.
+  const fp::Json backslashRow = fixture.trackRow(backslashTarget);
+  FP_CHECK_EQ(jsonString(backslashRow["artist"]), std::string("AC\\DC"));
+  FP_CHECK_EQ(jsonString(backslashRow["album"]), std::string("../evil"));
+
+  // Windows reserved device names are prefixed with '_' by sanitizeName().
+  const std::string reservedTarget = fixture.libraryPath("_CON/_NUL/Reserved.flac");
+  FP_CHECK(fs::exists(reservedTarget));
+  FP_CHECK(fixture.policy().isPathInLibrary(reservedTarget));
+  FP_CHECK_EQ(readFile(reservedTarget), flacFile(reserved));
+
+  // Each created directory is exactly one component below its parent, and the
+  // library root gained exactly the two sanitized artist directories.
+  const std::string artistDir = fixture.libraryPath("AC_DC");
+  FP_CHECK_EQ(fs::path(backslashTarget).parent_path().parent_path().string(), artistDir);
+  FP_CHECK_EQ(fs::path(backslashTarget).parent_path().filename().string(),
+              std::string(".._evil"));
+  FP_CHECK_EQ(fs::path(backslashTarget).filename().string(), std::string("Backslash.flac"));
+
+  // D6 round trip: the absolute path -> tracks.db relative form -> absolute
+  // path. A surviving backslash would make the stored form gain a path level.
+  const std::string stored = fp::paths::toStoredRelative(
+      fixture.libraryDir, backslashTarget, fp::paths::Style::Posix);
+  FP_CHECK_EQ(stored, std::string("AC_DC/.._evil/Backslash.flac"));
+  FP_CHECK_EQ(fp::paths::fromStoredRelative(fixture.libraryDir, stored,
+                                            fp::paths::Style::Posix),
+              backslashTarget);
+  // The library resolves the same track through both spellings, so the row was
+  // written with the sanitized absolute path, not the raw tag.
+  FP_CHECK(fixture.library.trackIdByPath(backslashTarget) > 0);
+  FP_CHECK_EQ(jsonString(fixture.trackRow(backslashTarget)["file_path"]),
+              backslashTarget);
 }
 
 // ── symlink mode ───────────────────────────────────────────────────────────

@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <string>
 
 #include "fp/core.hpp"
@@ -19,14 +21,27 @@ std::string g_lastError;
 fp_event_cb g_eventSink = nullptr;
 void* g_eventUser = nullptr;
 
-void copyInto(char* buf, int buflen, const std::string& text) {
-  if (buf == nullptr || buflen <= 0) return;
-  const size_t n = text.size() < static_cast<size_t>(buflen - 1)
-                       ? text.size()
-                       : static_cast<size_t>(buflen - 1);
-  std::memcpy(buf, text.data(), n);
-  buf[n] = '\0';
+/// Copy `text` into a caller-provided buffer, NUL terminating it.
+///
+/// Returns false when the text does not fit (the buffer still gets a truncated,
+/// NUL-terminated prefix so no caller reads uninitialised memory) or when the
+/// buffer itself is unusable. Callers must not report success for a truncated
+/// value: a cut JSON document is invalid and the host's JSON parser would
+/// either reject it or silently drop fields.
+bool copyInto(char* buf, size_t buflen, const std::string& text) {
+  if (buf == nullptr || buflen == 0) return false;
+  const size_t capacity = buflen - 1;
+  if (text.size() > capacity) {
+    std::memcpy(buf, text.data(), capacity);
+    buf[capacity] = '\0';
+    return false;
+  }
+  std::memcpy(buf, text.data(), text.size());
+  buf[text.size()] = '\0';
+  return true;
 }
+
+constexpr const char* kOutputTooSmall = " output buffer too small";
 
 fp::Json parseArgs(const char* argsJson, std::string* error) {
   if (argsJson == nullptr) return fp::Json::array();
@@ -153,7 +168,10 @@ int fp_core_decode_text(const char* bytes, size_t len, char* out, size_t out_cap
   if (bytes == nullptr || out == nullptr || out_cap == 0) return -1;
   std::string utf8;
   if (!fp::host::decodeText(std::string(bytes, len), &utf8)) return -1;
-  copyInto(out, static_cast<int>(out_cap), utf8);
+  if (!copyInto(out, out_cap, utf8)) {
+    g_lastError = std::string("fp_core_decode_text:") + kOutputTooSmall;
+    return -1;
+  }
   return static_cast<int>(utf8.size());
 }
 
@@ -166,23 +184,55 @@ int fp_core_invoke_sync(const char* method, const char* argsJson, char* outJson,
     g_lastError = error;
     return 0;
   }
-  fp::Json result;
-  bool completed = false;
+
+  // The completion may run on a core worker after this function has returned
+  // (async methods). Capturing an ordinary local by reference would leave the
+  // worker writing through a dangling stack pointer (stack-use-after-return),
+  // so the callback owns a shared state that outlives this stack frame. If the
+  // call really is asynchronous we return "unknown" (0) and the state dies with
+  // whichever side releases last; the callback may still fire harmlessly.
+  struct SyncState {
+    std::mutex mutex;
+    bool completed = false;
+    fp::Json result;
+    std::string error;
+  };
+  auto state = std::make_shared<SyncState>();
   const bool dispatched = fp::Core::instance().invoke(
       method, args,
-      [&result, &error, &completed](fp::Json value, std::string failure) {
-        result = std::move(value);
-        error = std::move(failure);
-        completed = true;
+      [state](fp::Json value, std::string failure) {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->result = std::move(value);
+        state->error = std::move(failure);
+        state->completed = true;
       },
       &error);
-  if (!dispatched || !completed) return 0;  // unknown or asynchronous method
-  if (!error.empty()) {
+  if (!dispatched) {
     g_lastError = error;
     return 0;
   }
+
+  fp::Json result;
+  std::string failure;
+  bool completed = false;
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
+    completed = state->completed;
+    if (completed) {
+      result = std::move(state->result);
+      failure = std::move(state->error);
+    }
+  }
+  if (!completed) return 0;  // asynchronous: the reply arrives after we return
+  if (!failure.empty()) {
+    g_lastError = failure;
+    return 0;
+  }
   const std::string json = result.dump();
-  copyInto(outJson, static_cast<int>(outCap), json);
+  if (!copyInto(outJson, outCap, json)) {
+    g_lastError = std::string("fp_core_invoke_sync(") + method + "):" + kOutputTooSmall;
+    return 0;
+  }
   return 1;
 }
 
@@ -194,9 +244,12 @@ void fp_core_set_library_dir(const char* libraryDir) {
 }
 
 int fp_core_last_error(char* buf, int buflen) {
-  copyInto(buf, buflen, g_lastError);
   if (buflen <= 0) return 0;
+  // Semantics kept: the return value is the message length actually exposed
+  // (the truncated length when it does not fit). The stored error is never
+  // replaced here — the caller is in the middle of reading it.
   const size_t limit = static_cast<size_t>(buflen - 1);
+  copyInto(buf, static_cast<size_t>(buflen), g_lastError);
   return static_cast<int>(std::min(g_lastError.size(), limit));
 }
 

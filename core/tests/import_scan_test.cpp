@@ -215,6 +215,11 @@ FP_TEST(import_scan_empty_and_missing_roots) {
 }
 
 // ── S4 safe album component ────────────────────────────────────────────────
+// Legacy seam: the import pipeline itself now builds directory names with
+// paths::sanitizeName() (see import_run_test.cpp for the production behaviour,
+// including backslashes and Windows device names). This test pins the old
+// helper's documented split-on-'/' contract so it cannot silently change while
+// the declaration is still part of fp/import.hpp.
 
 FP_TEST(import_safe_path_component_replaces_separators_and_dotdot) {
   using fimport::detail::safePathComponent;

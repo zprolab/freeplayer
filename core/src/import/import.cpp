@@ -275,6 +275,9 @@ void extractAll(const std::vector<std::string>& files,
 namespace detail {
 
 std::string safePathComponent(const std::string& value) {
+  // Legacy seam kept for import_scan_test.cpp (declared in fp/import.hpp). The
+  // real import pipeline now uses paths::sanitizeName(), which also handles
+  // backslashes, Windows device names and the byte cap; do not add callers.
   // ImportPipeline.swift:54-59: replace path separators AND "."/".."
   // components with underscores so a ".." tag can never escape the library.
   std::string out;
@@ -421,8 +424,17 @@ Json runImport(Library& library, const paths::LibraryPolicy& policy,
     }
     const meta::TrackMeta& value = item.value;
     const std::string baseName = fileNameOf(filePath);
-    const std::string artist = detail::safePathComponent(defaultArtist(value));
-    const std::string album = detail::safePathComponent(defaultAlbum(value));
+    // S4/D6: one portable component per tag value. paths::sanitizeName() is the
+    // single cross-OS rule set (forbidden bytes — including '\\' on POSIX and
+    // '/' everywhere —, Windows reserved device names, trailing dots/spaces,
+    // byte cap). The old local helper only split on '/', so a macOS tag with a
+    // backslash ("AC\\DC") survived into the directory name and
+    // toStoredRelative() later rewrote that '\\' to '/', changing the path
+    // structure between disk and tracks.db. Empty tags already became
+    // "Unknown Artist"/"Unknown Album" above; sanitizeName() additionally maps
+    // an all-forbidden value to "unknown" instead of an empty component.
+    const std::string artist = paths::sanitizeName(defaultArtist(value), policy.style);
+    const std::string album = paths::sanitizeName(defaultAlbum(value), policy.style);
     // NSString.path(withComponents:) let an empty tag produce a doubled
     // separator; normalize() collapses it (the filesystem treats both
     // spellings alike) so the stored file_path stays canonical.

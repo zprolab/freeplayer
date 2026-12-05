@@ -75,6 +75,43 @@ FP_TEST(json_invalid_inputs_are_rejected) {
   FP_CHECK(!error.empty());
 }
 
+FP_TEST(json_parse_errors_report_sane_offset) {
+  // fail() used to compute `p_ - start_` before checking start_ != nullptr.
+  // start_ stayed null, so every parse error shifted a null pointer (UB) and
+  // the message carried a garbage offset. The offset must be relative to the
+  // input buffer, deterministic, and never crash under ASan/UBSan.
+  std::string error;
+  FP_CHECK(Json::parse("[1,2 3]", &error).isNull());
+  FP_CHECK_EQ(error, std::string("expected ',' or ']' in array at offset 5"));
+
+  error.clear();
+  FP_CHECK(Json::parse("{\"a\":1 \"b\":2}", &error).isNull());
+  FP_CHECK_EQ(error, std::string("expected ',' or '}' in object at offset 7"));
+
+  error.clear();
+  FP_CHECK(Json::parse("[1] junk", &error).isNull());
+  FP_CHECK_EQ(error, std::string("trailing characters after JSON value at offset 4"));
+
+  error.clear();
+  FP_CHECK(Json::parse("", &error).isNull());
+  FP_CHECK_EQ(error, std::string("unexpected end of JSON at offset 0"));
+
+  // Every rejected document must report an offset inside its own buffer, never
+  // a negative or absurd value from pointer arithmetic on a null base.
+  const char* bad[] = {"", "{", "[1,]", "{\"a\"}", "{\"a\":1,}", "nul", "01", "1.",
+                       "-", "\"unterminated", "[1] junk", "{\"a\":1}x"};
+  for (const char* text : bad) {
+    error.clear();
+    FP_CHECK(Json::parse(text, &error).isNull());
+    const std::string marker = "at offset ";
+    const size_t at = error.rfind(marker);
+    FP_CHECK(at != std::string::npos);
+    const long long offset = std::stoll(error.substr(at + marker.size()));
+    FP_CHECK(offset >= 0);
+    FP_CHECK(static_cast<size_t>(offset) <= std::string(text).size());
+  }
+}
+
 FP_TEST(json_depth_limit) {
   std::string deep;
   for (int i = 0; i < 300; ++i) deep.push_back('[');
