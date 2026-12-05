@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
-import WaveformVisualizer from '@/features/playback/ui/WaveformVisualizer.jsx';
+import WaveformVisualizer from '@/features/playback/ui/WaveformVisualizer';
 import LyricsDisplay from '@/features/lyrics/ui/LyricsDisplay';
 import ImmersiveMode from '@/features/playback/ui/ImmersiveMode';
 import CoverArt from '@/features/playback/ui/CoverArt';
@@ -13,6 +13,27 @@ import {
 import { fetchAndSaveLyrics, fetchAndSaveCover } from '@/features/metadata/metaPersistence';
 import * as client from '@/core/client';
 
+export interface NowPlayingProps {
+  currentTrack: any;
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+  onSeek: (time: number) => void;
+  onTogglePlay: () => void;
+  onNext: () => void;
+  onPrev: () => void;
+  queue: any[];
+  queueIndex: number;
+  onPlayFromQueue: (track: any, queue: any[]) => void;
+  audioElement: HTMLAudioElement | null;
+  loudness: any;
+  visualizerMode: string;
+  onVisualizerModeChange: (mode: string) => void;
+  onCoverSaved?: (coverPath: string) => void;
+  onTrackReset?: (track: any) => void;
+  meta: any;
+}
+
 export default function NowPlaying({
   currentTrack, isPlaying, currentTime, duration,
   onSeek, onTogglePlay, onNext, onPrev,
@@ -23,18 +44,18 @@ export default function NowPlaying({
   onCoverSaved,
   onTrackReset,
   meta,
-}) {
-  const [lrcContent, setLrcContent] = useState(null);
-  const [lrcSource, setLrcSource] = useState(null);
-  const [isImmersive, setIsImmersive] = useState(false);
-  const [tab, setTab] = useState('overview');
-  const [queueOpen, setQueueOpen] = useState(false);
-  const [fetchingLyrics, setFetchingLyrics] = useState(false);
-  const [lyricsFailReason, setLyricsFailReason] = useState(null);
-  const [fetchingCover, setFetchingCover] = useState(false);
-  const [coverFailReason, setCoverFailReason] = useState(null);
-  const [resetting, setResetting] = useState(false);
-  const [resetError, setResetError] = useState(null);
+}: NowPlayingProps) {
+  const [lrcContent, setLrcContent] = useState<string | null>(null);
+  const [lrcSource, setLrcSource] = useState<string | null>(null);
+  const [isImmersive, setIsImmersive] = useState<boolean>(false);
+  const [tab, setTab] = useState<string>('overview');
+  const [queueOpen, setQueueOpen] = useState<boolean>(false);
+  const [fetchingLyrics, setFetchingLyrics] = useState<boolean>(false);
+  const [lyricsFailReason, setLyricsFailReason] = useState<string | null>(null);
+  const [fetchingCover, setFetchingCover] = useState<boolean>(false);
+  const [coverFailReason, setCoverFailReason] = useState<string | null>(null);
+  const [resetting, setResetting] = useState<boolean>(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   const coverUrl = useCoverArt(currentTrack);
 
@@ -42,13 +63,13 @@ export default function NowPlaying({
   useEffect(() => {
     let stale = false;
     if (currentTrack?.id) {
-      client.lyrics.get(currentTrack.id).then((result) => {
+      client.lyrics.get(currentTrack.id).then((result: any) => {
         if (!stale) {
           const content = result && result.content ? result.content : null;
           setLrcContent(content);
           setLrcSource(content ? (result.source || null) : null);
         }
-      }).catch((err) => {
+      }).catch((err: any) => {
         console.warn('Failed to load lyrics:', err);
         if (!stale) {
           setLrcContent(null);
@@ -67,9 +88,9 @@ export default function NowPlaying({
 
   const handleUploadLrc = useCallback(async () => {
     if (!currentTrack?.id) return;
-    const result = await client.lyrics.upload(currentTrack.id);
+    const result: any = await client.lyrics.upload(currentTrack.id);
     if (result && result.success) {
-      const lrcResult = await client.lyrics.get(currentTrack.id);
+      const lrcResult: any = await client.lyrics.get(currentTrack.id);
       if (lrcResult && lrcResult.content) {
         setLrcContent(lrcResult.content);
         setLrcSource(lrcResult.source || 'sidecar');
@@ -93,7 +114,7 @@ export default function NowPlaying({
     try {
       const { saved, reason } = await fetchAndSaveLyrics(currentTrack, meta);
       if (saved) {
-        const lrcResult = await client.lyrics.get(currentTrack.id);
+        const lrcResult: any = await client.lyrics.get(currentTrack.id);
         if (lrcResult && lrcResult.content) {
           setLrcContent(lrcResult.content);
           setLrcSource(lrcResult.source || 'plugin');
@@ -101,7 +122,7 @@ export default function NowPlaying({
       } else {
         setLyricsFailReason(reason || 'not-found');
       }
-    } catch (err) {
+    } catch (err: any) {
       setLyricsFailReason(err?.message || 'error');
     } finally {
       setFetchingLyrics(false);
@@ -119,11 +140,11 @@ export default function NowPlaying({
         // path-keyed cache would keep serving the previous art.
         invalidateCachedCover(currentTrack.cover_path);
         invalidateCachedCover(coverPath);
-        onCoverSaved(coverPath);
+        onCoverSaved?.(coverPath);
       } else {
         setCoverFailReason(reason || 'not-found');
       }
-    } catch (err) {
+    } catch (err: any) {
       setCoverFailReason(err?.message || 'error');
     } finally {
       setFetchingCover(false);
@@ -138,21 +159,21 @@ export default function NowPlaying({
     setResetting(true);
     setResetError(null);
     try {
-      const result = await client.tracks.resetFromFile(currentTrack.id);
+      const result: any = await client.tracks.resetFromFile(currentTrack.id);
       if (!result || result.success === false) {
         setResetError(result?.error || 'reset failed');
         return;
       }
-      const fresh = await client.library.track(currentTrack.id).catch(() => null);
+      const fresh: any = await client.library.track(currentTrack.id).catch(() => null);
       if (fresh && onTrackReset) {
         invalidateCachedCover(currentTrack.cover_path);
         invalidateCachedCover(fresh.cover_path);
         onTrackReset(fresh);
       }
-      const lrcResult = await client.lyrics.get(currentTrack.id).catch(() => null);
+      const lrcResult: any = await client.lyrics.get(currentTrack.id).catch(() => null);
       setLrcContent(lrcResult && lrcResult.content ? lrcResult.content : null);
       setLrcSource(lrcResult && lrcResult.content ? (lrcResult.source || null) : null);
-    } catch (err) {
+    } catch (err: any) {
       setResetError(err?.message || 'error');
     } finally {
       setResetting(false);

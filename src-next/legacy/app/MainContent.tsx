@@ -19,7 +19,7 @@ import { AppWelcome } from '@/app/AppStates';
 // are widened here; the JSX structure and props are unchanged.
 type LegacyComponent = (props: Record<string, any>) => ReactElement;
 import LibraryImpl from '@/features/library/ui/Library.jsx';
-import NowPlayingImpl from '@/features/playback/ui/NowPlaying.jsx';
+import NowPlayingImpl from '@/features/playback/ui/NowPlaying';
 import StatsImpl from '@/features/library/ui/Stats.jsx';
 import SettingsImpl from '@/features/preferences/ui/Settings.jsx';
 import PluginPageImpl from '@/features/plugins/ui/PluginPage.jsx';
