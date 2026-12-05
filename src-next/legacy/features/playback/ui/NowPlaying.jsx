@@ -9,7 +9,7 @@ import { invalidateCachedCover } from '@/features/lyrics/coverCache.js';
 import { sourceLabel, sourceKind } from '@/features/metadata/provenance.js';
 import {
   DEFAULT_TARGET_DB, gainForTrack, formatGainDb, formatLufs, hasLoudnessMeasurement,
-} from '@/features/playback/loudness.js';
+} from '@/features/playback/loudness';
 import { fetchAndSaveLyrics, fetchAndSaveCover } from '@/features/metadata/metaPersistence.js';
 import * as client from '@/core/client';
 

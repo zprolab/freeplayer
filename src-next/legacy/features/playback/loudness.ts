@@ -30,7 +30,7 @@ export const PEAK_CEILING_DB = -1;
 export const GAIN_LIMIT_DB = 24;
 
 /** Clamp a target to the range the UI exposes. Non-finite input keeps the default. */
-export function clampTargetDb(value) {
+export function clampTargetDb(value: unknown): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return DEFAULT_TARGET_DB;
   return Math.min(Math.max(n, TARGET_MIN_DB), TARGET_MAX_DB);
@@ -41,12 +41,12 @@ export function clampTargetDb(value) {
  * older/newer build (or a hand-edited DB) must not poison the graph gain with
  * NaN — this is the same failure class setGain/setVolume already guard against.
  */
-export function parseTargetDb(stored) {
+export function parseTargetDb(stored: unknown): number {
   if (stored === undefined || stored === null || stored === '') return DEFAULT_TARGET_DB;
   return clampTargetDb(typeof stored === 'string' ? parseFloat(stored) : stored);
 }
 
-function finiteOrNull(value) {
+function finiteOrNull(value: unknown): number | null {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
@@ -60,7 +60,7 @@ function finiteOrNull(value) {
  * The result is rounded to 0.1 dB: the graph ramps the gain anyway, and the UI
  * shows it, so sub-0.1 dB precision is noise.
  */
-export function gainForMeasurement(lufs, peak, targetDb) {
+export function gainForMeasurement(lufs: unknown, peak: unknown, targetDb: unknown): number | null {
   const loudness = finiteOrNull(lufs);
   if (loudness === null) return null;
   const target = clampTargetDb(targetDb);
@@ -85,7 +85,15 @@ export function gainForMeasurement(lufs, peak, targetDb) {
  * `enabled` also accepts the raw stored setting shape via `config.enabled` only
  * being true/false — callers normalize booleans with settings.asBool.
  */
-export function gainForTrack(track, { enabled = false, targetDb = DEFAULT_TARGET_DB } = {}) {
+export interface LoudnessGainOptions {
+  enabled?: boolean;
+  targetDb?: number;
+}
+
+export function gainForTrack(
+  track: any,
+  { enabled = false, targetDb = DEFAULT_TARGET_DB }: LoudnessGainOptions = {},
+): { gainDb: number; source: 'dynamic' | 'tag' | 'none' } {
   if (!track) return { gainDb: 0, source: 'none' };
 
   if (enabled) {
@@ -104,7 +112,7 @@ export function gainForTrack(track, { enabled = false, targetDb = DEFAULT_TARGET
 }
 
 /** `+2.1 dB` / `-3.0 dB` / `0.0 dB`, with a true minus sign. */
-export function formatGainDb(gainDb) {
+export function formatGainDb(gainDb: unknown): string {
   const n = Number(gainDb);
   if (!Number.isFinite(n)) return '—';
   const rounded = Math.round(n * 10) / 10;
@@ -113,7 +121,7 @@ export function formatGainDb(gainDb) {
 }
 
 /** `-17.8 LUFS`. */
-export function formatLufs(lufs) {
+export function formatLufs(lufs: unknown): string {
   // null/''/undefined mean "not measured", not zero — Number(null) is 0.
   if (lufs === undefined || lufs === null || lufs === '') return '—';
   const n = Number(lufs);
@@ -122,12 +130,12 @@ export function formatLufs(lufs) {
 }
 
 /** True when a row carries a measurement the player can normalize from. */
-export function hasLoudnessMeasurement(track) {
+export function hasLoudnessMeasurement(track: any): boolean {
   return finiteOrNull(track?.loudness_lufs) !== null;
 }
 
 /** Percentage of the library measured, for the settings progress line. */
-export function measuredPercent(status) {
+export function measuredPercent(status: any): number {
   const total = Number(status?.total) || 0;
   const measured = Number(status?.measured) || 0;
   if (total <= 0) return 0;
@@ -141,7 +149,14 @@ export function measuredPercent(status) {
  * missing/partial reply (older shell, failed call) must not leave `undefined`
  * in the UI's arithmetic — every consumer gets 0.
  */
-export function normalizeLoudnessStatus(raw) {
+export interface LoudnessStatus {
+  total: number;
+  measured: number;
+  pending: number;
+  failed: number;
+}
+
+export function normalizeLoudnessStatus(raw: any): LoudnessStatus {
   const total = Number(raw?.total);
   const measured = Number(raw?.measured);
   const pending = Number(raw?.pending);

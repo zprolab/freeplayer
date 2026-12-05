@@ -8,7 +8,7 @@ import licenseText from '@root/LICENSE?raw';
 import noticesText from '@root/THIRD-PARTY-NOTICES.txt?raw';
 import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';
-import { TARGET_MIN_DB, TARGET_MAX_DB, TARGET_STEP_DB, formatLufs } from '@/features/playback/loudness.js';
+import { TARGET_MIN_DB, TARGET_MAX_DB, TARGET_STEP_DB, formatLufs } from '@/features/playback/loudness';
 
 // Injected at build time by vite.config.js (define): <pkg.version> on tag
 // builds, <pkg.version>-<git-hash> otherwise — matches the native bundles.

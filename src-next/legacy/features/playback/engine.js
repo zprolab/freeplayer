@@ -20,7 +20,7 @@
 //                 and seeking back does not lower it
 
 import { audioEngine } from '@/features/playback/audio.js';
-import { DEFAULT_TARGET_DB, gainForTrack } from '@/features/playback/loudness.js';
+import { DEFAULT_TARGET_DB, gainForTrack } from '@/features/playback/loudness';
 
 const MEDIA_ERROR_CODES = {
   1: 'MEDIA_ERR_ABORTED',

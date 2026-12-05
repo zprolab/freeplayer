@@ -5,11 +5,13 @@
 // re-rolls the queue and hands the fresh order back for the caller to
 // persist (SET_SHUFFLED_QUEUE).
 
-export function shuffleArray(array) {
-  const a = [...array];
+export function shuffleArray<T>(array: readonly T[]): T[] {
+  const a = [...array] as T[];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+    const tmp = a[i]!;
+    a[i] = a[j]!;
+    a[j] = tmp;
   }
   return a;
 }
@@ -20,7 +22,7 @@ export function shuffleArray(array) {
 // order cover the whole queue exactly once: previously the head was swapped
 // with the clicked track, which left the old head inside the tail and made it
 // play twice in a cycle while another track never played at all.
-export function buildShuffleOrder(trackList, currentTrackId) {
+export function buildShuffleOrder<T extends { id: number }>(trackList: readonly T[], currentTrackId: number): T[] {
   const rest = trackList.filter(t => t.id !== currentTrackId);
   const first = trackList.find(t => t.id === currentTrackId);
   const shuffledRest = shuffleArray(rest);
@@ -32,7 +34,19 @@ export function buildShuffleOrder(trackList, currentTrackId) {
 // queue — the caller should skip, not play queue[-1]).
 // reshuffled: kept for the caller's dispatch; always null now that the order
 // is seeded on mode change / track click instead of being re-rolled mid-cycle.
-export function computeNextIndex({ queue, queueIndex, playMode, shuffledQueue }) {
+export interface QueueNavigation {
+  queue: Array<{ id: number }>;
+  queueIndex: number;
+  playMode: string;
+  shuffledQueue: Array<{ id: number }>;
+}
+
+export function computeNextIndex({
+  queue,
+  queueIndex,
+  playMode,
+  shuffledQueue,
+}: QueueNavigation): { nextIdx: number; reshuffled: null } {
   if (!queue.length) return { nextIdx: -1, reshuffled: null };
 
   if (playMode === 'shuffle') {
@@ -47,7 +61,7 @@ export function computeNextIndex({ queue, queueIndex, playMode, shuffledQueue })
     // one pass now covers the queue exactly once.
     const nextShuffledIdx = (currentShuffledIdx + 1) % shuffled.length;
     return {
-      nextIdx: queue.findIndex(t => t.id === shuffled[nextShuffledIdx].id),
+      nextIdx: queue.findIndex(t => t.id === shuffled[nextShuffledIdx]!.id),
       reshuffled: null,
     };
   }
@@ -57,7 +71,13 @@ export function computeNextIndex({ queue, queueIndex, playMode, shuffledQueue })
 
 // prevIdx: index into `queue`; equals queueIndex when the current track
 // should be restarted instead (more than 3s elapsed).
-export function computePrevIndex({ queue, queueIndex, currentTime, playMode, shuffledQueue }) {
+export function computePrevIndex({
+  queue,
+  queueIndex,
+  currentTime,
+  playMode,
+  shuffledQueue,
+}: QueueNavigation & { currentTime: number }): { prevIdx: number } {
   if (!queue.length) return { prevIdx: -1 };
 
   if (currentTime > 3) return { prevIdx: queueIndex };
@@ -67,9 +87,9 @@ export function computePrevIndex({ queue, queueIndex, currentTime, playMode, shu
     const currentShuffledIdx = shuffled.findIndex(t => t.id === queue[queueIndex]?.id);
     if (currentShuffledIdx < 0) return { prevIdx: -1 };
     if (currentShuffledIdx > 0) {
-      return { prevIdx: queue.findIndex(t => t.id === shuffled[currentShuffledIdx - 1].id) };
+      return { prevIdx: queue.findIndex(t => t.id === shuffled[currentShuffledIdx - 1]!.id) };
     }
-    return { prevIdx: queue.findIndex(t => t.id === shuffled[shuffled.length - 1].id) };
+    return { prevIdx: queue.findIndex(t => t.id === shuffled[shuffled.length - 1]!.id) };
   }
 
   return { prevIdx: queueIndex > 0 ? queueIndex - 1 : queue.length - 1 };

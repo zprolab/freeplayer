@@ -23,7 +23,7 @@
 // Pure functions, no DOM: the maths is testable even though the look is not.
 
 /** sRGB (0-255 per channel) -> HSL with h in [0,360), s and l in [0,1]. */
-export function rgbToHsl(r, g, b) {
+export function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number } {
   const rn = r / 255;
   const gn = g / 255;
   const bn = b / 255;
@@ -33,7 +33,7 @@ export function rgbToHsl(r, g, b) {
   const d = max - min;
   if (d === 0) return { h: 0, s: 0, l };
   const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h;
+  let h: number;
   if (max === rn) h = ((gn - bn) / d) % 6;
   else if (max === gn) h = (bn - rn) / d + 2;
   else h = (rn - gn) / d + 4;
@@ -43,11 +43,11 @@ export function rgbToHsl(r, g, b) {
 }
 
 /** HSL -> sRGB (0-255 per channel). */
-export function hslToRgb(h, s, l) {
+export function hslToRgb(h: number, s: number, l: number): number[] {
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const hp = (((h % 360) + 360) % 360) / 60;
   const x = c * (1 - Math.abs((hp % 2) - 1));
-  let rgb;
+  let rgb: number[];
   if (hp < 1) rgb = [c, x, 0];
   else if (hp < 2) rgb = [x, c, 0];
   else if (hp < 3) rgb = [0, c, x];
@@ -59,8 +59,8 @@ export function hslToRgb(h, s, l) {
 }
 
 /** WCAG relative luminance — used only to decide which side of the field to sit on. */
-export function relativeLuminance({ r, g, b }) {
-  const chan = (c) => {
+export function relativeLuminance({ r, g, b }: { r: number; g: number; b: number }): number {
+  const chan = (c: number): number => {
     const v = c / 255;
     return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   };
@@ -68,7 +68,7 @@ export function relativeLuminance({ r, g, b }) {
 }
 
 /** WCAG contrast ratio, for tests and for checking a palette choice. */
-export function contrastRatio(a, b) {
+export function contrastRatio(a: { r: number; g: number; b: number }, b: { r: number; g: number; b: number }): number {
   const la = relativeLuminance(a);
   const lb = relativeLuminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
@@ -86,13 +86,17 @@ export function contrastRatio(a, b) {
  * instead of reading as the cover's colour, and at full lightness a teal cover
  * becomes neon cyan rather than teal.
  */
-export function accentFor(color, { saturation = 0.7 } = {}) {
+export function accentFor(
+  color: { r: number; g: number; b: number } | null,
+  { saturation = 0.7 }: { saturation?: number } = {},
+): { r: number; g: number; b: number } | null {
   if (!color) return null;
   const { h } = rgbToHsl(color.r, color.g, color.b);
   const lightness = relativeLuminance(color) > 0.5 ? 0.38 : 0.56;
   const [r, g, b] = hslToRgb(h, saturation, lightness);
-  return { r, g, b };
+  return { r: r!, g: g!, b: b! };
 }
 
 /** `rgb(r, g, b)` for inline styles; undefined lets the CSS fallback apply. */
-export const cssRgb = (c) => (c ? `rgb(${c.r}, ${c.g}, ${c.b})` : undefined);
+export const cssRgb = (c: { r: number; g: number; b: number } | null | undefined): string | undefined =>
+  c ? `rgb(${c.r}, ${c.g}, ${c.b})` : undefined;

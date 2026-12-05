@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { parseLRC } from '@/features/lyrics/lrc.js';
 import { formatTime } from '@/utils/format';
 import { useActiveLineScroll } from '@/features/lyrics/useActiveLineScroll.js';
-import { accentFor, cssRgb } from '@/features/playback/ambientColor.js';
+import { accentFor, cssRgb } from '@/features/playback/ambientColor';
 
 // Zoom ladder. Module scope because it is a constant, not state.
 const ZOOM_STEPS = [-2, -1, 0, 1, 2, 3, 4];

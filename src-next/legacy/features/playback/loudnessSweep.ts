@@ -16,9 +16,9 @@
 // `retryFailed` is a user-facing intent ("Analyze now" retries files an older
 // build could not decode), not a per-batch flag: it is sent once, then cleared.
 
-import { normalizeLoudnessStatus } from '@/features/playback/loudness.js';
+import { normalizeLoudnessStatus, type LoudnessStatus } from '@/features/playback/loudness';
 
-const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Drive `analyze` until the library is covered.
@@ -34,6 +34,18 @@ const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {number} [options.maxIdleBatches]
  * @returns {Promise<{total: number, measured: number, pending: number}>}
  */
+export interface LoudnessSweepOptions {
+  analyze?: (params: { limit: number; retryFailed: boolean }) => Promise<any>;
+  batchSize?: number;
+  retryFailed?: boolean;
+  isCancelled?: () => boolean;
+  onProgress?: (status: LoudnessStatus, result: any) => void;
+  onRows?: (rows: any[]) => void;
+  sleep?: (ms: number) => Promise<void>;
+  maxIdleBatches?: number;
+  maxBatches?: number;
+}
+
 export async function runLoudnessSweep({
   analyze,
   batchSize = 2,
@@ -44,7 +56,7 @@ export async function runLoudnessSweep({
   sleep = defaultSleep,
   maxIdleBatches = 2,
   maxBatches = 10_000,
-} = {}) {
+}: LoudnessSweepOptions = {}) {
   if (typeof analyze !== 'function') throw new Error('runLoudnessSweep requires an analyze function');
   const limit = Math.min(Math.max(Math.trunc(batchSize) || 1, 1), 10);
 
@@ -66,7 +78,7 @@ export async function runLoudnessSweep({
     onProgress(status, result);
 
     const updated = Array.isArray(result.updated) ? result.updated.filter(
-      (row) => row && typeof row.id === 'number' && Number.isFinite(row.loudness_lufs),
+      (row: any) => row && typeof row.id === 'number' && Number.isFinite(row.loudness_lufs),
     ) : [];
     if (updated.length > 0) onRows(updated);
 

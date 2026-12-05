@@ -1,7 +1,7 @@
 // AudioEngine — manages Web Audio API graph lifecycle
 // Single instance per app; survives React remount
 
-import { EQ_BANDS } from '@/features/playback/eqPresets.js';
+import { EQ_BANDS } from '@/features/playback/eqPresets';
 
 // FFT size for the analyser. 2048 gives a 21.5 Hz bin at 44.1 kHz, which puts
 // the whole 20-40 Hz range (the leftmost 10% of the log-frequency axis) inside

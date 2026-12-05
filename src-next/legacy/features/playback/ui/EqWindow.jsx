@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   EQ_BANDS, EQ_MIN, EQ_MAX, EQ_STEP, EQ_PRESETS, sliderFrac, normalizePreset,
   eqOctaveAt, eqResponseDb,
-} from '@/features/playback/eqPresets.js';
+} from '@/features/playback/eqPresets';
 import { ToggleSwitch } from '@/ui/components/index';
 
 /* The face is one shared coordinate space: fader caps and the response

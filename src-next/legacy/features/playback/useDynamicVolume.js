@@ -5,8 +5,8 @@ import { KEYS, asBool, boolToStored } from '@/core/settings';
 import {
   DEFAULT_TARGET_DB, clampTargetDb, parseTargetDb, measuredPercent,
   normalizeLoudnessStatus,
-} from '@/features/playback/loudness.js';
-import { runLoudnessSweep } from '@/features/playback/loudnessSweep.js';
+} from '@/features/playback/loudness';
+import { runLoudnessSweep } from '@/features/playback/loudnessSweep';
 
 // Dynamic volume: settings, coverage status and the background measurement
 // sweep, as one hook the shell can pass around.

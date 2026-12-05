@@ -25,11 +25,11 @@ const EQ_LEGACY_PRESET_NAMES = {
   '自定义': 'Custom',
 };
 
-export function normalizePreset(name) {
-  return EQ_LEGACY_PRESET_NAMES[name] ?? name;
+export function normalizePreset(name: string): string {
+  return EQ_LEGACY_PRESET_NAMES[name as keyof typeof EQ_LEGACY_PRESET_NAMES] ?? name;
 }
 
-export function sliderFrac(value, min = EQ_MIN, max = EQ_MAX) {
+export function sliderFrac(value: number, min: number = EQ_MIN, max: number = EQ_MAX): number {
   return (value - min) / (max - min);
 }
 
@@ -44,15 +44,15 @@ export function sliderFrac(value, min = EQ_MIN, max = EQ_MAX) {
 export const EQ_BAND_SIGMA = 0.42; // octaves — skirts of a Q≈√2 peaking filter
 const EQ_EDGE_OCT = 0.5; // one half-octave of overshoot beyond 31 Hz / 16 kHz
 
-export function eqOctaveAt(x) {
+export function eqOctaveAt(x: number): number {
   return x * (EQ_BANDS.length - 1 + 2 * EQ_EDGE_OCT) - EQ_EDGE_OCT;
 }
 
-export function eqResponseDb(gains, oct) {
+export function eqResponseDb(gains: number[], oct: number): number {
   let db = 0;
   for (let i = 0; i < gains.length; i += 1) {
     const d = oct - i;
-    db += gains[i] * Math.exp(-(d * d) / (2 * EQ_BAND_SIGMA * EQ_BAND_SIGMA));
+    db += gains[i]! * Math.exp(-(d * d) / (2 * EQ_BAND_SIGMA * EQ_BAND_SIGMA));
   }
   return db;
 }
