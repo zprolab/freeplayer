@@ -94,9 +94,9 @@ jobs:
           VER=$(node -p "require('./package.json').version")
           # iPad ipa is named FreePlayer-$VER-... (TARGET=FreePlayer in
           # build-ios.sh); iPhone carries the FreePlayer-iPhone- prefix.
-          MAC_ARTIFACTS=$(ls shell/release/FreePlayer-$VER-mac-arm64-* | tr '\n' ' ')
-          IPAD_IPA=$(ls shell/release/FreePlayer-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
-          IPHONE_IPA=$(ls shell/release/FreePlayer-iPhone-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
+          MAC_ARTIFACTS=$(ls build/release/FreePlayer-$VER-mac-arm64-* | tr '\n' ' ')
+          IPAD_IPA=$(ls build/release/FreePlayer-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
+          IPHONE_IPA=$(ls build/release/FreePlayer-iPhone-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
           # A missing glob must fail the release, not silently ship without
           # that artifact (this already bit once — the iPad glob mismatch).
           [ -n "$MAC_ARTIFACTS" ] && [ -n "$IPAD_IPA" ] && [ -n "$IPHONE_IPA" ] || {
