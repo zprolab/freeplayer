@@ -3,10 +3,13 @@ import { Button } from '@/ui/components/index.js';
 // PlaybackErrorNotice — the user-visible half of a playback failure.
 //
 // A missing file or a codec the WebView cannot decode used to stop at
-// console.error/diagnostics: playback state kept claiming "playing" and the
+// console.error/diagnostics: the transport kept claiming "playing" and the
 // progress bar kept moving, so the only symptom was silence. This banner names
-// the track and the media error, and is dismissible because the failed track
-// stays selected (no automatic skip yet).
+// the track and the media error. It is dismissible because the failed track
+// stays current — the engine adopts a track before it hands it to the media
+// element, and usePlayback publishes that attempted track up front, so a
+// rejected play leaves the bar/row on the track the engine actually holds (no
+// automatic skip yet).
 //
 // App.jsx mounts it and owns the state; the contract is deliberately tiny.
 export default function PlaybackErrorNotice({ error, onDismiss }) {
@@ -43,8 +46,9 @@ export default function PlaybackErrorNotice({ error, onDismiss }) {
 
 // The source carries the whole path percent-encoded after the shell's media
 // base (`media://` on WebKit, a loopback HTTP base on Chromium hosts). When the
-// engine has no track title (e.g. a play() rejection before a track was
-// assigned) the file name is still the most useful label available.
+// engine has no track title (e.g. an error emitted before a track was assigned
+// — a rejected play() attempt carries the title, see usePlayback) the file name
+// is still the most useful label available.
 function trackNameFromSrc(src) {
   if (!src) return '';
   try {

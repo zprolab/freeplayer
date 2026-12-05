@@ -19,13 +19,42 @@
   border-top-color: var(--fp-border-default);
 }
 
-/* Progress track (thin line at top of player bar) */
+/* Progress track (thin line at top of player bar). It is also the seek slider:
+   the 3px line is the visual, while the pseudo-element below enlarges the
+   pointer/touch target and :focus-visible gives keyboard users a focus ring. */
 .player-progress-track {
   height: 3px;
   background: var(--fp-border-subtle);
   cursor: pointer;
   position: relative;
   flex-shrink: 0;
+}
+
+/* A 3px-tall line is unusable with a pointer, but the visual must stay 3px.
+   This transparent, absolutely-positioned box extends the hit target upward into
+   the bar's dead top padding (and a little downward, stopping above the
+   controls) without touching layout. A pseudo-element's clicks target its
+   originating element, so the track still receives them. */
+.player-progress-track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -12px;
+  bottom: -4px;
+}
+
+/* Same focus pattern as the design-system controls (Button.css/Control.css:
+   2px --fp-info ring with a 2px offset). */
+.player-progress-track:focus-visible {
+  outline: 2px solid var(--fp-info);
+  outline-offset: 2px;
+}
+
+/* Keep the position dot visible while the slider has keyboard focus, so the
+   focused seek position is readable without hovering. */
+.player-progress-track:focus-visible .player-progress-thumb {
+  opacity: 1;
 }
 
 .player-progress-track:hover {

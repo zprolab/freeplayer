@@ -294,6 +294,48 @@ describe('usePlayback session lifecycle', () => {
     expect(window.freeplayer.playStart).toHaveBeenCalledTimes(1);
   });
 
+  it('follows the engine after a rejected play and keeps the error surfaced', async () => {
+    // Regression: on a failed start the hook only set the error, so currentTrack
+    // stayed on the previous track while the engine had already adopted the
+    // attempted one — the player bar/library row disagreed with the engine.
+    const audio = makeAudio();
+    const { dispatch } = mount({
+      audio,
+      state: {
+        tracks, queue: tracks, queueIndex: 0, playMode: 'sequential',
+        shuffledQueue: [], volume: 0.8, isPlaying: true, currentTrack: tracks[0],
+      },
+    });
+    audio.play = vi.fn(async () => { throw new Error('NotSupportedError'); });
+
+    await handlers.playTrack(tracks[2]);
+
+    // The engine really does hold the attempted track (it is assigned before
+    // audio.play() is awaited), so that is what the UI must mirror.
+    expect(engine._track).toBe(tracks[2]);
+
+    // Fold the real reducer over what the hook dispatched: the final state has
+    // the attempted track selected AND the error banner still present.
+    const { reducer, initialState } = await vi.importActual('@/app/PlayerProvider');
+    let state = { ...initialState };
+    for (const [action] of dispatch.mock.calls) state = reducer(state, action);
+
+    expect(state.currentTrack).toBe(tracks[2]);
+    expect(state.isPlaying).toBe(false);
+    expect(state.playbackError).toMatchObject({
+      name: 'PLAYBACK_FAILED',
+      message: 'NotSupportedError',
+      trackId: tracks[2].id,
+      trackTitle: tracks[2].title,
+    });
+
+    // SET_CURRENT_TRACK clears the notice in the reducer, so the failure must be
+    // published after the track update for the banner to survive.
+    const types = dispatch.mock.calls.map(([action]) => action.type);
+    expect(types.indexOf('SET_CURRENT_TRACK')).toBeGreaterThan(-1);
+    expect(types.indexOf('SET_CURRENT_TRACK')).toBeLessThan(types.indexOf('SET_PLAYBACK_ERROR'));
+  });
+
   it('closes the current session on unmount', async () => {
     window.freeplayer.playStart = vi.fn(async () => 9);
     mount();

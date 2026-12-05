@@ -1,55 +1,96 @@
+// Leading time tag: [mm:ss], [mm:ss.xx], [mm:ss.xxx] and the [mm:ss:xx]
+// hundredths form. Sticky so only tags at the current position of the line are
+// consumed — a time-looking tag inside the lyric body is ordinary text.
+const LEADING_TIME_TAG = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/y;
+
+// LRC global offset, typically on its own line: [offset:+500] / [offset:-500].
+// Milliseconds; a positive value shifts every timestamp later.
+const OFFSET_TAG = /^\[\s*offset\s*:\s*([+-]?\d+)\s*\]$/i;
+
 /**
  * Parse raw LRC text into an array of { time, text } entries.
- * Handles: [mm:ss.xx]text, [mm:ss]text, multi-timestamp lines,
- * and metadata tags like [ti:], [ar:], [al:], [length:].
+ *
+ * Only *leading* time tags are consumed, repeatedly from the start of the line:
+ * `[00:10][00:20]chorus` yields one entry per timestamp, and the text is
+ * everything after the last leading tag so `]` inside the lyric body survives.
+ * Metadata tags ([ti:], [ar:], [al:], [length:], ...) are ignored; a global
+ * [offset:±ms] tag adds that offset to every parsed time.
  */
 export function parseLRC(raw) {
   if (!raw) return [];
 
-  const lines = raw.split(/\r?\n/);
+  const lines = raw.split(/\r\n|\r|\n/);
   const entries = [];
+  let offsetMs = 0;
 
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
+  for (const sourceLine of lines) {
+    const line = sourceLine.trim();
+    if (!line) continue;
 
-    // Collect all time tags on this line
-    const timeRegex = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+    // Metadata tags are only meaningful when they lead the line. The one with
+    // playback semantics is offset; everything else is skipped.
+    const offsetMatch = OFFSET_TAG.exec(line);
+    if (offsetMatch) {
+      offsetMs = parseInt(offsetMatch[1], 10) || 0;
+      continue;
+    }
+
+    // Consume time tags ONLY from the start. Anything after the last one is the
+    // lyric text, even when it contains '[' / ']' characters.
     const times = [];
-    let match;
-    while ((match = timeRegex.exec(trimmed)) !== null) {
+    let pos = 0;
+    for (;;) {
+      LEADING_TIME_TAG.lastIndex = pos;
+      const match = LEADING_TIME_TAG.exec(line);
+      if (!match) break;
+
       const minutes = parseInt(match[1], 10);
       const seconds = parseInt(match[2], 10);
-      const centiseconds = match[3]
+      const hundredths = match[3]
         ? parseInt(match[3].padEnd(2, '0').slice(0, 2), 10)
         : 0;
-      times.push(minutes * 60 + seconds + centiseconds / 100);
+      times.push(minutes * 60 + seconds + hundredths / 100);
+
+      pos = LEADING_TIME_TAG.lastIndex;
+      // Tolerate whitespace between adjacent leading tags: "[00:01] [00:02]x".
+      while (pos < line.length && (line[pos] === ' ' || line[pos] === '\t')) pos++;
     }
 
-    if (times.length === 0) continue; // metadata line, skip
+    if (times.length === 0) continue; // metadata line / plain text: no timing
 
-    // Get the text after the last time tag
-    const textStart = trimmed.lastIndexOf(']') + 1;
-    const text = sanitizeText(trimmed.slice(textStart).trim());
+    const text = sanitizeText(line.slice(pos).trim());
     if (!text) continue; // skip empty lyric lines
 
-    for (const time of times) {
-      entries.push({ time, text });
-    }
+    // Every timestamp gets its own entry: the same text legitimately repeats at
+    // several times (chorus lines), so expansion must not be collapsed by text.
+    for (const time of times) entries.push({ time, text });
   }
 
-  // Sort by time
-  entries.sort((a, b) => a.time - b.time);
+  // The offset is global: apply it after the whole file is read so it shifts
+  // timestamps that appeared before the [offset:] tag too. A negative offset can
+  // move an early line before zero; clamp so a seek target never goes negative.
+  const offsetSeconds = offsetMs / 1000;
+  const decorated = entries.map((entry, index) => ({
+    time: Math.max(0, entry.time + offsetSeconds),
+    text: entry.text,
+    index, // explicit tiebreaker: equal timestamps keep their file order
+  }));
+  decorated.sort((a, b) => a.time - b.time || a.index - b.index);
 
-  // Deduplicate adjacent entries with same text
-  const deduped = [];
-  for (let i = 0; i < entries.length; i++) {
-    if (i === 0 || entries[i].text !== entries[i - 1].text) {
-      deduped.push(entries[i]);
-    }
+  // Deduplicate EXACT (time, text) pairs only. The previous implementation
+  // dropped any entry whose text matched the previous entry's text, which
+  // collapsed a repeated refrain to one timestamp; identical text at different
+  // times is valid LRC.
+  const seen = new Set();
+  const result = [];
+  for (const { time, text } of decorated) {
+    const key = `${time}\u0000${text}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ time, text });
   }
 
-  return deduped;
+  return result;
 }
 
 /**
