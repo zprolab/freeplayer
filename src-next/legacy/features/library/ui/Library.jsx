@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, memo } from 'react';
 import EditModal from '@/features/metadata/ui/EditModal.jsx';
 import PlaylistMenu from '@/features/playlists/ui/PlaylistMenu.jsx';
 import { formatTime } from '@/utils/format';
-import { IconButton } from '@/ui/components/index.js';
+import { IconButton } from '@/ui/components/index';
 import * as client from '@/core/client';
 
 const SORT_COLUMNS = [

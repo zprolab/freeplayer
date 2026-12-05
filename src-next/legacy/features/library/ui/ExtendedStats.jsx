@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Button, SegmentedControl, Select, TextField } from '@/ui/components/index.js';
+import { Button, SegmentedControl, Select, TextField } from '@/ui/components/index';
 import { formatDateTime, formatDuration, formatNumber } from '@/features/library/statsFormat.js';
 import { sanitizeViews } from '@/plugins/statsViews.js';
 

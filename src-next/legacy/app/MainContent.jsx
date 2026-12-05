@@ -12,8 +12,8 @@
 
 import { useCallback } from 'react';
 import { VIEWS } from '@/app/PlayerProvider.jsx';
-import { Button } from '@/ui/components/index.js';
-import { AppWelcome } from '@/app/AppStates.jsx';
+import { Button } from '@/ui/components/index';
+import { AppWelcome } from '@/app/AppStates';
 import Library from '@/features/library/ui/Library.jsx';
 import NowPlaying from '@/features/playback/ui/NowPlaying.jsx';
 import Stats from '@/features/library/ui/Stats.jsx';

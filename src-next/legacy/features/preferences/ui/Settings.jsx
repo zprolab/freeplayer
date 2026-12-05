@@ -1,7 +1,7 @@
 import { useState, useEffect, memo } from 'react';
-import { ToggleSwitch, SegmentedControl } from '@/ui/components/index.js';
+import { ToggleSwitch, SegmentedControl } from '@/ui/components/index';
 import { useTraySettings } from '@/features/preferences/useTraySettings.js';
-import { Button } from '@/ui/components/index.js';
+import { Button } from '@/ui/components/index';
 import { applyMonoFont } from '@/utils/fonts';
 import logoUrl from '@assets/logo.svg';
 import licenseText from '@root/LICENSE?raw';

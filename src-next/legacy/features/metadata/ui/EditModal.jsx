@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Button, Modal } from '@/ui/components/index.js';
+import { Button, Modal } from '@/ui/components/index';
 import * as client from '@/core/client';
 
 export default function EditModal({ track, onClose, onSaved }) {

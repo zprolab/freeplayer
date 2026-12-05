@@ -1,5 +1,5 @@
 import { createElement as h, useEffect, useId } from 'react';
-import { IconButton } from '@/ui/components/Button.jsx';
+import { IconButton } from '@/ui/components/Button';
 
 // Every element inside the dialog that can receive Tab focus. Kept as the
 // standard selector list rather than a query per element type.

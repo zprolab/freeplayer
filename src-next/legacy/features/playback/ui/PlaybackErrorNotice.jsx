@@ -1,4 +1,4 @@
-import { Button } from '@/ui/components/index.js';
+import { Button } from '@/ui/components/index';
 
 // PlaybackErrorNotice — the user-visible half of a playback failure.
 //

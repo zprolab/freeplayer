@@ -1,8 +1,8 @@
 import { useState, useCallback } from 'react';
 import licenseText from '@root/LICENSE?raw';
 import logoUrl from '@assets/logo.svg';
-import { Button } from '@/ui/components/index.js';
-import { canAdvance, nextStep, prevStep, ONBOARDING_STEPS } from '@/core/onboardingSteps.js';
+import { Button } from '@/ui/components/index';
+import { canAdvance, nextStep, prevStep, ONBOARDING_STEPS } from '@/core/onboardingSteps';
 import * as client from '@/core/client';
 
 const STEP_LABELS = {

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { ToggleSwitch } from '@/ui/components/index.js';
-import { Button } from '@/ui/components/index.js';
+import { ToggleSwitch } from '@/ui/components/index';
+import { Button } from '@/ui/components/index';
 import { sanitizeSvgIcon } from '@/plugins/svgIcon.js';
 import {
   createPermissionFlow, isNeverEnabled, nextGrantSet,

@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { formatTime } from '@/utils/format';
-import { Button } from '@/ui/components/index.js';
+import { Button } from '@/ui/components/index';
 
 export default function TrackPicker({ tracks, selectedIds, onToggle, onSelectAll, onDeselectAll }) {
   const [searchQuery, setSearchQuery] = useState('');

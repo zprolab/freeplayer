@@ -1,12 +1,7 @@
 // The two states the shell shows INSTEAD of a view: the startup splash and the
 // first-run prompt. Both are pure — no hooks, no data access, no dispatch — so
-// they are safe to render anywhere and cannot take part in the mount ordering
-// that the playback wiring depends on.
-//
-// Split out of App.jsx, which held them inline between the playback orchestration
-// and the view switching.
-
-import { Button } from '@/ui/components/index.js';
+// they are safe to render anywhere.
+import { Button } from '@/ui/components/index';
 import logoUrl from '@assets/logo.svg';
 
 /** Startup splash, shown while the initial library load is in flight. */
@@ -20,11 +15,15 @@ export function AppLoading() {
   );
 }
 
+export interface AppWelcomeProps {
+  onSetup?: () => void;
+}
+
 /**
  * First-run prompt. Shown when the library directory has not been chosen yet, so
  * its only action opens the import/setup dialog.
  */
-export function AppWelcome({ onSetup }) {
+export function AppWelcome({ onSetup }: AppWelcomeProps) {
   return (
     <div className="empty-state">
       <div className="empty-state-icon">

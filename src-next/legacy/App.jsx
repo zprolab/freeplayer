@@ -6,7 +6,7 @@ import MobileTabBar from '@/ui/shell/MobileTabBar.jsx';
 import ImportModal from '@/features/metadata/ui/ImportModal.jsx';
 import PlaylistModal from '@/features/playlists/ui/PlaylistModal.jsx';
 import EqWindow from '@/features/playback/ui/EqWindow.jsx';
-import { AppLoading } from '@/app/AppStates.jsx';
+import { AppLoading } from '@/app/AppStates';
 import MainContent from '@/app/MainContent.jsx';
 import { usePlayer, VIEWS } from '@/app/PlayerProvider.jsx';
 import { usePlayback } from '@/features/playback/usePlayback.js';
@@ -27,7 +27,7 @@ import * as diagnosticsMain from '@/plugins/builtin/diagnostics/main.js';
 import { createLoader } from '@/plugins/loader.js';
 import { createPluginApi, projectPlayerState, projectPlayerTrack } from '@/plugins/api.js';
 import { createEventBus } from '@/plugins/hooks.js';
-import { IconButton } from '@/ui/components/index.js';
+import { IconButton } from '@/ui/components/index';
 import * as client from '@/core/client';
 import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings';
 
