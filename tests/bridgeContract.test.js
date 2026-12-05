@@ -1,5 +1,6 @@
 // Guards the argument convention between src/core/client.js and the injected
-// bridge (shell/Sources/Bridge/BridgeScript.swift).
+// bridge (core/bridge/fp-shim.js — the single platform-neutral shim the Swift
+// and C++ hosts both consume).
 //
 // THE BUG THIS EXISTS FOR: the bridge wrappers already wrap some values before
 // invoking native — `sendPlaybackState: (isPlaying) => _invoke('sendPlaybackState',
@@ -27,13 +28,13 @@ import { join } from 'node:path';
 const root = join(__dirname, '..', 'src');
 const repo = join(__dirname, '..');
 
-const bridge = readFileSync(join(repo, 'shell/Sources/Bridge/BridgeScript.swift'), 'utf8');
+const bridge = readFileSync(join(repo, 'core/bridge/fp-shim.js'), 'utf8');
 const client = readFileSync(join(root, 'core/client.js'), 'utf8');
 
 /** method -> { wraps, arity } for each bridge wrapper. */
 function bridgeWrappers() {
   const map = new Map();
-  for (const m of bridge.matchAll(/(\w+):\s*\(([^)]*)\)\s*=>\s*api\._invoke\('(\w+)'\s*(,\s*\{)?/g)) {
+  for (const m of bridge.matchAll(/(\w+):\s*function\s*\(([^)]*)\)\s*\{\s*return\s+api\._invoke\('(\w+)'\s*(,\s*\{)?/g)) {
     const [, , params, method, wrapOpen] = m;
     const arity = params.split(',').map((p) => p.trim()).filter(Boolean).length;
     map.set(method, { wraps: Boolean(wrapOpen), arity });
@@ -101,7 +102,7 @@ describe('client <-> bridge argument convention', () => {
     // sendPlaybackState: the bridge wraps → native reads d["isPlaying"] as a Bool.
     // setAppearance:     the bridge wraps → native reads d["dark"] as a Bool.
     // Neither may be a nested dictionary, which is what a double wrap produces.
-    const bridge = readFileSync(join(repo, 'shell/Sources/Bridge/BridgeScript.swift'), 'utf8');
+    const bridge = readFileSync(join(repo, 'core/bridge/fp-shim.js'), 'utf8');
     const sendsNested = /_invoke\('sendPlaybackState',\s*\{\s*isPlaying:\s*\{/.test(bridge)
       || /_invoke\('setAppearance',\s*\{\s*dark:\s*\{/.test(bridge);
     expect(sendsNested, 'the bridge must not nest the payload again').toBe(false);

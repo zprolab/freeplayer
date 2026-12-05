@@ -20,7 +20,7 @@
 #   --team   <ID>   Apple Developer team ID for code signing
 #
 # Packaging:
-#   --ipa                  pack the built .app into an .ipa in shell/release/
+#   --ipa                  pack the built .app into an .ipa in build/release/
 #
 # Configuration:
 #   --configuration <name> xcodebuild configuration; defaults to Debug for
@@ -33,12 +33,12 @@
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SHELL="$ROOT/shell"
+PROJECT_DIR="$ROOT/core"
 DIST="$ROOT/dist"
 # One deterministic build directory: locating a product under
 # ~/Library/.../DerivedData/FreePlayer-* used to pick whichever hash-suffixed
 # directory the glob returned first, i.e. possibly a stale app.
-DERIVED_DATA="${DERIVED_DATA:-$SHELL/build/ios-derived}"
+DERIVED_DATA="${DERIVED_DATA:-$ROOT/build/ios-derived}"
 
 # ── defaults ──
 TARGET="FreePlayer"          # iPad
@@ -145,12 +145,12 @@ export FP_BUILD_VERSION
 
 # ── 4. Xcode project ──
 echo "[ios] xcodegen generate..."
-(cd "$SHELL" && xcodegen generate)
+(cd "$PROJECT_DIR" && xcodegen generate)
 
 # ── 5. build ──
 if [ "$USE_SIMULATOR" = 1 ]; then
   echo "[ios] building $TARGET for simulator ($DEST, $CONFIGURATION)..."
-  (cd "$SHELL" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
+  (cd "$PROJECT_DIR" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
     -configuration "$CONFIGURATION" -destination "$DEST" -derivedDataPath "$DERIVED_DATA" build)
 elif [ -n "$DEVICE" ]; then
   SIGN_ARGS=""
@@ -159,12 +159,12 @@ elif [ -n "$DEVICE" ]; then
   fi
   echo "[ios] building $TARGET for device $DEVICE${TEAM:+ (team $TEAM)} ($CONFIGURATION)..."
   # shellcheck disable=SC2086
-  (cd "$SHELL" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
+  (cd "$PROJECT_DIR" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
     -configuration "$CONFIGURATION" -destination "$DEST" -derivedDataPath "$DERIVED_DATA" -allowProvisioningUpdates \
     $SIGN_ARGS build)
 else
   echo "[ios] building $TARGET for generic device (unsigned, $CONFIGURATION)..."
-  (cd "$SHELL" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
+  (cd "$PROJECT_DIR" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
     -configuration "$CONFIGURATION" -destination "$DEST" -derivedDataPath "$DERIVED_DATA" \
     CODE_SIGNING_ALLOWED=NO build)
 fi
@@ -184,7 +184,7 @@ if [ "$MAKE_IPA" = 1 ]; then
   PKG=$(mktemp -d)
   mkdir -p "$PKG/Payload"
   cp -R "$APP" "$PKG/Payload/"
-  OUT="$ROOT/shell/release"
+  OUT="$ROOT/build/release"
   mkdir -p "$OUT"
   STAMP=$(date +%Y%m%d-%H%M)
   if [ "$USE_SIMULATOR" = 0 ] && [ -n "$DEVICE" ] && [ -n "$TEAM" ]; then

@@ -6,14 +6,16 @@
 // checked them. This is the missing gate.
 //
 // Scope: src/ and tests/ only. The build scripts and the design-system tokens
-// are covered by tests instead (tests/uiTokens, tests/uiImports).
+// are covered by tests instead (tests/uiTokens, tests/uiImports). `core/**` is
+// excluded because it is the C++ core plus the browser-injected bridge shim
+// (core/bridge/fp-shim.js), which runs in the page, not in the app bundle build.
 import js from '@eslint/js';
 import globals from 'globals';
 import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
-  { ignores: ['dist/**', 'node_modules/**', 'shell/**', 'docs/**', '.codereview/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'build/**', 'core/**', 'docs/**', '.codereview/**'] },
 
   js.configs.recommended,
 

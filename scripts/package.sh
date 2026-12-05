@@ -1,7 +1,7 @@
 #!/bin/bash
 # FreePlayer — build a release: .app bundle → auto-named zip + dmg.
 #   npm run dist
-#   Output: shell/release/FreePlayer-<version>-mac-arm64-<timestamp>.[zip|dmg]
+#   Output: build/release/FreePlayer-<version>-mac-arm64-<timestamp>.[zip|dmg]
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -9,8 +9,8 @@ cd "$ROOT"
 echo "[dist] bundling FreePlayer.app..."
 bash "$ROOT/scripts/bundle.sh"
 
-APP="$ROOT/shell/build/FreePlayer.app"
-OUT="$ROOT/shell/release"
+APP="$ROOT/build/macos/FreePlayer.app"
+OUT="$ROOT/build/release"
 mkdir -p "$OUT"
 
 # Auto-rename: version from package.json + build timestamp

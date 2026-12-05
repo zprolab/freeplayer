@@ -21,10 +21,17 @@ const T = (over = {}) => ({
 });
 
 describe('sort-key contract with the host', () => {
-  it('matches Database.getAllTracks allowed list exactly', () => {
-    const swift = readFileSync(join(__dirname, '..', 'shell/Sources/Core/Database.swift'), 'utf8');
-    const match = /let allowed = \[([^\]]+)\]/.exec(swift);
-    expect(match, 'Database.getAllTracks allowed list not found').toBeTruthy();
+  // The SQL lives in the portable core now (core/src/library/tracks.cpp), so
+  // this reads the core's whitelist instead of the deleted Swift Database.
+  it('matches the core getAllTracks sort whitelist exactly', () => {
+    const cpp = readFileSync(
+      join(__dirname, '..', 'core', 'src', 'library', 'tracks.cpp'), 'utf8');
+    const start = cpp.indexOf('bool isSortableTrackColumn');
+    const end = cpp.indexOf('bool isUpdatableTrackColumn');
+    expect(start, 'isSortableTrackColumn not found').toBeGreaterThan(-1);
+    expect(end, 'isUpdatableTrackColumn not found').toBeGreaterThan(start);
+    const match = /kAllowed = \{([\s\S]*?)\};/.exec(cpp.slice(start, end));
+    expect(match, 'getAllTracks sort whitelist not found').toBeTruthy();
     const native = [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
     expect([...SORTABLE_KEYS].sort()).toEqual(native);
   });

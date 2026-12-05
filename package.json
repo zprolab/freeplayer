@@ -1,6 +1,6 @@
 {
   "name": "freeplayer",
-  "version": "1.3.1",
+  "version": "2.0.0-alpha.1",
   "description": "A local music player with metadata tracking and listening statistics",
   "license": "GPL-3.0-or-later",
   "author": "zprolab",
@@ -23,7 +23,8 @@
     "build:iphone:ipa": "bash scripts/build-ios.sh --iphone --no-simulator --ipa",
     "test:simulator": "bash scripts/test-simulator.sh",
     "test:simulator:unit": "bash scripts/test-simulator.sh unit",
-    "test:simulator:ui": "bash scripts/test-simulator.sh ui"
+    "test:simulator:ui": "bash scripts/test-simulator.sh ui",
+    "smoke:headless": "node scripts/smoke-headless.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -38,21 +38,30 @@ jobs:
       - name: Build web bundle
         run: pnpm build
 
-  # ── macOS shell ──
-  shell:
-    name: macOS shell
+  # ── portable core + macOS host ──
+  core-and-host:
+    name: Core tests + macOS host
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Compile (Release)
+      - name: Core unit tests (Release)
+        # The same sources compile for every host; running the suite on the
+        # only CI platform that can build the Swift host catches core
+        # regressions before they reach the app.
+        run: |
+          cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DFP_SANITIZERS=OFF -DFP_BUILD_MACOS_APP=OFF
+          cmake --build build/core
+          ./build/core/fp_tests
+      - name: Compile macOS host (Release)
         # Swift requires the Ninja generator (macos-26 runners ship Ninja);
         # SDKROOT lets the absolute-path swiftc find the SDK stdlib.
         run: |
           export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
-          cmake -S shell -B shell/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build shell/build
+          cmake -S core -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/macos --target FreePlayerShell
 
   # ── iOS device builds ──
   # Both targets, one runner. The simulator variants that used to live here were
@@ -87,9 +96,9 @@ jobs:
         run: pnpm build:iphone:device
 
   # ── iOS XCTest suite ──
-  # shell/Tests had no CI at all: 147 lines of test-simulator.sh, three npm
-  # scripts, and nothing invoking them. First runner run (v1.3.0) came back green
-  # in 6m36s, so it gates now rather than carrying a continue-on-error.
+  # The XCTest target had no CI at all for a long time: test-simulator.sh and the
+  # npm scripts existed, but nothing invoked them. It gates now rather than
+  # carrying a continue-on-error.
   ios-tests:
     name: iOS simulator unit tests
     runs-on: macos-26

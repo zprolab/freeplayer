@@ -15,7 +15,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SHELL="$ROOT/shell"
+PROJECT_DIR="$ROOT/core"
 DIST="$ROOT/dist"
 
 # ── parse args ──
@@ -81,7 +81,7 @@ echo "[3/5] Generating Xcode project..."
 VER=$(node -p "require('$ROOT/package.json').version")
 HASH=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "dev")
 export FP_BUILD_VERSION="$VER-$HASH"
-(cd "$SHELL" && xcodegen generate)
+(cd "$PROJECT_DIR" && xcodegen generate)
 
 # ── 4. clean derived data (fixes stale XCTest framework issues) ──
 echo "[4/5] Cleaning derived data..."
@@ -93,14 +93,14 @@ DEST="platform=iOS Simulator,name=$DEVICE"
 case "$TEST_TYPE" in
   unit)
     echo "[5/5] Building & running unit tests..."
-    (cd "$SHELL" && xcodebuild build-for-testing \
+    (cd "$PROJECT_DIR" && xcodebuild build-for-testing \
       -project FreePlayer.xcodeproj \
       -scheme FreePlayerTests \
       -configuration Debug \
       -destination "$DEST" \
       CODE_SIGNING_ALLOWED=NO \
       2>&1 | tail -30)
-    (cd "$SHELL" && xcodebuild test-without-building \
+    (cd "$PROJECT_DIR" && xcodebuild test-without-building \
       -project FreePlayer.xcodeproj \
       -scheme FreePlayerTests \
       -configuration Debug \
@@ -110,14 +110,14 @@ case "$TEST_TYPE" in
     ;;
   ui)
     echo "[5/5] Building & running UI tests..."
-    (cd "$SHELL" && xcodebuild build-for-testing \
+    (cd "$PROJECT_DIR" && xcodebuild build-for-testing \
       -project FreePlayer.xcodeproj \
       -scheme FreePlayerUITests \
       -configuration Debug \
       -destination "$DEST" \
       CODE_SIGNING_ALLOWED=NO \
       2>&1 | tail -30)
-    (cd "$SHELL" && xcodebuild test-without-building \
+    (cd "$PROJECT_DIR" && xcodebuild test-without-building \
       -project FreePlayer.xcodeproj \
       -scheme FreePlayerUITests \
       -configuration Debug \
@@ -127,14 +127,14 @@ case "$TEST_TYPE" in
     ;;
   all)
     echo "[5/5] Building & running all tests..."
-    (cd "$SHELL" && xcodebuild build-for-testing \
+    (cd "$PROJECT_DIR" && xcodebuild build-for-testing \
       -project FreePlayer.xcodeproj \
       -scheme FreePlayer \
       -configuration Debug \
       -destination "$DEST" \
       CODE_SIGNING_ALLOWED=NO \
       2>&1 | tail -30)
-    (cd "$SHELL" && xcodebuild test-without-building \
+    (cd "$PROJECT_DIR" && xcodebuild test-without-building \
       -project FreePlayer.xcodeproj \
       -scheme FreePlayer \
       -configuration Debug \

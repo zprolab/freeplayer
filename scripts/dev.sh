@@ -1,5 +1,5 @@
 #!/bin/bash
-# FreePlayer shell — dev pipeline
+# FreePlayer — dev pipeline (single CMake entry: core/)
 # Starts vite (if needed) and launches the shell against the dev server.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,10 +13,10 @@ if ! curl -s -o /dev/null http://localhost:5173 2>/dev/null; then
   done
 fi
 
-if [ ! -d "$ROOT/shell/build" ] || [ ! -f "$ROOT/shell/build/FreePlayerShell" ]; then
+if [ ! -d "$ROOT/build/macos" ] || [ ! -f "$ROOT/build/macos/FreePlayerShell" ]; then
   echo "[dev] configuring cmake build..."
-  cmake -S "$ROOT/shell" -B "$ROOT/shell/build" -G Ninja
+  cmake -S "$ROOT/core" -B "$ROOT/build/macos" -G Ninja
 fi
-cmake --build "$ROOT/shell/build"
+cmake --build "$ROOT/build/macos"
 echo "[dev] launching FreePlayerShell..."
-exec "$ROOT/shell/build/FreePlayerShell"
+exec "$ROOT/build/macos/FreePlayerShell"

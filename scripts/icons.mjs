@@ -3,10 +3,10 @@
 // Single source of truth: ../assets/logo.svg (the glyph, no background).
 // Everything here is a BUILD-TIME composition — this script is the only place
 // the icon background is defined (tile fill, corner radius):
-//   - composes tile + glyph → renders shell/FreePlayer-1024.png (1024px master)
-//   - renders the macOS iconset sizes → iconutil → shell/FreePlayer.icns
+//   - composes tile + glyph → renders core/src/platform/apple/assets/FreePlayer-1024.png (1024px master)
+//   - renders the macOS iconset sizes → iconutil → core/src/platform/apple/assets/FreePlayer.icns
 //   - renders the iOS AppIcon (square — iOS applies its own mask) into
-//     shell/Assets.xcassets/AppIcon.appiconset/
+//     core/src/platform/apple/assets/Assets.xcassets/AppIcon.appiconset/
 // Requires: node + @resvg/resvg-js (devDependency); iconutil ships with macOS.
 // Output PNGs are quantised to an 8-bit palette by ./lib/pngQuantize.mjs.
 // CI-safe on macOS runners; the web build never invokes this.
@@ -20,9 +20,9 @@ import { quantizePng, quantizeIcns } from './lib/pngQuantize.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'assets', 'logo.svg');
-const OUT_PNG = join(ROOT, 'shell', 'FreePlayer-1024.png');
-const OUT_ICNS = join(ROOT, 'shell', 'FreePlayer.icns');
-const IOS_APPICON_DIR = join(ROOT, 'shell', 'Assets.xcassets', 'AppIcon.appiconset');
+const OUT_PNG = join(ROOT, 'core', 'src', 'platform', 'apple', 'assets', 'FreePlayer-1024.png');
+const OUT_ICNS = join(ROOT, 'core', 'src', 'platform', 'apple', 'assets', 'FreePlayer.icns');
+const IOS_APPICON_DIR = join(ROOT, 'core', 'src', 'platform', 'apple', 'assets', 'Assets.xcassets', 'AppIcon.appiconset');
 const IOS_APPICON_PNG = join(IOS_APPICON_DIR, 'AppIcon-1024.png');
 const IOS_APPICON_JSON = join(IOS_APPICON_DIR, 'Contents.json');
 

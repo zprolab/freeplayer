@@ -41,13 +41,16 @@ export default function PlaybackErrorNotice({ error, onDismiss }) {
   );
 }
 
-// `media://` carries the whole path percent-encoded (see mediaSrcFor). When the
+// The source carries the whole path percent-encoded after the shell's media
+// base (`media://` on WebKit, a loopback HTTP base on Chromium hosts). When the
 // engine has no track title (e.g. a play() rejection before a track was
 // assigned) the file name is still the most useful label available.
 function trackNameFromSrc(src) {
   if (!src) return '';
   try {
-    const path = src.startsWith('media://') ? decodeURIComponent(src.slice('media://'.length)) : src;
+    const shell = typeof window !== 'undefined' ? window.__FP_SHELL : null;
+    const base = (shell && typeof shell.mediaBase === 'string' && shell.mediaBase) || 'media://';
+    const path = src.startsWith(base) ? decodeURIComponent(src.slice(base.length)) : src;
     return path.split('/').pop() || '';
   } catch {
     return '';

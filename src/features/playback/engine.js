@@ -29,10 +29,24 @@ const MEDIA_ERROR_CODES = {
   4: 'MEDIA_ERR_SRC_NOT_SUPPORTED',
 };
 
-// `media://` carries the whole path percent-encoded: encodeURI leaves '#' and
-// '?' unescaped, which WebKit reads as fragment/query and truncates the path.
+// Where a track's bytes come from.
+//
+// WebKit builds use the `media://` custom scheme (WKURLSchemeHandler streams
+// the file with Range support). Chromium-based hosts cannot play custom
+// schemes reliably, so they inject `window.__FP_SHELL.mediaBase` pointing at a
+// same-origin loopback HTTP base instead — that is also what keeps
+// createMediaElementSource + Web Audio working without CORS tricks. The
+// injected shell config is written at document start, before this module runs.
+export function mediaBase() {
+  const shell = typeof window !== 'undefined' ? window.__FP_SHELL : null;
+  return (shell && typeof shell.mediaBase === 'string' && shell.mediaBase) || 'media://';
+}
+
+// The encoded path is appended after the base, so both forms carry the whole
+// path percent-encoded: encodeURI leaves '#' and '?' unescaped, which the
+// browser reads as fragment/query and truncates.
 export function mediaSrcFor(filePath) {
-  return `media://${encodeURIComponent(filePath)}`;
+  return `${mediaBase()}${encodeURIComponent(filePath)}`;
 }
 
 // The element factory. A MediaElementAudioSourceNode may exist only once per
