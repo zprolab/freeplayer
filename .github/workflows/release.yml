@@ -92,6 +92,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(node -p "require('./package.json').version")
+          # 2.0.0-alpha.1 and friends are previews: publish them as GitHub
+          # prereleases so they never become the "Latest release".
+          PRERELEASE=""
+          if [[ "$VER" == *-* ]]; then PRERELEASE="--prerelease"; fi
           # iPad ipa is named FreePlayer-$VER-... (TARGET=FreePlayer in
           # build-ios.sh); iPhone carries the FreePlayer-iPhone- prefix.
           MAC_ARTIFACTS=$(ls build/release/FreePlayer-$VER-mac-arm64-* | tr '\n' ' ')
@@ -109,4 +113,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --title "FreePlayer $GITHUB_REF_NAME" \
             --notes-file /tmp/release-notes.md \
-            $MAC_ARTIFACTS $IPAD_IPA $IPHONE_IPA
+            $PRERELEASE $MAC_ARTIFACTS $IPAD_IPA $IPHONE_IPA
