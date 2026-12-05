@@ -16,11 +16,11 @@ export function useTraySettings() {
   const [trayNotify, setTrayNotify] = useState(false);
   const [startOnBoot, setStartOnBoot] = useState(false);
   const [startHidden, setStartHidden] = useState(false);
-  const [settingsError, setSettingsError] = useState(null);
-  const genRef = useRef({});
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const genRef = useRef<Record<string, number>>({});
 
-  const nextGen = (key) => (genRef.current[key] = (genRef.current[key] || 0) + 1);
-  const isLatest = (key, gen) => gen === genRef.current[key];
+  const nextGen = (key: string): number => (genRef.current[key] = (genRef.current[key] || 0) + 1);
+  const isLatest = (key: string, gen: number): boolean => gen === genRef.current[key];
 
   useEffect(() => {
     let cancelled = false;
@@ -34,7 +34,7 @@ export function useTraySettings() {
       .then((v) => { if (!cancelled) setStartHidden(asBool(v)); })
       .catch(() => {});
     const loadStartOnBoot = client.shell.loginItem()
-      .then((login) => { if (!cancelled) setStartOnBoot(!!(login && login.openAtLogin)); })
+      .then((login: any) => { if (!cancelled) setStartOnBoot(!!(login && login.openAtLogin)); })
       .catch(() => {});
     Promise.allSettled([loadTrayEnabled, loadTrayNotify, loadStartHidden, loadStartOnBoot])
       .then(() => { if (!cancelled) setSettingsLoaded(true); });
@@ -45,7 +45,12 @@ export function useTraySettings() {
   // failed write so the switch always shows what is actually stored. When the
   // read itself fails, leave the current UI state alone: the DB may still hold
   // the written value, and forcing the switch to false would lie about it.
-  const resync = async (key, gen, readPersisted, setState) => {
+  const resync = async (
+    key: string,
+    gen: number,
+    readPersisted: () => Promise<any>,
+    setState: (value: any) => void,
+  ): Promise<void> => {
     if (!isLatest(key, gen)) return;
     let actual;
     try {
@@ -58,7 +63,12 @@ export function useTraySettings() {
 
   // Write first, then flip the UI: a failed write surfaces an error and
   // re-syncs the switch from the persisted value instead of lying.
-  const persist = async (key, gen, write, resyncState) => {
+  const persist = async (
+    key: string,
+    gen: number,
+    write: () => Promise<any>,
+    resyncState: () => Promise<void>,
+  ): Promise<boolean> => {
     setSettingsError(null);
     const ok = await write().catch(() => false);
     if (ok === false) {
@@ -72,7 +82,7 @@ export function useTraySettings() {
     return true;
   };
 
-  const changeTrayEnabled = async (val) => {
+  const changeTrayEnabled = async (val: boolean): Promise<void> => {
     const key = 'tray_enabled';
     const gen = nextGen(key);
     const ok = await persist(key, gen,
@@ -83,7 +93,7 @@ export function useTraySettings() {
     if (ok && isLatest(key, gen)) setTrayEnabled(val);
   };
 
-  const changeTrayNotify = async (val) => {
+  const changeTrayNotify = async (val: boolean): Promise<void> => {
     const key = 'tray_notify';
     const gen = nextGen(key);
     const ok = await persist(key, gen,
@@ -96,17 +106,17 @@ export function useTraySettings() {
 
   // The OS login item is the source of truth for startOnBoot: flip the UI and
   // mirror the DB only when the native registration/unregistration succeeded.
-  const changeStartOnBoot = async (val) => {
+  const changeStartOnBoot = async (val: boolean): Promise<void> => {
     const key = 'start_on_boot';
     const gen = nextGen(key);
     setSettingsError(null);
-    const native = await client.shell.setLoginItem({ openAtLogin: val, openAsHidden: startHidden })
+    const native: any = await client.shell.setLoginItem({ openAtLogin: val, openAsHidden: startHidden })
       .catch(() => null);
     if (!native || native.ok === false) {
       if (!isLatest(key, gen)) return;
       setSettingsError(SAVE_FAILED);
       await resync(key, gen,
-        () => client.shell.loginItem().then((l) => (l && l.openAtLogin ? '1' : '0')),
+        () => client.shell.loginItem().then((l: any) => (l && l.openAtLogin ? '1' : '0')),
         (v) => { if (isLatest(key, gen)) setStartOnBoot(asBool(v)); });
       return;
     }
@@ -124,7 +134,7 @@ export function useTraySettings() {
 
   // The DB start_hidden value is what the shell consults at launch, so the DB
   // write is authoritative; the native call only mirrors openAsHidden.
-  const changeStartHidden = async (val) => {
+  const changeStartHidden = async (val: boolean): Promise<void> => {
     const key = 'start_hidden';
     const gen = nextGen(key);
     const ok = await persist(key, gen,

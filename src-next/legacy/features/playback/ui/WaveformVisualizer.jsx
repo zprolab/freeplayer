@@ -3,7 +3,7 @@ import { audioEngine } from '@/features/playback/audio.js';
 import { monoFontStack } from '@/utils/fonts';
 import { pushSpectrogramFrame } from '@/utils/spectrogram';
 import { waveformWindow, WAVEFORM_WINDOW_SAMPLES } from '@/utils/waveform';
-import { useVisualizerQuality } from '@/features/preferences/useVisualizerQuality.js';
+import { useVisualizerQuality } from '@/features/preferences/useVisualizerQuality';
 
 // ── Constants ──
 const WAVEFORM_COLOR = '#e24329';

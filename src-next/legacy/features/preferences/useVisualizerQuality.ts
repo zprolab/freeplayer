@@ -7,7 +7,15 @@ import * as client from '@/core/client';
 // proportional for any window: df ~ 1/T). The window column is what the
 // smearing/sync feel depends on; the bin column is what the bass detail
 // depends on. Persisted under the `visualizer_quality` setting.
-export const QUALITY_TIERS = [
+export interface QualityTier {
+  id: string;
+  fftSize: number;
+  label: string;
+  hint: string;
+  detail: string;
+}
+
+export const QUALITY_TIERS: QualityTier[] = [
   {
     id: 'reactive',
     fftSize: 2048,
@@ -33,13 +41,16 @@ export const QUALITY_TIERS = [
 export const DEFAULT_QUALITY = 'balanced';
 export const SETTING_KEY = 'visualizer_quality';
 
-export function tierFor(id) {
-  return QUALITY_TIERS.find((t) => t.id === id) || QUALITY_TIERS.find((t) => t.id === DEFAULT_QUALITY);
+export function tierFor(id: unknown): QualityTier {
+  return (
+    QUALITY_TIERS.find((t) => t.id === id) ||
+    QUALITY_TIERS.find((t) => t.id === DEFAULT_QUALITY)!
+  );
 }
 
 // Applies a tier to the live analyser. The caller is responsible for dropping
 // any spectrogram history sized for the previous bin count.
-export function applyQualityTier(id) {
+export function applyQualityTier(id: unknown): QualityTier {
   const tier = tierFor(id);
   audioEngine.setFftSize(tier.fftSize);
   return tier;
@@ -49,10 +60,10 @@ export function applyQualityTier(id) {
 // Settings page and the visualizer's inline control. The engine owns the live
 // value (setFftSize emits), so whichever surface changes it, the other follows.
 export function useVisualizerQuality() {
-  const [quality, setQualityState] = useState(() => audioEngine.getFftSize());
+  const [quality, setQualityState] = useState<number>(() => audioEngine.getFftSize());
 
   useEffect(() => {
-    const unsubscribe = audioEngine.subscribeFftSize((size) => setQualityState(size));
+    const unsubscribe = audioEngine.subscribeFftSize((size: number) => setQualityState(size));
     // The stored preference may differ from the module default: normalise on
     // mount so both surfaces agree with what will actually be analysed.
     let cancelled = false;
@@ -69,7 +80,7 @@ export function useVisualizerQuality() {
     return () => { cancelled = true; unsubscribe(); };
   }, []);
 
-  const changeQuality = useCallback((id) => {
+  const changeQuality = useCallback((id: unknown): void => {
     const tier = applyQualityTier(id);
     // Persist, and surface a rejection: a silent failure here is exactly how
     // this preference used to be dropped (the native key was not allowlisted).
@@ -83,7 +94,7 @@ export function useVisualizerQuality() {
   return { quality, tier: qualityTierOf(quality), changeQuality, tiers: QUALITY_TIERS };
 }
 
-export function qualityTierOf(fftSize) {
+export function qualityTierOf(fftSize: number): QualityTier {
   return QUALITY_TIERS.find((t) => t.fftSize === fftSize)
-    || QUALITY_TIERS.find((t) => t.id === DEFAULT_QUALITY);
+    || QUALITY_TIERS.find((t) => t.id === DEFAULT_QUALITY)!;
 }

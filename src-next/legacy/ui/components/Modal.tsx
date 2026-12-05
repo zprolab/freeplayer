@@ -1,4 +1,5 @@
 import { createElement as h, useEffect, useId } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { IconButton } from '@/ui/components/Button';
 
 // Every element inside the dialog that can receive Tab focus. Kept as the
@@ -14,7 +15,11 @@ const FOCUSABLE = [
 
 // Open dialogs, innermost last. Document-level Escape/Tab handling only applies
 // to the top entry: a dialog stacked over another must not close the one below.
-const modalStack = [];
+interface ModalStackEntry {
+  dialog: Element | null;
+}
+
+const modalStack: ModalStackEntry[] = [];
 
 /**
  * Modal — one dialog shell for the whole app.
@@ -33,6 +38,18 @@ const modalStack = [];
  * needed — document-level Escape, initial focus, a Tab trap, focus restore and
  * a body scroll lock.
  */
+export interface ModalShellProps {
+  title?: ReactNode;
+  children?: ReactNode;
+  onClose?: () => void;
+  width?: number | string;
+  labelledBy?: string;
+  closeLabel?: string;
+  canClose?: boolean;
+  headerExtra?: ReactNode;
+  modalId?: string;
+}
+
 export function ModalShell({
   title,
   children,
@@ -43,8 +60,8 @@ export function ModalShell({
   canClose = true,
   headerExtra,
   modalId,
-}) {
-  const onKeyDown = (e) => {
+}: ModalShellProps) {
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     // canClose lets a dialog refuse dismissal while an operation is running
     // (the import wizard must not be closed mid-import).
     if (e.key === 'Escape' && canClose) {
@@ -55,7 +72,7 @@ export function ModalShell({
 
   // Only a press that both starts and ends on the scrim closes the dialog;
   // otherwise a drag that began inside the dialog would dismiss it.
-  const onMouseDown = (e) => {
+  const onMouseDown = (e: ReactMouseEvent<HTMLDivElement>): void => {
     if (e.target === e.currentTarget && canClose) onClose?.();
   };
 
@@ -102,13 +119,18 @@ export function ModalShell({
 }
 
 /** Elements inside `dialog` that Tab can reach, in DOM order. */
-function focusableIn(dialog) {
+function focusableIn(dialog: Element): HTMLElement[] {
   return [...dialog.querySelectorAll(FOCUSABLE)].filter(
-    (el) => !el.hasAttribute('disabled') && el.getAttribute('tabindex') !== '-1',
+    (el): el is HTMLElement =>
+      el instanceof HTMLElement && !el.hasAttribute('disabled') && el.getAttribute('tabindex') !== '-1',
   );
 }
 
-export function Modal(props) {
+export interface ModalProps extends ModalShellProps {
+  onClose: () => void;
+}
+
+export function Modal(props: ModalProps) {
   const { onClose, canClose = true } = props;
   // Unique per dialog instance; ModalShell puts it on the dialog element so the
   // effects below can locate their own node. Passing a ref into ModalShell
@@ -120,7 +142,7 @@ export function Modal(props) {
     if (typeof document === 'undefined') return undefined;
     const dialog = document.querySelector(`.modal[data-modal-id="${modalId}"]`);
     const previous = document.activeElement;
-    const entry = { dialog };
+    const entry: ModalStackEntry = { dialog };
     modalStack.push(entry);
 
     const prevOverflow = document.body.style.overflow;
@@ -133,10 +155,10 @@ export function Modal(props) {
     // is nothing else), keeping keyboard users inside the dialog.
     if (dialog && !dialog.contains(document.activeElement)) {
       const focusables = focusableIn(dialog);
-      (focusables[0] || dialog).focus();
+      (focusables[0] || (dialog as HTMLElement)).focus();
     }
 
-    const onKeyDown = (e) => {
+    const onKeyDown = (e: KeyboardEvent): void => {
       if (modalStack[modalStack.length - 1] !== entry) return;
       if (e.key === 'Escape') {
         // ModalShell handles Escape when focus is inside the dialog (the event
@@ -154,11 +176,11 @@ export function Modal(props) {
       const focusables = focusableIn(dialog);
       if (focusables.length === 0) {
         e.preventDefault();
-        dialog.focus();
+        (dialog as HTMLElement).focus();
         return;
       }
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
       const active = document.activeElement;
       if (e.shiftKey) {
         if (active === first || !dialog.contains(active)) {
@@ -179,7 +201,7 @@ export function Modal(props) {
       // Restore scrolling only when the last dialog closes; a dialog opened on
       // top of another keeps the lock.
       if (modalStack.length === 0) document.body.style.overflow = prevOverflow;
-      if (previous && typeof previous.focus === 'function') previous.focus();
+      if (previous && typeof (previous as HTMLElement).focus === 'function') (previous as HTMLElement).focus();
     };
   }, [canClose, onClose, modalId]);
 

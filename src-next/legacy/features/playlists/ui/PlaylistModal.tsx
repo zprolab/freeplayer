@@ -4,15 +4,23 @@ import { Button, Modal } from '@/ui/components/index';
 import TrackPicker from '@/features/library/ui/TrackPicker.jsx';
 import * as client from '@/core/client';
 
-export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSubmit }) {
+export interface PlaylistModalProps {
+  mode: 'create' | 'rename' | 'edit';
+  playlist: any;
+  allTracks: any[];
+  onClose: () => void;
+  onSubmit: (...args: any[]) => void;
+}
+
+export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSubmit }: PlaylistModalProps) {
   const { state } = usePlayer();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isLoadingTracks, setIsLoadingTracks] = useState(mode === 'edit');
   const [tracksLoaded, setTracksLoaded] = useState(mode !== 'edit');
-  const [tracksError, setTracksError] = useState(null);
-  const inputRef = useRef(null);
+  const [tracksError, setTracksError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const showTrackPicker = mode === 'create' || mode === 'edit';
 
@@ -38,9 +46,10 @@ export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSu
       setIsLoadingTracks(true);
       setTracksLoaded(false);
       setTracksError(null);
-      client.playlists.tracks(playlist.id).then(tracks => {
+      client.playlists.tracks(playlist.id).then((raw: unknown) => {
+        const tracks = raw as any[];
         if (stale) return;
-        setSelectedIds(new Set(tracks.map(t => t.id)));
+        setSelectedIds(new Set(tracks.map((t: any) => t.id)));
         setIsLoadingTracks(false);
         setTracksLoaded(true);
       }).catch((err) => {
@@ -62,7 +71,7 @@ export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSu
     }
   }, [mode, state.pendingAddTrack]);
 
-  const handleToggle = (trackId) => {
+  const handleToggle = (trackId: number): void => {
     setSelectedIds(prev => {
       const next = new Set(prev);
       if (next.has(trackId)) next.delete(trackId);
@@ -71,19 +80,19 @@ export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSu
     });
   };
 
-  const handleSelectAll = (trackIds) => {
+  const handleSelectAll = (trackIds: number[]): void => {
     setSelectedIds(prev => new Set([...prev, ...trackIds]));
   };
 
-  const handleDeselectAll = (trackIds) => {
+  const handleDeselectAll = (trackIds: number[]): void => {
     setSelectedIds(prev => {
       const next = new Set(prev);
-      trackIds.forEach(id => next.delete(id));
+      trackIds.forEach((id) => next.delete(id));
       return next;
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = (e: any): void => {
     e.preventDefault();
     if (mode === 'create') {
       const trimmed = name.trim();

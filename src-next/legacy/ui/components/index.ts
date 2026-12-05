@@ -3,5 +3,5 @@
 export { Button, IconButton } from './Button';
 export { SegmentedControl } from './SegmentedControl';
 export { ToggleSwitch } from './ToggleSwitch';
-export { Modal, ModalShell } from './Modal.jsx';
+export { Modal, ModalShell } from './Modal';
 export { TextField, Select } from './Field';

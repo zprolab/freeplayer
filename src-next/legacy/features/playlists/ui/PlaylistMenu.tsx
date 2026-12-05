@@ -1,5 +1,26 @@
-export default function PlaylistMenu({ track, playlists, onAdd, onCreateNew, onClose, position }) {
-  const userPlaylists = playlists || [];
+export interface PlaylistMenuPlaylist {
+  id: number;
+  name: string;
+}
+
+export interface PlaylistMenuProps {
+  track: any;
+  playlists?: PlaylistMenuPlaylist[];
+  onAdd: (playlistId: number, trackId: number) => void;
+  onCreateNew: () => void;
+  onClose: () => void;
+  position: { x: number; y: number };
+}
+
+export default function PlaylistMenu({
+  track,
+  playlists,
+  onAdd,
+  onCreateNew,
+  onClose,
+  position,
+}: PlaylistMenuProps) {
+  const userPlaylists: PlaylistMenuPlaylist[] = playlists || [];
 
   return (
     <>

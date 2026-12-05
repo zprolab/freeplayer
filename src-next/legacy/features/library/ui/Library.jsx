@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, memo } from 'react';
 import EditModal from '@/features/metadata/ui/EditModal';
-import PlaylistMenu from '@/features/playlists/ui/PlaylistMenu.jsx';
+import PlaylistMenu from '@/features/playlists/ui/PlaylistMenu';
 import { formatTime } from '@/utils/format';
 import { IconButton } from '@/ui/components/index';
 import * as client from '@/core/client';

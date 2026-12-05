@@ -7,7 +7,7 @@ export function usePlaylists() {
 
   // Guards getPlaylistTracks responses against rapid A→B selection: only the
   // selection the user asked for last may apply its tracks.
-  const activeSelectionRef = useRef(null);
+  const activeSelectionRef = useRef<number | null>(null);
 
   const loadPlaylists = useCallback(async () => {
     try {
@@ -18,7 +18,7 @@ export function usePlaylists() {
     }
   }, [dispatch]);
 
-  const handleSelectPlaylist = useCallback(async (playlistId) => {
+  const handleSelectPlaylist = useCallback(async (playlistId: number | null): Promise<void> => {
     if (playlistId === null) {
       activeSelectionRef.current = null;
       dispatch({ type: 'SET', payload: { activePlaylistId: null } });
@@ -37,7 +37,7 @@ export function usePlaylists() {
     dispatch({ type: 'SET', payload: { view: 'library' } });
   }, [dispatch]);
 
-  const handleCreatePlaylist = useCallback(async ({ name, description, trackIds }) => {
+  const handleCreatePlaylist = useCallback(async ({ name, description, trackIds }: { name: string; description?: string; trackIds?: number[] }): Promise<void> => {
     try {
       // The client seam resolves to the new row id (number) and rejects on
       // failure — there is no result object to unwrap.
@@ -61,7 +61,7 @@ export function usePlaylists() {
     }
   }, [dispatch, loadPlaylists, state.pendingAddTrack]);
 
-  const handleRenamePlaylist = useCallback(async ({ name }) => {
+  const handleRenamePlaylist = useCallback(async ({ name }: { name: string }): Promise<void> => {
     if (state.playlistModal?.playlist) {
       try {
         await client.playlists.rename({ id: state.playlistModal.playlist.id, name });
@@ -73,7 +73,7 @@ export function usePlaylists() {
     }
   }, [dispatch, loadPlaylists, state.playlistModal]);
 
-  const handleUpdatePlaylistTracks = useCallback(async ({ trackIds }, playlistId) => {
+  const handleUpdatePlaylistTracks = useCallback(async ({ trackIds }: { trackIds: number[] }, playlistId?: number): Promise<void> => {
     // Use passed playlistId or fall back to modal state
     const pid = playlistId || state.playlistModal?.playlist?.id;
     if (!pid) return;
@@ -94,7 +94,7 @@ export function usePlaylists() {
     }
   }, [dispatch, loadPlaylists, state.playlistModal, state.activePlaylistId]);
 
-  const handleDeletePlaylist = useCallback(async (playlistId) => {
+  const handleDeletePlaylist = useCallback(async (playlistId: number): Promise<void> => {
     try {
       await client.playlists.remove(playlistId);
       if (state.activePlaylistId === playlistId) {
@@ -106,7 +106,7 @@ export function usePlaylists() {
     }
   }, [dispatch, loadPlaylists, state.activePlaylistId]);
 
-  const handleAddToPlaylist = useCallback(async (playlistId, trackId) => {
+  const handleAddToPlaylist = useCallback(async (playlistId: number, trackId: number): Promise<void> => {
     try {
       await client.playlists.addTrack({ playlistId, trackId });
       if (state.activePlaylistId === playlistId) {
@@ -119,7 +119,7 @@ export function usePlaylists() {
     }
   }, [dispatch, state.activePlaylistId, loadPlaylists]);
 
-  const handleRemoveFromPlaylist = useCallback(async (trackId) => {
+  const handleRemoveFromPlaylist = useCallback(async (trackId: number): Promise<void> => {
     if (state.activePlaylistId === null) return;
     try {
       await client.playlists.removeTrack({ playlistId: state.activePlaylistId, trackId });
@@ -131,7 +131,7 @@ export function usePlaylists() {
     }
   }, [dispatch, state.activePlaylistId, loadPlaylists]);
 
-  const handleOpenCreateForTrack = useCallback((track) => {
+  const handleOpenCreateForTrack = useCallback((track: any): void => {
     dispatch({ type: 'SET', payload: { pendingAddTrack: track, playlistModal: { mode: 'create', playlist: null } } });
   }, [dispatch]);
 

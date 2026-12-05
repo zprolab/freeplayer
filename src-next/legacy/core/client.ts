@@ -68,7 +68,7 @@ function on(_channel: string, method: string, callback: (payload: unknown) => vo
 // ── settings ────────────────────────────────────────────────────────────────
 export const settings = {
   get: (key: string): Promise<SettingValue> => call('getSetting', key) as Promise<SettingValue>,
-  set: (key: string, value: string): Promise<unknown> => call('setSetting', { key, value }),
+  set: (key: string, value: unknown): Promise<unknown> => call('setSetting', { key, value }),
   async getOr(key: string, fallback: unknown): Promise<unknown> {
     const value = await call('getSetting', key).catch(() => undefined);
     return value === undefined || value === null || value === '' ? fallback : value;

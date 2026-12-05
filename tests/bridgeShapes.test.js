@@ -140,7 +140,7 @@ describe('createPlaylist reply contract', () => {
   });
 
   it('call site uses the resolved number instead of unpacking a dict', () => {
-    const src = read('src-next/legacy/features/playlists/usePlaylists.js');
+    const src = read('src-next/legacy/features/playlists/usePlaylists.ts');
     expect(src).toMatch(/const playlistId = await client\.playlists\.create\(/);
     expect(src).not.toMatch(/lastInsertRowid/);
     expect(src).not.toMatch(/result\.id/);
