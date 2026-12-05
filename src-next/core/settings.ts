@@ -12,41 +12,24 @@ import * as client from './client';
  * Canonical keys. The value is the key as the native host expects it — this is
  * wire format, not a free-form label, so renaming one is a migration.
  */
-export const KEYS = Object.freeze({
-  libraryDir: 'library_dir',
-  importMode: 'import_mode',
-  volume: 'volume',
-  defaultVolume: 'default_volume',
-  defaultVisualizer: 'default_visualizer',
-  visualizerQuality: 'visualizer_quality',
-  dynamicVolume: 'dynamic_volume',
-  dynamicVolumeTarget: 'dynamic_volume_target',
-  monoFont: 'mono_font',
-  uiMode: 'ui_mode',
-  sidebarCollapsed: 'sidebar_collapsed',
-  trayEnabled: 'tray_enabled',
-  trayNotify: 'tray_notify',
-  startHidden: 'start_hidden',
-  lyricsBackend: 'meta.lyricsBackend',
-  coverBackend: 'meta.coverBackend',
-  metadataBackend: 'meta.metadataBackend',
-} as const);
+// Backbone integration: the wire keys, defaults and boolean/number codecs now
+// live in the typed backbone model (domain/settings/model.ts). This module keeps
+// the legacy import surface (`KEYS`, `DEFAULTS`, `asBool`, …, plugin-settings
+// codec) so the UI and plugin runtime need no edits.
+import {
+  SETTING_DEFAULTS,
+  SETTING_KEYS,
+  boolToStored as backboneBoolToStored,
+  parseBoolSetting,
+} from '@/domain/settings/model';
+
+export const KEYS = SETTING_KEYS;
 
 export type SettingKey = (typeof KEYS)[keyof typeof KEYS];
 
-/**
- * Defaults for keys whose absence has a defined meaning (same values the legacy
- * app persisted; dynamic_volume_target must agree with DEFAULT_TARGET_DB in the
- * playback loudness module).
- */
+/** Defaults exposed as a plain key→string table (legacy call sites index it). */
 export const DEFAULTS: Readonly<Record<string, string>> = Object.freeze({
-  [KEYS.importMode]: 'copy',
-  [KEYS.visualizerQuality]: 'balanced',
-  [KEYS.dynamicVolumeTarget]: '-18',
-  [KEYS.uiMode]: 'unified',
-  [KEYS.lyricsBackend]: 'lrclib-lyrics',
-  [KEYS.coverBackend]: 'itunes-cover',
-  [KEYS.metadataBackend]: 'musicbrainz-meta',
+  ...(SETTING_DEFAULTS as Record<string, string>),
 });
 
 /** The key with its default applied, or undefined when it has no default. */
@@ -60,18 +43,10 @@ export const allKeys = (): readonly string[] => Object.freeze(Object.values(KEYS
  * the same logical toggle can arrive as a real boolean, a number, or
  * '1'/'true'/'yes'/'on'.
  */
-export function asBool(value: unknown): boolean {
-  if (value === true || value === 1) return true;
-  if (value === false || value === 0 || value == null) return false;
-  if (typeof value === 'string') {
-    const s = value.toLowerCase();
-    return s === 'true' || s === '1' || s === '1.0' || s === 'yes' || s === 'on';
-  }
-  return false;
-}
+export const asBool = (value: unknown): boolean => parseBoolSetting(value);
 
 /** Stored toggles are written as '1'/'0' by the tray settings; keep that shape. */
-export const boolToStored = (on: boolean): string => (on ? '1' : '0');
+export const boolToStored = (on: boolean): string => backboneBoolToStored(on);
 
 // ── plugin settings codec ───────────────────────────────────────────────────
 // Plugin settings are the only values stored as JSON text: `writePluginSetting`
