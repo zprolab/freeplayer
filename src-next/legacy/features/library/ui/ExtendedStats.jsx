@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Button, SegmentedControl, Select, TextField } from '@/ui/components/index';
-import { formatDateTime, formatDuration, formatNumber } from '@/features/library/statsFormat.js';
+import { formatDateTime, formatDuration, formatNumber } from '@/features/library/statsFormat';
 import { sanitizeViews } from '@/plugins/statsViews.js';
 
 const PAGE_SIZE = 50;

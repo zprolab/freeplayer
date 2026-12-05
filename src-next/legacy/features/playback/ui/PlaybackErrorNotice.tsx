@@ -12,7 +12,19 @@ import { Button } from '@/ui/components/index';
 // automatic skip yet).
 //
 // App.jsx mounts it and owns the state; the contract is deliberately tiny.
-export default function PlaybackErrorNotice({ error, onDismiss }) {
+export interface PlaybackErrorInfo {
+  name?: string;
+  message?: string;
+  src?: string;
+  trackTitle?: string;
+}
+
+export interface PlaybackErrorNoticeProps {
+  error: PlaybackErrorInfo | null;
+  onDismiss: () => void;
+}
+
+export default function PlaybackErrorNotice({ error, onDismiss }: PlaybackErrorNoticeProps) {
   if (!error) return null;
 
   const title = error.trackTitle || trackNameFromSrc(error.src) || 'Unknown track';
@@ -49,7 +61,7 @@ export default function PlaybackErrorNotice({ error, onDismiss }) {
 // engine has no track title (e.g. an error emitted before a track was assigned
 // — a rejected play() attempt carries the title, see usePlayback) the file name
 // is still the most useful label available.
-function trackNameFromSrc(src) {
+function trackNameFromSrc(src?: string): string {
   if (!src) return '';
   try {
     const shell = typeof window !== 'undefined' ? window.__FP_SHELL : null;

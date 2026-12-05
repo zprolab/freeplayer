@@ -5,12 +5,20 @@ const VARIANTS = {
   np: { imgClass: 'np-cover-img', placeholderClass: 'np-cover-placeholder', iconSize: 56, strokeWidth: 1 },
 };
 
+export interface CoverArtProps {
+  track: any;
+  variant?: 'bar' | 'np';
+  onFetchCover?: () => void;
+  fetchingCover?: boolean;
+  coverFailReason?: string | null;
+}
+
 export default function CoverArt({
   track, variant = 'bar',
   onFetchCover, fetchingCover, coverFailReason,
-}) {
+}: CoverArtProps) {
   const coverUrl = useCoverArt(track);
-  const v = VARIANTS[variant];
+  const v = VARIANTS[variant] ?? VARIANTS.bar!;
 
   if (coverUrl) {
     return <img src={coverUrl} alt="" className={v.imgClass} />;

@@ -2,7 +2,7 @@
 // table. Both surfaces must render a duration identically or the same row looks
 // different depending on which tab it is on.
 
-export function formatDuration(seconds) {
+export function formatDuration(seconds: unknown): string {
   const n = Number(seconds);
   if (!Number.isFinite(n) || n <= 0) return '0m';
   const h = Math.floor(n / 3600);
@@ -11,14 +11,14 @@ export function formatDuration(seconds) {
   return `${m}m`;
 }
 
-export function formatNumber(num) {
+export function formatNumber(num: unknown): string {
   const n = Number(num);
   if (!Number.isFinite(n) || n === 0) return '0';
   return n.toLocaleString();
 }
 
 /** SQLite stores `YYYY-MM-DD HH:MM:SS` in UTC; render it in local time. */
-export function formatDateTime(value) {
+export function formatDateTime(value: unknown): string {
   if (!value) return '—';
   const raw = String(value);
   const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;

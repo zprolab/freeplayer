@@ -39,11 +39,19 @@ const HOST_SORTABLE = new Set(SORTABLE_KEYS);
  * list rather than a crash downstream (`data.map` on undefined was reachable
  * through a rejected bridge call that had been caught one level up).
  */
-export async function fetchTracks({ search = '', sortBy = 'title', sortDir = 'ASC' } = {}) {
+export interface FetchTracksOptions {
+  search?: string;
+  sortBy?: string;
+  sortDir?: string;
+}
+
+export type TrackRow = Record<string, any>;
+
+export async function fetchTracks({ search = '', sortBy = 'title', sortDir = 'ASC' }: FetchTracksOptions = {}): Promise<TrackRow[]> {
   const sort = HOST_SORTABLE.has(sortBy) ? sortBy : 'title';
   const dir = sortDir === 'DESC' ? 'DESC' : 'ASC';
   const data = await client.library.tracks({ search, sortBy: sort, sortDir: dir });
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? (data as TrackRow[]) : [];
 }
 
 /**
@@ -54,7 +62,7 @@ export async function fetchTracks({ search = '', sortBy = 'title', sortDir = 'AS
  * value reading as 0 rather than NaN, which would make `sort` behave
  * inconsistently depending on array length).
  */
-export function compareTracks(a, b, sortBy, sortDir) {
+export function compareTracks(a: TrackRow, b: TrackRow, sortBy: string, sortDir: string): number {
   const sign = sortDir === 'ASC' ? 1 : -1;
   let cmp;
   if (sortBy === 'duration' || sortBy === 'year') {
@@ -68,6 +76,6 @@ export function compareTracks(a, b, sortBy, sortDir) {
 }
 
 /** Sort a copy (never mutates the caller's array — Redux state is frozen). */
-export function sortTracks(tracks, sortBy, sortDir) {
+export function sortTracks(tracks: readonly TrackRow[], sortBy: string, sortDir: string): TrackRow[] {
   return tracks.slice().sort((a, b) => compareTracks(a, b, sortBy, sortDir));
 }

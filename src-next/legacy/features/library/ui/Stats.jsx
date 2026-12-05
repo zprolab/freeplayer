@@ -1,7 +1,7 @@
 import { useState, useEffect, memo } from 'react';
 import { SegmentedControl } from '@/ui/components/index';
 import ExtendedStats from '@/features/library/ui/ExtendedStats.jsx';
-import { formatDuration, formatNumber } from '@/features/library/statsFormat.js';
+import { formatDuration, formatNumber } from '@/features/library/statsFormat';
 import * as client from '@/core/client';
 
 const RANK_OPTIONS = [

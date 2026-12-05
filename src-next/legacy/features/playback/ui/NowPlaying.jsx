@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, Fragment } from 'react';
 import WaveformVisualizer from '@/features/playback/ui/WaveformVisualizer.jsx';
 import LyricsDisplay from '@/features/lyrics/ui/LyricsDisplay.jsx';
 import ImmersiveMode from '@/features/playback/ui/ImmersiveMode.jsx';
-import CoverArt from '@/features/playback/ui/CoverArt.jsx';
+import CoverArt from '@/features/playback/ui/CoverArt';
 import { formatTime } from '@/utils/format';
 import { useCoverArt } from '@/features/lyrics/useCoverArt.js';
 import { invalidateCachedCover } from '@/features/lyrics/coverCache.js';

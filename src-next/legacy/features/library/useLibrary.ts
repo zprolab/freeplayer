@@ -3,16 +3,26 @@ import { usePlayer } from '@/app/PlayerProvider';
 import { applyMonoFont } from '@/utils/fonts';
 import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';
-import { fetchTracks } from '@/features/library/store.js';
+import { fetchTracks } from '@/features/library/store';
 
-export function useLibrary() {
+export interface UseLibraryResult {
+  loadTracks: () => Promise<void>;
+  handleImportComplete: (result: any) => Promise<void>;
+  handleImportModeChange: (mode: string) => Promise<void>;
+  handleDefaultVolumeChange: (volume: number) => Promise<void>;
+  handleDefaultVisualizerChange: (mode: string) => Promise<void>;
+  handleSidebarCollapsedChange: (collapsed: boolean) => Promise<void>;
+  handleResetDatabase: () => Promise<void>;
+}
+
+export function useLibrary(): UseLibraryResult {
   const { state, dispatch } = usePlayer();
 
   // Monotonic id per loadTracks call: a slow stale response must never
   // overwrite a newer one (debounced search racing a sort change).
   const loadSeqRef = useRef(0);
 
-  const loadTracks = useCallback(async () => {
+  const loadTracks = useCallback(async (): Promise<void> => {
     const seq = ++loadSeqRef.current;
     try {
       const data = await fetchTracks({
@@ -27,10 +37,10 @@ export function useLibrary() {
     }
   }, [state.searchQuery, state.sortBy, state.sortDir, dispatch]);
 
-  const checkSetup = useCallback(async (isCancelled) => {
+  const checkSetup = useCallback(async (isCancelled?: () => boolean): Promise<void> => {
     const cancelled = isCancelled || (() => false);
     try {
-      const result = await client.library.isSetup();
+      const result = (await client.library.isSetup()) as { setup: boolean; libraryDir?: string | null };
       if (cancelled()) return;
       dispatch({ type: 'SET', payload: { isSetup: result.setup, libraryDir: result.libraryDir || '' } });
       const impMode = await client.settings.get(KEYS.importMode);
@@ -42,7 +52,7 @@ export function useLibrary() {
         ? savedVol
         : await client.settings.get(KEYS.defaultVolume);
       if (defVol != null && !cancelled()) {
-        const vol = parseFloat(defVol);
+        const vol = parseFloat(String(defVol));
         if (isFinite(vol)) {
           dispatch({ type: 'SET', payload: { defaultVolume: vol, volume: vol } });
         }
@@ -69,16 +79,16 @@ export function useLibrary() {
     }
   }, [dispatch, loadTracks]);
 
-  const debounceRef = useRef(null);
+  const debounceRef = useRef<number | null>(null);
 
   // Debounced search
   useEffect(() => {
     if (!state.isSetup) return;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
+    if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+    debounceRef.current = window.setTimeout(() => {
       loadTracks();
     }, 250);
-    return () => clearTimeout(debounceRef.current);
+    return () => { if (debounceRef.current !== null) window.clearTimeout(debounceRef.current); };
   }, [state.searchQuery, state.isSetup]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Initial load and sort changes fire immediately (no debounce)
@@ -92,36 +102,36 @@ export function useLibrary() {
     if (state.isSetup) loadTracks();
   }, [state.isSetup, state.sortBy, state.sortDir]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleImportComplete = useCallback(async (result) => {
+  const handleImportComplete = useCallback(async (result: any): Promise<void> => {
     dispatch({ type: 'SET', payload: { importModalOpen: false } });
     if (result && !result.canceled) {
       await loadTracks();
-      const setupResult = await client.library.isSetup();
+      const setupResult = (await client.library.isSetup()) as { setup: boolean; libraryDir?: string | null };
       dispatch({ type: 'SET', payload: { isSetup: setupResult.setup, libraryDir: setupResult.libraryDir || '' } });
     }
   }, [dispatch, loadTracks]);
 
-  const handleImportModeChange = useCallback(async (mode) => {
+  const handleImportModeChange = useCallback(async (mode: string): Promise<void> => {
     dispatch({ type: 'SET', payload: { importMode: mode } });
     await client.settings.set(KEYS.importMode, mode);
   }, [dispatch]);
 
-  const handleDefaultVolumeChange = useCallback(async (vol) => {
+  const handleDefaultVolumeChange = useCallback(async (vol: number): Promise<void> => {
     dispatch({ type: 'SET', payload: { defaultVolume: vol } });
     await client.settings.set(KEYS.defaultVolume, String(vol));
   }, [dispatch]);
 
-  const handleDefaultVisualizerChange = useCallback(async (mode) => {
+  const handleDefaultVisualizerChange = useCallback(async (mode: string): Promise<void> => {
     dispatch({ type: 'SET', payload: { defaultVisualizer: mode } });
     await client.settings.set(KEYS.defaultVisualizer, mode);
   }, [dispatch]);
 
-  const handleSidebarCollapsedChange = useCallback(async (collapsed) => {
+  const handleSidebarCollapsedChange = useCallback(async (collapsed: boolean): Promise<void> => {
     dispatch({ type: 'SET', payload: { sidebarCollapsed: collapsed } });
     await client.settings.set(KEYS.sidebarCollapsed, collapsed ? '1' : '0');
   }, [dispatch]);
 
-  const handleResetDatabase = useCallback(async () => {
+  const handleResetDatabase = useCallback(async (): Promise<void> => {
     dispatch({ type: 'SET', payload: {
       tracks: [], currentTrack: null, isPlaying: false, queue: [], queueIndex: -1,
       shuffledQueue: [], playMode: 'sequential', volume: 0.8, currentTime: 0, duration: 0,
