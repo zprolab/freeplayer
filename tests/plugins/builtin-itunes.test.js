@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import itunesManifest from '../../src-next/legacy/plugins/builtin/itunes/manifest.json';
-import * as itunesMain from '../../src-next/legacy/plugins/builtin/itunes/main.js';
-import { validateManifest } from '../../src-next/legacy/plugins/manifest';
+import itunesManifest from '../../src-next/plugins/builtin/itunes/manifest.json';
+import * as itunesMain from '../../src-next/plugins/builtin/itunes/main.js';
+import { validateManifest } from '../../src-next/plugins/manifest';
 
 // The plugin keeps module-level pacing/cooldown state (min interval 3000ms,
 // cooldown 5s) — advance Date.now past the previous test's window so tests

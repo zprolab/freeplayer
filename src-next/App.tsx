@@ -6,9 +6,9 @@ import MobileTabBar from '@/ui/shell/MobileTabBar';
 import ImportModal from '@/features/metadata/ui/ImportModal';
 import PlaylistModal from '@/features/playlists/ui/PlaylistModal';
 import EqWindow from '@/features/playback/ui/EqWindow';
-import { AppLoading } from '@/app/AppStates';
-import MainContent from '@/app/MainContent';
-import { usePlayer, VIEWS } from '@/app/PlayerProvider';
+import { AppLoading } from '@/shell/AppStates';
+import MainContent from '@/shell/MainContent';
+import { usePlayer, VIEWS } from '@/shell/PlayerProvider';
 import { usePlayback } from '@/features/playback/usePlayback';
 import { buildShuffleOrder } from '@/features/playback/queue';
 import { useLibrary } from '@/features/library/useLibrary';
@@ -36,67 +36,73 @@ import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings';
 // built by App (below): every method dereferences the current refs when called,
 // so a plugin activated minutes later still acts on live playback state and
 // handlers without the runtime being rebuilt.
-let pluginRuntime = null;
+let pluginRuntime: any = null;
 
 // createPluginApi scopes plugin settings to `<pluginId>.<settingKey>` before
 // they reach the app adapter. Plugin ids are validated as
 // [a-z0-9][a-z0-9-]{1,63} (no dots), so the first dot is the boundary.
-function splitPluginSettingKey(scopedKey) {
+function splitPluginSettingKey(scopedKey: any) {
   const dot = scopedKey.indexOf('.');
   if (dot < 0) return [scopedKey, ''];
   return [scopedKey.slice(0, dot), scopedKey.slice(dot + 1)];
 }
 
-async function getPluginRuntime(liveBridge) {
+async function getPluginRuntime(liveBridge: any): Promise<any> {
   if (pluginRuntime) return pluginRuntime;
   const loader = createLoader({
-    readFile: (pluginId, relPath) => client.plugins.readFile(pluginId, relPath),
-    importUrl: (url) => import(/* @vite-ignore */ url),
-    createApi: (pluginId) => createPluginApi(pluginId, [], {
+    readFile: (pluginId: any, relPath: any) => client.plugins.readFile(pluginId, relPath),
+    importUrl: (url: any) => import(/* @vite-ignore */ url),
+    createApi: (pluginId: any) => createPluginApi(pluginId, [], {
       bridge: {
         http: {
-          getJson: (url) => client.http.getJson(url),
-          getBase64: (url) => client.http.getBase64(url),
+          getJson: (url: any) => client.http.getJson(url),
+          getBase64: (url: any) => client.http.getBase64(url),
         },
         stats: {
-          query: (params) => client.stats.query(params),
+          query: (params: any) => client.stats.query(params),
         },
         metadata: {
-          getTrackInfo: (id) => client.library.track(id),
-          getLyrics: (id) => client.lyrics.get(id).then((r) => r && r.content),
-          getCover: (id) => client.library.track(id).then((t) => (t ? client.lyrics.getCover(t.cover_path) : null)),
-          saveLyrics: (id, content) => client.lyrics.save(id, content),
-          saveCover: (id, base64) => client.lyrics.saveCover(id, base64),
-          updateTrack: (id, fields) => client.tracks.update({ id, ...fields }),
-          removeLyrics: (id) => client.lyrics.remove(id),
+          getTrackInfo: (id: any) => client.library.track(id),
+          getLyrics: (id: any) => client.lyrics.get(id).then((r: any) => r && r.content),
+          getCover: (id: any) => client.library.track(id).then((t: any) => (t ? client.lyrics.getCover(t.cover_path) : null)),
+          saveLyrics: (id: any, content: any) => client.lyrics.save(id, content),
+          saveCover: (id: any, base64: any) => client.lyrics.saveCover(id, base64),
+          updateTrack: (id: any, fields: any) => client.tracks.update({ id, ...fields }),
+          removeLyrics: (id: any) => client.lyrics.remove(id),
         },
       },
       player: liveBridge.player,
       audio: liveBridge.audio,
       events: liveBridge.events,
       settings: {
-        get: (key) => client.settings.get(key),
-        set: (key, value) => client.settings.set(key, value),
+        get: (key: any) => client.settings.get(key),
+        set: (key: any, value: any) => client.settings.set(key, value),
       },
       pluginSettings: {
         // The plugin settings codec (core/settings.js) is the only place that
         // encodes/decodes a plugin setting — the page and plugins therefore
         // agree on types and strings arrive unquoted.
-        get: (scopedKey) => readPluginSetting(...splitPluginSettingKey(scopedKey)),
-        set: (scopedKey, value) => writePluginSetting(...splitPluginSettingKey(scopedKey), value),
+        get: (scopedKey: any) => {
+          const [id, key] = splitPluginSettingKey(scopedKey);
+          return readPluginSetting(id, key, undefined);
+        },
+        set: (scopedKey: any, value: any) => {
+          const [id, key] = splitPluginSettingKey(scopedKey);
+          return writePluginSetting(id, key, value);
+        },
       },
-      log: (id, level, msg) => { console.warn(`[plugin:${id}]`, level, msg); client.diagnostics.log(id, level, msg); },
+      log: (id: any, level: any, msg: any) => { console.warn(`[plugin:${id}]`, level, msg); client.diagnostics.log(id, level, msg); },
     }),
-    onDenied: (pluginId, key) => console.warn(`[plugin:${pluginId}] permission denied: ${key}`),
+    onDenied: (pluginId: any, key: any) => console.warn(`[plugin:${pluginId}] permission denied: ${key}`),
   });
   const registry = createRegistry({
     listPlugins: () => client.plugins.list(),
-    readFile: (pluginId, relPath) => client.plugins.readFile(pluginId, relPath),
+    readFile: (pluginId: any, relPath: any) => client.plugins.readFile(pluginId, relPath),
     loader,
-    log: (id, level, msg) => { console.warn(`[plugin:${id}]`, level, msg); client.diagnostics.log(id, level, msg); },
-    getSetting: (k) => client.settings.get(k),
-    setSetting: (data) => client.settings.set(data),
-    uninstallPlugin: (id) => client.plugins.uninstall(id),
+    log: (id: any, level: any, msg: any) => { console.warn(`[plugin:${id}]`, level, msg); client.diagnostics.log(id, level, msg); },
+    getSetting: (k: any) => client.settings.get(k),
+    setSetting: (data: any) => client.settings.set(data.key, data.value),
+    uninstallPlugin: (id: any) => client.plugins.uninstall(id),
   });
   for (const b of BUILTIN_PLUGINS) registry.registerBuiltin(b);
   registry.registerBuiltin({ id: 'diagnostics-log', manifestRaw: diagnosticsManifest, builtin: true, module: diagnosticsMain });
@@ -134,8 +140,8 @@ export default function App() {
     handleAddToPlaylist, handleRemoveFromPlaylist, handleOpenCreateForTrack,
   } = usePlaylists();
 
-  const [pluginRuntime, setPluginRuntime] = useState(null);
-  const [eqPanelOpen, setEqPanelOpen] = useState(false);
+  const [pluginRuntime, setPluginRuntime] = useState<any>(null);
+  const [eqPanelOpen, setEqPanelOpen] = useState<boolean>(false);
   const meta = pluginRuntime?.meta;
 
   useAutoMeta(state.currentTrack, meta, dispatch);
@@ -152,21 +158,21 @@ export default function App() {
   // below are re-assigned every render, and liveBridge dereferences them when
   // CALLED, so the bridge always reflects the current state/handlers without
   // being rebuilt or relayed through a window global.
-  const stateRef = useRef(state);
+  const stateRef = useRef<any>(state);
   stateRef.current = state;
   // One bus per App instance, created on first use. `useRef(createEventBus())`
   // built a NEW bus on every render and kept only the first, so plugins could
   // subscribe to an object nobody emitted on. The getter is called from effects
   // and bridge callbacks — never during render — so it both keeps the identity
   // and avoids writing a ref in the render phase.
-  const eventBusRef = useRef(null);
+  const eventBusRef = useRef<any>(null);
   const eventBus = () => {
     if (!eventBusRef.current) eventBusRef.current = createEventBus();
     return eventBusRef.current;
   };
-  const registryRef = useRef(null);
+  const registryRef = useRef<any>(null);
   registryRef.current = pluginRuntime?.registry;
-  const pluginBridgeRef = useRef({});
+  const pluginBridgeRef = useRef<any>({});
   pluginBridgeRef.current = { state, togglePlayPause, handleNext, handlePrev, handleSeek, handleVolumeChange, audioRef };
 
   const liveBridge = useMemo(() => ({
@@ -178,16 +184,16 @@ export default function App() {
       getTrack: () => projectPlayerTrack(pluginBridgeRef.current.state.currentTrack),
       play: () => { if (!pluginBridgeRef.current.state.isPlaying) pluginBridgeRef.current.togglePlayPause(); },
       pause: () => { if (pluginBridgeRef.current.state.isPlaying) pluginBridgeRef.current.togglePlayPause(); },
-      seek: (t) => pluginBridgeRef.current.handleSeek(t),
+      seek: (t: any) => pluginBridgeRef.current.handleSeek(t),
       next: () => pluginBridgeRef.current.handleNext(),
       previous: () => pluginBridgeRef.current.handlePrev(),
-      setVolume: (v) => pluginBridgeRef.current.handleVolumeChange(v),
+      setVolume: (v: any) => pluginBridgeRef.current.handleVolumeChange(v),
     },
     audio: { getSource: () => (pluginBridgeRef.current.audioRef.current ? pluginBridgeRef.current.audioRef.current.src : null) },
     events: {
-      on: (channel, cb, ownerId) => eventBus().on(channel, cb, ownerId),
-      off: (channel, cb) => eventBus().off(channel, cb),
-      removeOwner: (ownerId) => eventBus().removeOwner(ownerId),
+      on: (channel: any, cb: any, ownerId: any) => eventBus().on(channel, cb, ownerId),
+      off: (channel: any, cb: any) => eventBus().off(channel, cb),
+      removeOwner: (ownerId: any) => eventBus().removeOwner(ownerId),
     },
   }), []);
 
@@ -199,14 +205,14 @@ export default function App() {
         const rt = await getPluginRuntime(liveBridge);
         if (cancelled) return;
         setPluginRuntime(rt);
-        rt.registry.subscribe('trackChanged', (track) => {
+        rt.registry.subscribe('trackChanged', (track: any) => {
           // App stays the source of truth for playback: only adopt a
           // plugin-emitted track change when it names a different track.
           if (track?.id && track.id !== stateRef.current.currentTrack?.id) {
             dispatch({ type: 'SET_CURRENT_TRACK', payload: track });
           }
         });
-      } catch (err) {
+      } catch (err: any) {
         console.warn('Plugin runtime init failed:', err.message || err);
       }
     })();
@@ -248,10 +254,10 @@ export default function App() {
       'view-settings': () => dispatch({ type: 'SET', payload: { view: VIEWS.SETTINGS } }),
       'open-eq': () => client.equalizer.open(),
     };
-    window.__freeplayerMenuAction = (action) => {
-      actionRef[action]?.();
+    (window as any).__freeplayerMenuAction = (action: any) => {
+      (actionRef as any)[action]?.();
     };
-    return () => { delete window.__freeplayerMenuAction; };
+    return () => { delete (window as any).__freeplayerMenuAction; };
   }, [togglePlayPause, handleNext, handlePrev, dispatch]);
 
   // Load playlists on mount
@@ -263,7 +269,7 @@ export default function App() {
   const dialogOpen = Boolean(state.importModalOpen || state.playlistModal || eqPanelOpen);
   useEffect(() => {
     const MODES = ['waveform', 'spectrogram', 'off'];
-    const onKey = (e) => {
+    const onKey = (e: any) => {
       // A dialog owns the keyboard while it is open. Focus usually sits inside
       // it (the Modal traps it), but the shortcut listener is on window, so
       // Space/V would otherwise toggle playback BEHIND the dialog.
@@ -294,11 +300,11 @@ export default function App() {
   }, [dispatch, togglePlayPause, state.visualizerMode, dialogOpen]);
 
   // Tray menu playback control — use ref to avoid listener leak on re-renders
-  const playbackHandlersRef = useRef({ togglePlayPause, handleNext, handlePrev });
+  const playbackHandlersRef = useRef<any>({ togglePlayPause, handleNext, handlePrev });
   playbackHandlersRef.current = { togglePlayPause, handleNext, handlePrev };
 
   useEffect(() => {
-    const handler = ({ action }) => {
+    const handler = ({ action }: any) => {
       const h = playbackHandlersRef.current;
       switch (action) {
         case 'playpause': h.togglePlayPause(); break;
@@ -313,20 +319,20 @@ export default function App() {
   }, []); // register once; ref always has latest handlers
 
   // Equalizer: init from DB once, apply live curve changes
-  const eqHandlerRef = useRef();
-  eqHandlerRef.current = (s) => {
+  const eqHandlerRef = useRef<any>(undefined);
+  eqHandlerRef.current = (s: any) => {
     if (!s) return;
     audioEngine.applyEq(s.gains, s.enabled);
     dispatch({ type: 'SET', payload: { eqEnabled: s.enabled } });
   };
 
   useEffect(() => {
-    client.equalizer.getState().then((s) => {
+    client.equalizer.getState().then((s: any) => {
       if (s) {
         audioEngine.applyEq(s.gains, s.enabled);
         dispatch({ type: 'SET', payload: { eqEnabled: s.enabled } });
       }
-      }).catch((err) => console.warn('Failed to load EQ state:', err));
+      }).catch((err: any) => console.warn('Failed to load EQ state:', err));
     // dispatch comes from useReducer, so its identity is stable and listing it
     // cannot retrigger the effect.
   }, [dispatch]);
@@ -382,13 +388,13 @@ useEffect(() => {
   // changing meant the whole track table re-rendered for a clock tick. These
   // callbacks are what the memo needs to stay effective; the grouped objects
   // below keep the shape MainContent already expects.
-  const navigate = useCallback((view) => dispatch({ type: 'SET', payload: { view } }), [dispatch]);
+  const navigate = useCallback((view: any) => dispatch({ type: 'SET', payload: { view } }), [dispatch]);
   const openImport = useCallback(() => dispatch({ type: 'SET', payload: { importModalOpen: true } }), [dispatch]);
   const closeImport = useCallback(() => dispatch({ type: 'SET', payload: { importModalOpen: false } }), [dispatch]);
   const closePlaylistModal = useCallback(() => dispatch({ type: 'SET', payload: { playlistModal: null, pendingAddTrack: null } }), [dispatch]);
   const openCreatePlaylist = useCallback(() => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'create', playlist: null } } }), [dispatch]);
-  const openRenamePlaylist = useCallback((playlist) => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'rename', playlist } } }), [dispatch]);
-  const openEditPlaylist = useCallback((playlist) => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'edit', playlist } } }), [dispatch]);
+  const openRenamePlaylist = useCallback((playlist: any) => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'rename', playlist } } }), [dispatch]);
+  const openEditPlaylist = useCallback((playlist: any) => dispatch({ type: 'SET', payload: { playlistModal: { mode: 'edit', playlist } } }), [dispatch]);
   const toggleSidebar = useCallback(
     () => handleSidebarCollapsedChange(!state.sidebarCollapsed),
     [handleSidebarCollapsedChange, state.sidebarCollapsed],
@@ -404,7 +410,7 @@ useEffect(() => {
   // Importing adds rows that have no measurement yet. The sweep is only worth
   // starting when the feature is on (useDynamicVolume checks that); without
   // this, a freshly imported album would wait for the Settings page.
-  const handleImportCompleteWithLoudness = useCallback(async (result) => {
+  const handleImportCompleteWithLoudness = useCallback(async (result: any) => {
     await handleImportComplete(result);
     dynamicVolume.onTracksImported();
     // New rows change the counters even when the feature is off (the Settings
@@ -417,7 +423,7 @@ useEffect(() => {
     dynamicVolume.refreshStatus();
   }, [handleResetDatabase, dynamicVolume.refreshStatus]);
 
-  const onSort = useCallback((col) => {
+  const onSort = useCallback((col: any) => {
     // Same column toggles direction; a new column starts at its natural order.
     if (state.sortBy === col) {
       dispatch({ type: 'SET', payload: { sortDir: state.sortDir === 'ASC' ? 'DESC' : 'ASC' } });
@@ -426,7 +432,7 @@ useEffect(() => {
     }
   }, [dispatch, state.sortBy, state.sortDir]);
 
-  const onLibraryDirChange = useCallback((dir) => {
+  const onLibraryDirChange = useCallback((dir: any) => {
     dispatch({ type: 'SET', payload: { libraryDir: dir } });
     // The library changed — drop stale tracks so the list reflects the new
     // directory instead of erroring on play.
@@ -434,7 +440,7 @@ useEffect(() => {
     loadTracks();
   }, [dispatch, loadTracks]);
 
-  const onPlayModeChange = useCallback((m) => {
+  const onPlayModeChange = useCallback((m: any) => {
     // Entering shuffle must seed the play order: the reducer only clears the
     // stored order when *leaving* shuffle, so without this the empty order made
     // computeNextIndex fall back to the queue and "shuffle" played the list in

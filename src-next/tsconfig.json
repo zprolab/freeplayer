@@ -12,7 +12,6 @@
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
     "skipLibCheck": true,
-    "allowJs": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
@@ -21,7 +20,7 @@
     "types": ["vite/client", "node"],
     "paths": {
       "@next/*": ["./*"],
-      "@/*": ["./legacy/*"],
+      "@/*": ["./*"],
       "@assets/*": ["../assets/*"],
       "@root/*": ["../*"]
     }

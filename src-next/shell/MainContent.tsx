@@ -11,9 +11,9 @@
 // scope) and the signature documents what each area needs.
 
 import { useCallback, type ReactElement } from 'react';
-import { VIEWS } from '@/app/PlayerProvider';
+import { VIEWS } from '@/shell/PlayerProvider';
 import { Button } from '@/ui/components/index';
-import { AppWelcome } from '@/app/AppStates';
+import { AppWelcome } from '@/shell/AppStates';
 // These screens are still JS modules (next migration slices). Their inferred
 // types are too narrow to express the prop groups MainContent forwards, so they
 // are widened here; the JSX structure and props are unchanged.

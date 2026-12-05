@@ -6,7 +6,7 @@ import { join, relative, dirname } from 'node:path';
 // whose identifier was never imported compiles fine and throws at runtime. That
 // happened during the design-system migration (Button used in two screens with
 // no import), so it is guarded here.
-const root = join(__dirname, '..', 'src-next', 'legacy');
+const root = join(__dirname, '..', 'src-next');
 
 function walk(dir) {
   return readdirSync(dir).flatMap((entry) => {
@@ -57,7 +57,7 @@ describe('component references resolve', () => {
   });
 
   it('the design-system entry point exports what screens import', async () => {
-    const ui = await import('../src-next/legacy/ui/components/index.ts');
+    const ui = await import('../src-next/ui/components/index.ts');
     for (const name of ['Button', 'IconButton', 'SegmentedControl', 'ToggleSwitch']) {
       expect(typeof ui[name], `${name} missing from src/ui/components`).toBe('function');
     }
@@ -78,7 +78,7 @@ describe('component references resolve', () => {
         // it is a loader directive, not part of the path on disk.
         const spec = m[1].split('?')[0];
         const base = join(dirname(file), spec);
-        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}.ts`, `${base}.tsx`, `${base}/index.js`, `${base}/index.jsx`, `${base}/index.ts`, `${base}/index.tsx`]
+        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}.ts`, `${base}.tsx`, `${base}/index.js`, `${base}/index.jsx`, `${base}/index.ts`, `${base}/index.tsx`, `${base}.d.ts`]
           .some((candidate) => existsSync(candidate));
         if (hit) continue;
         const line = src.slice(0, m.index).split('\n').length;
@@ -94,8 +94,9 @@ describe('component references resolve', () => {
   it('every aliased import resolves to a file that exists', () => {
     const aliases = {
       '@/': `${root}/`,
-      '@assets/': join(root, '..', '..', 'assets') + '/',
-      '@root/': join(root, '..', '..') + '/',
+      '@assets/': join(root, '..', 'assets') + '/',
+      '@root/': join(root, '..') + '/',
+      '@next/': `${root}/`,
     };
     const problems = [];
     for (const file of walk(root)) {

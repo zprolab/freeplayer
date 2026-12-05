@@ -1,6 +1,6 @@
 import { IconMusicNote, IconPlayCircle, IconPuzzle, IconGear } from '@/ui/shell/icons';
 import type { ReactNode } from 'react';
-import { VIEWS } from '@/app/PlayerProvider';
+import { VIEWS } from '@/shell/PlayerProvider';
 
 const TABS: Array<{ id: string; label: string; icon: ReactNode }> = [
   { id: VIEWS.LIBRARY, label: 'Library', icon: <IconMusicNote /> },

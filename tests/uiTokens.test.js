@@ -5,7 +5,7 @@ import { join } from 'node:path';
 // CSS failure mode is silence: a typo'd or missing custom property resolves to
 // nothing and the declaration is dropped, which is how UI drift starts. These
 // checks make the token layer self-verifying.
-const root = join(__dirname, '..', 'src-next', 'legacy');
+const root = join(__dirname, '..', 'src-next');
 const cssDir = join(root, 'styles');
 const uiTokens = join(root, 'ui', 'tokens');
 

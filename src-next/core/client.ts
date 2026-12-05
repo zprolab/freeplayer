@@ -9,7 +9,7 @@
 // from src-next/bridge; the exported API shape is unchanged so the UI copy keeps
 // working until each consumer is ported.
 
-import { BridgeClient } from '../../bridge/index';
+import { BridgeClient } from '@/bridge/index';
 
 export type SettingValue = string | number | boolean | null;
 

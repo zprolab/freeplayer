@@ -25,7 +25,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const root = join(__dirname, '..', 'src-next', 'legacy');
+const root = join(__dirname, '..', 'src-next');
 const repo = join(__dirname, '..');
 
 const bridge = readFileSync(join(repo, 'core/bridge/fp-shim.js'), 'utf8');

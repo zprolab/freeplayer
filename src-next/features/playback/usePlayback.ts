@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { usePlayer } from '@/app/PlayerProvider';
+import { usePlayer } from '@/shell/PlayerProvider';
 import { computeNextIndex, computePrevIndex, buildShuffleOrder } from '@/features/playback/queue';
 import { getPlaybackEngine } from '@/features/playback/engine';
 import * as client from '@/core/client';

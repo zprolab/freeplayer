@@ -19,7 +19,7 @@ import {
   pluginSettingKey,
   readPluginSetting,
   writePluginSetting,
-} from '../src-next/legacy/core/settings';
+} from '../src-next/core/settings';
 
 const PLUGIN = 'musicbrainz-meta';
 
@@ -145,8 +145,8 @@ describe('single codec call site', () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const root = join(__dirname, '..');
-    const app = readFileSync(join(root, 'src-next/legacy/App.jsx'), 'utf8');
-    const page = readFileSync(join(root, 'src-next/legacy/features/plugins/ui/PluginPage.tsx'), 'utf8');
+    const app = readFileSync(join(root, 'src-next/App.tsx'), 'utf8');
+    const page = readFileSync(join(root, 'src-next/features/plugins/ui/PluginPage.tsx'), 'utf8');
 
     for (const [name, src] of [['App.jsx', app], ['PluginPage.jsx', page]]) {
       expect(src, `${name} must use the codec`).toMatch(/readPluginSetting|writePluginSetting/);

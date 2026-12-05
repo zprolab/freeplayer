@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { usePlayer } from '@/app/PlayerProvider';
+import { usePlayer } from '@/shell/PlayerProvider';
 import * as client from '@/core/client';
 
 export function usePlaylists() {

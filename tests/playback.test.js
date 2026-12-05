@@ -163,7 +163,7 @@ vi.mock('react', async (importOriginal) => {
   };
 });
 
-vi.mock('@/app/PlayerProvider', () => ({
+vi.mock('@/shell/PlayerProvider', () => ({
   usePlayer: vi.fn(),
 }));
 
@@ -175,7 +175,7 @@ vi.mock('@/features/playback/audio', () => ({
   },
 }));
 
-import { usePlayer } from '@/app/PlayerProvider';
+import { usePlayer } from '@/shell/PlayerProvider';
 import { audioEngine } from '@/features/playback/audio';
 import { usePlayback } from '@/features/playback/usePlayback';
 import { PlaybackEngine, __setPlaybackEngineForTests } from '@/features/playback/engine';
@@ -316,7 +316,7 @@ describe('usePlayback session lifecycle', () => {
 
     // Fold the real reducer over what the hook dispatched: the final state has
     // the attempted track selected AND the error banner still present.
-    const { reducer, initialState } = await vi.importActual('@/app/PlayerProvider');
+    const { reducer, initialState } = await vi.importActual('@/shell/PlayerProvider');
     let state = { ...initialState };
     for (const [action] of dispatch.mock.calls) state = reducer(state, action);
 
