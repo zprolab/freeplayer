@@ -1,10 +1,10 @@
-import { pickBestMatch } from '@/plugins/builtin/shared/match.js';
+import { pickBestMatch } from '@/plugins/builtin/shared/match';
 
 const COOLDOWN_MS = 5000;
 let cooldownUntil = 0;
 let lastRequestAt = 0;
 
-async function pace(minInterval) {
+async function pace(minInterval: number): Promise<void> {
   const wait = minInterval - (Date.now() - lastRequestAt);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastRequestAt = Date.now();
@@ -13,7 +13,7 @@ async function pace(minInterval) {
 // Cooldown is checked before EVERY request in a batch (the /api/get call and
 // the search fallback), not only the first — a 429 on the first request of a
 // batch must suppress the rest.
-async function getJson(api, url, minInterval) {
+async function getJson(api: any, url: string, minInterval: number): Promise<any> {
   if (Date.now() < cooldownUntil) return null;
   await pace(minInterval);
   const res = await api.http.getJson(url);
@@ -24,9 +24,9 @@ async function getJson(api, url, minInterval) {
   return res;
 }
 
-export function activate(api) {
+export function activate(api: any) {
   return {
-    async fetchLyrics(track) {
+    async fetchLyrics(track: any) {
       if (Date.now() < cooldownUntil) return null;
       const minInterval = await api.pluginSettings.get('requestIntervalMs') ?? 1200;
 
@@ -49,7 +49,7 @@ export function activate(api) {
       if (!searchRes.ok || !Array.isArray(searchRes.body) || !searchRes.body.length) return null;
       const minScore = await api.pluginSettings.get('minMatchScore') ?? 0.8;
       const best = pickBestMatch(
-        searchRes.body.map((c) => ({ title: c.track_name, artist: c.artist_name, raw: c })),
+        searchRes.body.map((c: any) => ({ title: c.track_name, artist: c.artist_name, raw: c })),
         track,
         { titleMin: minScore }
       );
@@ -63,7 +63,7 @@ export function activate(api) {
 // Retry-After is an attacker-controlled header: clamp to a sane window so a
 // malicious response cannot set the cooldown years into the future (or a
 // negative value that disables throttling entirely).
-function retryAfter(res) {
+function retryAfter(res: any): number {
   const secs = res && res.retryAfter ? parseInt(res.retryAfter, 10) : NaN;
   if (!Number.isFinite(secs)) return COOLDOWN_MS / 1000 * 1000;
   return Math.min(Math.max(secs, 1), 3600) * 1000;

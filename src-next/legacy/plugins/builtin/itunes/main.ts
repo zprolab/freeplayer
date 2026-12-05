@@ -1,12 +1,12 @@
-import { pickBestMatch } from '@/plugins/builtin/shared/match.js';
+import { pickBestMatch } from '@/plugins/builtin/shared/match';
 
 const COOLDOWN_MS = 5000;
 let cooldownUntil = 0;
 let lastRequestAt = 0;
 
-export function activate(api) {
+export function activate(api: any) {
   return {
-    async fetchCover(track) {
+    async fetchCover(track: any) {
       if (Date.now() < cooldownUntil) return null;
       const minInterval = 3000;
       const wait = minInterval - (Date.now() - lastRequestAt);
@@ -23,7 +23,7 @@ export function activate(api) {
       if (!res) return null;
       if (res.status === 403 || res.status === 429) { cooldownUntil = Date.now() + retryAfter(res); return null; }
       if (!res.ok) return null;
-      const results = (res.body.results || []).map((r) => ({
+      const results = (res.body.results || []).map((r: any) => ({
         title: r.trackName, artist: r.artistName, artworkUrl: r.artworkUrl100,
       }));
       const minScore = await api.pluginSettings.get('minMatchScore') ?? 0.8;
@@ -40,7 +40,7 @@ export function activate(api) {
 // Retry-After is an attacker-controlled header: clamp to a sane window so a
 // malicious response cannot set the cooldown years into the future (or a
 // negative value that disables throttling entirely).
-function retryAfter(res) {
+function retryAfter(res: any): number {
   const secs = res && res.retryAfter ? parseInt(res.retryAfter, 10) : NaN;
   if (!Number.isFinite(secs)) return COOLDOWN_MS / 1000 * 1000;
   return Math.min(Math.max(secs, 1), 3600) * 1000;

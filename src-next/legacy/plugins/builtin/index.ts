@@ -1,11 +1,11 @@
 import lrclibManifest from '@/plugins/builtin/lrclib/manifest.json';
-import * as lrclibMain from '@/plugins/builtin/lrclib/main.js';
+import * as lrclibMain from '@/plugins/builtin/lrclib/main';
 import itunesManifest from '@/plugins/builtin/itunes/manifest.json';
-import * as itunesMain from '@/plugins/builtin/itunes/main.js';
+import * as itunesMain from '@/plugins/builtin/itunes/main';
 import musicbrainzManifest from '@/plugins/builtin/musicbrainz/manifest.json';
-import * as musicbrainzMain from '@/plugins/builtin/musicbrainz/main.js';
+import * as musicbrainzMain from '@/plugins/builtin/musicbrainz/main';
 import extendedStatsManifest from '@/plugins/builtin/extended-stats/manifest.json';
-import * as extendedStatsMain from '@/plugins/builtin/extended-stats/main.js';
+import * as extendedStatsMain from '@/plugins/builtin/extended-stats/main';
 export const BUILTIN_PLUGINS = [
   { id: 'lrclib-lyrics', manifestRaw: lrclibManifest, builtin: true, module: lrclibMain },
   { id: 'itunes-cover', manifestRaw: itunesManifest, builtin: true, module: itunesMain },

@@ -67,11 +67,11 @@ const VIEWS = [
   },
 ];
 
-export function activate(api) {
+export function activate(api: any) {
   return {
     // The host asks once per mount; the schema is static and serializable.
     getViews: async () => VIEWS,
     // Every parameter is validated again by the native layer.
-    query: async (params) => api.stats.query(params || {}),
+    query: async (params: any) => api.stats.query(params || {}),
   };
 }

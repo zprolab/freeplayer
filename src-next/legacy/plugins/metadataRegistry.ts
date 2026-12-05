@@ -8,34 +8,42 @@ const DEFAULTS = { lyrics: 'lrclib-lyrics', cover: 'itunes-cover', metadata: 'mu
 const MAX_COVER_B64_CHARS = 6700000; // ~5 MB of binary
 const MAX_LYRICS_CHARS = 512 * 1024;
 
-export function createMetadataRegistry(deps) {
+export interface MetadataRegistryDeps {
+  registry: any;
+  getSetting: (key: string) => Promise<unknown>;
+  saveLyrics: (track: any, content: string) => Promise<any>;
+  saveCover: (track: any, base64: string) => Promise<any>;
+  updateTrack: (track: any, fields: any) => Promise<any>;
+}
+
+export function createMetadataRegistry(deps: MetadataRegistryDeps): any {
   const { registry, getSetting, saveLyrics, saveCover, updateTrack } = deps;
 
-  function getProviders(kind) {
+  function getProviders(kind: string): string[] {
     return registry.getPlugins()
-      .filter((p) => p.status === 'enabled' || p.status === 'active')
-      .filter((p) => p.manifest && p.manifest.provides && p.manifest.provides[kind])
-      .map((p) => p.id);
+      .filter((p: any) => p.status === 'enabled' || p.status === 'active')
+      .filter((p: any) => p.manifest && p.manifest.provides && p.manifest.provides[kind])
+      .map((p: any) => p.id);
   }
 
-  async function backendFor(kind) {
+  async function backendFor(kind: string): Promise<string> {
     const key = kind === 'lyrics' ? 'meta.lyricsBackend' : kind === 'metadata' ? 'meta.metadataBackend' : 'meta.coverBackend';
     const saved = await getSetting(key);
-    return saved || DEFAULTS[kind];
+    return (saved as string) || (DEFAULTS as Record<string, string>)[kind]!;
   }
 
-  function validLyrics(v) {
+  function validLyrics(v: unknown): v is string {
     return typeof v === 'string' && v.trim().length > 0;
   }
 
-  function validBase64(v) {
+  function validBase64(v: unknown): v is string {
     return typeof v === 'string' && v.length > 16 && BASE64_RE.test(v);
   }
 
   // The host persists hook results on the backend's behalf — that write must
   // be covered by the user-granted metadata:write permission, matching what
   // the permission dialog showed. Backends without the grant cannot save.
-  function canWrite(backend) {
+  function canWrite(backend: string): boolean {
     const p = registry.getPlugin(backend);
     return !!(p && Array.isArray(p.perms?.granted) && p.perms.granted.includes('metadata:write'));
   }
@@ -43,14 +51,14 @@ export function createMetadataRegistry(deps) {
   // Provider hooks only need the public track metadata; file paths and other
   // host internals must not cross the hook boundary (the same whitelist is
   // enforced for api.player.getTrack).
-  function hookTrack(track) {
+  function hookTrack(track: any): any {
     return projectPlayerTrack(track) ?? track;
   }
 
-  async function fetchLyrics(track) {
+  async function fetchLyrics(track: any): Promise<any> {
     const backend = await backendFor('lyrics');
     if (!getProviders('lyrics').includes(backend)) return { saved: false, reason: 'no-plugin' };
-    let content;
+    let content: any;
     try {
       content = await registry.invokeHook(backend, 'fetchLyrics', hookTrack(track));
     } catch {
@@ -76,10 +84,10 @@ export function createMetadataRegistry(deps) {
     return { saved: ok, content };
   }
 
-  async function fetchCover(track) {
+  async function fetchCover(track: any): Promise<any> {
     const backend = await backendFor('cover');
     if (!getProviders('cover').includes(backend)) return { saved: false, reason: 'no-plugin' };
-    let base64;
+    let base64: any;
     try {
       base64 = await registry.invokeHook(backend, 'fetchCover', hookTrack(track));
     } catch {
@@ -107,10 +115,10 @@ export function createMetadataRegistry(deps) {
     return { saved: ok, coverPath: res && res.coverPath, base64 };
   }
 
-  async function fetchMetadata(track) {
+  async function fetchMetadata(track: any): Promise<any> {
     const backend = await backendFor('metadata');
     if (!getProviders('metadata').includes(backend)) return { saved: false, reason: 'no-plugin' };
-    let result;
+    let result: any;
     try {
       result = await registry.invokeHook(backend, 'fetchMetadata', hookTrack(track));
     } catch {
@@ -121,7 +129,7 @@ export function createMetadataRegistry(deps) {
       registry.logOp(backend, 'saveMetadata', track.id, false);
       return { saved: false, reason: 'no-write-permission' };
     }
-    const fields = {};
+    const fields: Record<string, any> = {};
     for (const key of METADATA_FIELDS) {
       const value = result?.[key];
       if (value === undefined || value === null || value === '') continue;

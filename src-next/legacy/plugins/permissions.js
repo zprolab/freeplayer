@@ -1,4 +1,4 @@
-import { normalizePermissions } from '@/plugins/manifest.js';
+import { normalizePermissions } from '@/plugins/manifest';
 
 const DOMAIN_LEVEL = {
   http: 1, player: 2, audio: 1, metadata: 3, settings: 3, stats: 1,

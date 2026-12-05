@@ -20,12 +20,12 @@ const WRITE_IMPLIES_READ = {
   'settings:write': 'settings:read',
 };
 
-export function normalizePermissions(perms) {
-  const out = new Set();
-  for (const p of perms || []) {
-    if (!PERMISSIONS.includes(p)) continue;
+export function normalizePermissions(perms: unknown): string[] {
+  const out = new Set<string>();
+  for (const p of Array.isArray(perms) ? perms : []) {
+    if (!PERMISSIONS.includes(p as string)) continue;
     out.add(p);
-    const implied = WRITE_IMPLIES_READ[p];
+    const implied = WRITE_IMPLIES_READ[p as keyof typeof WRITE_IMPLIES_READ];
     if (implied) out.add(implied);
   }
   return [...out];
@@ -38,8 +38,8 @@ const MAX_TEXT = 4096;
 const MAX_SETTINGS = 64;
 const MAX_OPTIONS = 128;
 
-export function validateManifest(raw) {
-  const errors = [];
+export function validateManifest(raw: any): { ok: boolean; errors?: string[]; manifest?: any } {
+  const errors: string[] = [];
   if (!raw || typeof raw !== 'object') return { ok: false, errors: ['manifest is not an object'] };
   try {
     if (JSON.stringify(raw).length > MAX_MANIFEST_BYTES) return { ok: false, errors: ['manifest: too large'] };
@@ -98,9 +98,9 @@ export function validateManifest(raw) {
         if (s.type === 'select') {
           if (!Array.isArray(s.options) || s.options.length === 0 || s.options.length > MAX_OPTIONS) {
             errors.push(`settings: "${s?.key}" select needs a non-empty options array`);
-          } else if (!s.options.every((o) => typeof o === 'string')) {
+          } else if (!s.options.every((o: unknown) => typeof o === 'string')) {
             errors.push(`settings: "${s?.key}" select options must be strings`);
-          } else if (s.options.some((o) => o.length > 512)) {
+          } else if (s.options.some((o: any) => o.length > 512)) {
             errors.push(`settings: "${s?.key}" select options max length is 512`);
           } else if (s.default !== undefined && !s.options.includes(s.default)) {
             errors.push(`settings: "${s?.key}" default must be one of its options`);

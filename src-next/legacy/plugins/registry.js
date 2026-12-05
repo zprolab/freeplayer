@@ -1,4 +1,4 @@
-import { validateManifest, normalizePermissions, PERMISSIONS, API_VERSION } from '@/plugins/manifest.js';
+import { validateManifest, normalizePermissions, PERMISSIONS, API_VERSION } from '@/plugins/manifest';
 import { sanitizeSvgIcon } from '@/plugins/svgIcon';
 import { loadPermissions, persistPermissions, clearPermissions } from '@/plugins/permissions.js';
 import { createEventBus, EVENT_CHANNELS, hookTimeout } from '@/plugins/hooks';
