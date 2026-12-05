@@ -47,7 +47,7 @@ function assertProvides(manifest, hooks) {
 export function createLoader(deps) {
   const {
     readFile, importUrl,
-    hookTimeoutMs = 15000, deactivateGraceMs = 50,
+    hookTimeoutMs = 15000, apiCallTimeoutMs = 10000, deactivateGraceMs = 50,
   } = deps;
 
   // Direct path: trusted bundled modules (builtins) and importUrl-based
@@ -155,6 +155,24 @@ export function createLoader(deps) {
       worker.postMessage(msg);
     };
 
+    // postMessage will throw DataCloneError when the host result is not
+    // structured-cloneable (a DOM node reached the boundary through a custom
+    // api). Swallowing that used to leave the worker's api promise pending
+    // forever, so a failed reply is replaced with an error reply; only a
+    // terminated worker (nothing to tell) is silently ignored.
+    const replyApiResult = (seq, payload) => {
+      try {
+        send(payload);
+        return;
+      } catch (err) {
+        if (payload && payload.error) return; // error reply itself failed: worker gone
+        const detail = String((err && (err.message || err.name)) || err);
+        try {
+          send({ type: 'apiResult', seq, error: `api result not transferable: ${detail}` });
+        } catch { /* worker already gone */ }
+      }
+    };
+
     const handleApiCall = async (msg) => {
       const dot = msg.method ? msg.method.indexOf('.') : -1;
       const ns = dot === -1 ? null : msg.method.slice(0, dot);
@@ -163,12 +181,19 @@ export function createLoader(deps) {
       try {
         const fn = ns && method ? ex.wrapped[ns]?.[method] : null;
         if (typeof fn !== 'function') throw new Error(`unknown api method: ${msg.method}`);
-        const result = await fn(...(Array.isArray(msg.args) ? msg.args : []));
+        // A host call that never settles (bridge/native round-trip) must not
+        // hang the plugin's promise: bound it and answer with an error result.
+        const result = await hookTimeout(
+          () => fn(...(Array.isArray(msg.args) ? msg.args : [])),
+          apiCallTimeoutMs,
+        );
         reply = { type: 'apiResult', seq: msg.seq, result: result === undefined ? null : result };
       } catch (err) {
-        reply = { type: 'apiResult', seq: msg.seq, error: String((err && err.message) || err) };
+        const raw = String((err && err.message) || err);
+        const message = raw === 'hook timeout' ? `api call timeout: ${msg.method}` : raw;
+        reply = { type: 'apiResult', seq: msg.seq, error: message };
       }
-      try { send(reply); } catch { /* worker already gone */ }
+      replyApiResult(msg.seq, reply);
     };
 
     const handleEventsOn = (channel) => {
@@ -286,7 +311,14 @@ export function createLoader(deps) {
         // arrive late (contained — it is sandboxed), but the pending slot
         // must not leak. A late result is discarded by handleHookResult.
         entry._timer = setTimeout(() => {
-          if (pendingHooks.delete(id)) reject(new Error('hook timeout'));
+          if (!pendingHooks.delete(id)) return;
+          reject(new Error('hook timeout'));
+          // A hook that never settles is a hung worker, not just a slow one:
+          // terminate it (revoking its blobs), reject every other pending hook
+          // wait, and let the registry mark the record error-ed through the
+          // crash channel so later calls stop dispatching into a dead worker.
+          cleanup();
+          if (crashHandler) crashHandler('hook timeout');
         }, hookTimeoutMs);
       });
     };

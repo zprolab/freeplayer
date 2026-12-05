@@ -202,3 +202,51 @@ describe('createMetadataRegistry', () => {
     expect(updateTrack).not.toHaveBeenCalled();
   });
 });
+
+// Hook payloads cross into plugin code (and, for worker plugins, through
+// postMessage): the raw track row's file paths / lrc paths / DOM references
+// must not be part of the provider contract. The same sanitized projection the
+// plugin player api uses is what providers receive.
+describe('provider hook payload projection', () => {
+  it('passes only public track metadata to fetchLyrics/fetchCover/fetchMetadata', async () => {
+    const registry = makeRegistry([
+      plugin('lrclib-lyrics', { lyrics: true }),
+      plugin('itunes-cover', { cover: true }),
+      plugin('musicbrainz-meta', { metadata: true }),
+    ]);
+    const reg = createMetadataRegistry({
+      registry,
+      getSetting: vi.fn(async () => null),
+      saveLyrics: vi.fn(async () => ({ success: true })),
+      saveCover: vi.fn(async () => ({ success: true })),
+      updateTrack: vi.fn(async () => true),
+    });
+    const rawTrack = {
+      id: 7, title: 'Song', artist: 'A', album: 'B', duration: 200, year: 1999,
+      genre: 'Rock', track_number: 3,
+      file_path: '/secret/song.mp3', cover_path: '/secret/cover.jpg',
+      audioElement: { tagName: 'AUDIO' }, playlists: [{ id: 1 }],
+    };
+    const expected = {
+      id: 7, title: 'Song', artist: 'A', album: 'B', duration: 200, year: 1999,
+      genre: 'Rock', track_number: 3,
+    };
+    registry.invokeHook.mockResolvedValueOnce('[00:01.00]hi');
+    await reg.fetchLyrics(rawTrack);
+    registry.invokeHook.mockResolvedValueOnce('aGVsbG8gd29ybGQgd29ybGQ=');
+    await reg.fetchCover(rawTrack);
+    registry.invokeHook.mockResolvedValueOnce({ title: 'Better Title' });
+    await reg.fetchMetadata(rawTrack);
+
+    expect(registry.invokeHook).toHaveBeenNthCalledWith(1, 'lrclib-lyrics', 'fetchLyrics', expected);
+    expect(registry.invokeHook).toHaveBeenNthCalledWith(2, 'itunes-cover', 'fetchCover', expected);
+    expect(registry.invokeHook).toHaveBeenNthCalledWith(3, 'musicbrainz-meta', 'fetchMetadata', expected);
+    for (const call of registry.invokeHook.mock.calls) {
+      const payload = call[2];
+      for (const key of ['file_path', 'cover_path', 'audioElement', 'playlists']) {
+        expect(payload).not.toHaveProperty(key);
+      }
+      expect(() => structuredClone(payload)).not.toThrow();
+    }
+  });
+});

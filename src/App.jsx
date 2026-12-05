@@ -25,7 +25,7 @@ import { BUILTIN_PLUGINS } from '@/plugins/builtin/index.js';
 import diagnosticsManifest from '@/plugins/builtin/diagnostics/manifest.json';
 import * as diagnosticsMain from '@/plugins/builtin/diagnostics/main.js';
 import { createLoader } from '@/plugins/loader.js';
-import { createPluginApi } from '@/plugins/api.js';
+import { createPluginApi, projectPlayerState, projectPlayerTrack } from '@/plugins/api.js';
 import { createEventBus } from '@/plugins/hooks.js';
 import { IconButton } from '@/ui/components/index.js';
 import * as client from '@/core/client.js';
@@ -171,8 +171,11 @@ export default function App() {
 
   const liveBridge = useMemo(() => ({
     player: {
-      getState: () => pluginBridgeRef.current.state,
-      getTrack: () => pluginBridgeRef.current.state.currentTrack,
+      // Never hand plugins the raw App state/row: it carries the whole library
+      // (absolute file_path), playlists, libraryDir and the DOM audio element,
+      // which is not structured-cloneable and used to hang plugin api calls.
+      getState: () => projectPlayerState(pluginBridgeRef.current.state),
+      getTrack: () => projectPlayerTrack(pluginBridgeRef.current.state.currentTrack),
       play: () => { if (!pluginBridgeRef.current.state.isPlaying) pluginBridgeRef.current.togglePlayPause(); },
       pause: () => { if (pluginBridgeRef.current.state.isPlaying) pluginBridgeRef.current.togglePlayPause(); },
       seek: (t) => pluginBridgeRef.current.handleSeek(t),

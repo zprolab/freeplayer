@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createPluginApi, wrapApi } from '../../src/plugins/api';
+import {
+  createPluginApi, wrapApi, projectPlayerState, projectPlayerTrack,
+} from '../../src/plugins/api';
 import { createEventBus, hookTimeout } from '../../src/plugins/hooks';
 
 function makeDeps(over = {}) {
@@ -163,5 +165,64 @@ describe('createEventBus + hookTimeout', () => {
   });
   it('hookTimeout resolves fast hooks', async () => {
     expect(await hookTimeout(() => Promise.resolve('v'), 100)).toBe('v');
+  });
+});
+
+// The plugin api must never expose the host App state / raw track row: it
+// carries the whole library (absolute file_path), playlists, libraryDir and the
+// DOM audio element. Besides leaking host internals, an HTMLAudioElement is not
+// structured-cloneable, so postMessage threw DataCloneError and the worker's
+// api promise never settled (P1).
+describe('player projections', () => {
+  it('getState returns playback scalars only, and is structured-cloneable', () => {
+    const rawState = {
+      view: 'library',
+      tracks: [{ id: 1, file_path: '/secret/song.mp3' }],
+      playlists: [{ id: 9 }],
+      libraryDir: '/Users/me/Music',
+      audioElement: { tagName: 'AUDIO' },
+      isPlaying: true, currentTime: 12.5, duration: 200, volume: 0.8, playMode: 'shuffle',
+    };
+    const deps = makeDeps({ player: { getState: () => rawState, getTrack: () => null } });
+    const api = createPluginApi('p1', ['player:read'], deps);
+    const state = api.player.getState();
+    expect(state).toEqual({
+      isPlaying: true, currentTime: 12.5, duration: 200, volume: 0.8, playMode: 'shuffle',
+    });
+    for (const key of ['tracks', 'playlists', 'libraryDir', 'audioElement', 'view', 'file_path']) {
+      expect(state).not.toHaveProperty(key);
+    }
+    expect(() => structuredClone(state)).not.toThrow();
+  });
+
+  it('getTrack returns a metadata whitelist with no paths, cover/lrc data or DOM', () => {
+    const rawTrack = {
+      id: 7, title: 'Song', artist: 'A', album: 'B', duration: 210, year: 1999,
+      genre: 'Rock', track_number: 3,
+      file_path: '/secret/song.mp3', cover_path: '/secret/cover.jpg', lrc: '[00:01]x',
+      file_format: 'flac', bitrate: 900000, audioElement: { tagName: 'AUDIO' },
+    };
+    const deps = makeDeps({ player: { getState: () => ({}), getTrack: () => rawTrack } });
+    const api = createPluginApi('p1', ['player:read'], deps);
+    const track = api.player.getTrack();
+    expect(track).toEqual({
+      id: 7, title: 'Song', artist: 'A', album: 'B', duration: 210, year: 1999,
+      genre: 'Rock', track_number: 3,
+    });
+    for (const key of ['file_path', 'cover_path', 'lrc', 'audioElement', 'bitrate', 'file_format']) {
+      expect(track).not.toHaveProperty(key);
+    }
+    expect(() => structuredClone(track)).not.toThrow();
+  });
+
+  it('projectors normalise missing values and null tracks', () => {
+    expect(projectPlayerState(undefined)).toEqual({
+      isPlaying: false, currentTime: 0, duration: 0, volume: 0, playMode: 'sequential',
+    });
+    expect(projectPlayerState({ isPlaying: 1, currentTime: 'nope' })).toEqual({
+      isPlaying: true, currentTime: 0, duration: 0, volume: 0, playMode: 'sequential',
+    });
+    expect(projectPlayerTrack(null)).toBeNull();
+    expect(projectPlayerTrack({})).toEqual({});
   });
 });

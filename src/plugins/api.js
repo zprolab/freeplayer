@@ -23,6 +23,40 @@ function makeRateLimit() {
   };
 }
 
+// Player projections handed to plugins: the raw App state (all library tracks
+// with absolute file_path, playlists, libraryDir) and the raw track row (file
+// paths, cover/lrc source paths) are host internals. They also cannot cross the
+// worker boundary — an HTMLAudioElement in particular throws DataCloneError
+// inside postMessage, which used to leave the plugin's api promise pending
+// forever. Plugins get exactly the fields their documented API promises.
+const PLAYER_TRACK_FIELDS = [
+  'id', 'title', 'artist', 'album', 'duration', 'year', 'genre', 'track_number',
+];
+
+export function projectPlayerState(state) {
+  const src = state && typeof state === 'object' ? state : {};
+  // Normalise the always-present scalars so a plugin never sees a missing key
+  // (or a DOM/state object) where the API contract promises a number/boolean.
+  return {
+    isPlaying: !!src.isPlaying,
+    currentTime: Number.isFinite(src.currentTime) ? src.currentTime : 0,
+    duration: Number.isFinite(src.duration) ? src.duration : 0,
+    volume: Number.isFinite(src.volume) ? src.volume : 0,
+    playMode: typeof src.playMode === 'string' ? src.playMode : 'sequential',
+  };
+}
+
+// Whitelisted track metadata only: no file paths, no cover/lrc source paths,
+// no DOM references, no host-only columns.
+export function projectPlayerTrack(track) {
+  if (!track || typeof track !== 'object') return null;
+  const projected = {};
+  for (const key of PLAYER_TRACK_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(track, key)) projected[key] = track[key];
+  }
+  return projected;
+}
+
 // Host integration: App.jsx passes a LIVE bridge object whose player/audio/
 // events methods dereference the current handlers and event bus when called.
 // There is deliberately no global fallback — a `window.__fpRuntimeState` relay
@@ -66,8 +100,10 @@ export function createPluginApi(pluginId, granted, deps) {
       getBase64: (url) => deps.bridge.http.getBase64(url),
     },
     player: {
-      getState: () => player.getState(),
-      getTrack: () => player.getTrack(),
+      // Sanitise at the api boundary as well as in App.jsx: any host bridge
+      // (page or future host) cannot leak raw state through this api.
+      getState: () => projectPlayerState(player.getState()),
+      getTrack: () => projectPlayerTrack(player.getTrack()),
       play: () => player.play(),
       pause: () => player.pause(),
       seek: (t) => player.seek(t),
