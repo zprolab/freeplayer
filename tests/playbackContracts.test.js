@@ -154,4 +154,19 @@ describe('mediaSrcFor (the local-file source strategy)', () => {
     const path = '/Users/x/Music/Ed Sheeran/Celestial.flac';
     expect(decodeURIComponent(mediaSrcFor(path).slice('media://'.length))).toBe(path);
   });
+
+  it('uses the shell-injected base when present (Chromium loopback host)', () => {
+    // A WebView2 host cannot play custom schemes: it injects a same-origin HTTP
+    // base before the app loads. The default must stay media:// for WebKit.
+    const previous = window.__FP_SHELL;
+    window.__FP_SHELL = { mediaBase: 'http://127.0.0.1:4123/tok/media?path=' };
+    try {
+      const src = mediaSrcFor('/Music/a b.flac');
+      expect(src.startsWith('http://127.0.0.1:4123/tok/media?path=')).toBe(true);
+      expect(decodeURIComponent(src.slice(window.__FP_SHELL.mediaBase.length))).toBe('/Music/a b.flac');
+    } finally {
+      if (previous === undefined) delete window.__FP_SHELL;
+      else window.__FP_SHELL = previous;
+    }
+  });
 });
