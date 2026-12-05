@@ -21,7 +21,7 @@ database. To roll back, restore the pre-upgrade databases and the 1.x app.
   URLSession mechanisms).
 - **Screen-reader-able bridge contract.** `window.freeplayer` is one shared JS
   file (`core/bridge/fp-shim.js`) with WebKit, loopback-HTTP, WebView2 and
-  Android transports; 46 of the 56 methods are served by the core, the rest are
+  Android transports; 46 of the 60 methods are served by the core, the rest are
   native platform actions.
 - **Portable library paths.** `tracks.db` schema v2 stores paths relative to
   the library root while every API still returns absolute paths, so a library
