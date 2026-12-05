@@ -30,7 +30,7 @@
 // The config line (prepended by the host) must define __fpSandboxConfig:
 //   { entry: <blob url of the plugin main module>, meta: { id, name, version } }
   // The host prepends this global into the worker scope.
-const config = globalThis.__fpSandboxConfig;
+const config: any = (globalThis as any).__fpSandboxConfig;
 if (!config || typeof config.entry !== 'string') {
   throw new Error('sandbox: missing __fpSandboxConfig.entry');
 }
@@ -41,7 +41,7 @@ const HOOK_NAMES = [
 ];
 
 // Namespaces/methods the plugin may call; each maps to a host round-trip.
-const API_METHODS = {
+const API_METHODS: Record<string, string[]> = {
   http: ['getJson', 'getBase64'],
   player: ['getState', 'getTrack', 'play', 'pause', 'seek', 'next', 'previous', 'setVolume'],
   audio: ['getSource'],
@@ -51,21 +51,21 @@ const API_METHODS = {
 };
 
 let seq = 0;
-const pendingApi = new Map(); // seq -> { resolve, reject }
-const eventCbs = new Map(); // channel -> Set<cb>
-let mainModule = null;
-let hooks = null;
+const pendingApi = new Map<number, { resolve: (value: any) => void; reject: (reason: any) => void }>(); // seq -> { resolve, reject }
+const eventCbs = new Map<string, Set<(payload: any) => void>>(); // channel -> Set<cb>
+let mainModule: any = null;
+let hooks: any = null;
 
-function post(msg) {
+function post(msg: any): void {
   globalThis.postMessage(msg);
 }
 
-function makeApiShim() {
-  const api = {};
+function makeApiShim(): any {
+  const api: any = {};
   for (const [ns, methods] of Object.entries(API_METHODS)) {
     api[ns] = {};
     for (const method of methods) {
-      api[ns][method] = (...args) => new Promise((resolve, reject) => {
+      api[ns][method] = (...args: any[]) => new Promise((resolve, reject) => {
         const id = ++seq;
         pendingApi.set(id, { resolve, reject });
         post({ type: 'apiCall', seq: id, method: `${ns}.${method}`, args });
@@ -76,14 +76,14 @@ function makeApiShim() {
   // boundary); the host forwards { type: 'event' } messages after gating the
   // subscription permission (events:on/off require player:read).
   api.events = {
-    on(channel, cb) {
+    on(channel: string, cb: any) {
       if (typeof cb !== 'function') return;
       if (!eventCbs.has(channel)) eventCbs.set(channel, new Set());
-      const set = eventCbs.get(channel);
+      const set = eventCbs.get(channel)!;
       set.add(cb);
       if (set.size === 1) post({ type: 'eventsOn', channel });
     },
-    off(channel, cb) {
+    off(channel: string, cb: any) {
       const set = eventCbs.get(channel);
       if (!set) return;
       set.delete(cb);
@@ -93,12 +93,12 @@ function makeApiShim() {
       }
     },
   };
-  api.log = (level, msg) => post({ type: 'log', level, msg });
+  api.log = (level: string, msg: string) => post({ type: 'log', level, msg });
   api.meta = { info: { id: config.meta.id, name: config.meta.name, version: config.meta.version } };
   return api;
 }
 
-function handleActivate(pluginId) {
+function handleActivate(pluginId: string): void {
   (async () => {
     const mod = await import(config.entry);
     mainModule = mod;
@@ -123,7 +123,7 @@ function handleActivate(pluginId) {
   });
 }
 
-globalThis.onmessage = (e) => {
+(globalThis as any).onmessage = (e: any) => {
   const msg = e && e.data;
   if (!msg || typeof msg !== 'object') return;
   switch (msg.type) {

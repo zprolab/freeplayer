@@ -1,7 +1,7 @@
-import { collectModuleGraph, rewriteModule, resolveRelPath } from '@/plugins/collect.js';
-import { wrapApi } from '@/plugins/api.js';
+import { collectModuleGraph, rewriteModule, resolveRelPath } from '@/plugins/collect';
+import { wrapApi } from '@/plugins/api';
 import { hookTimeout } from '@/plugins/hooks';
-import sandboxSource from '@/plugins/sandbox.js?raw';
+import sandboxSource from '@/plugins/sandbox?raw';
 
 export function blobUrlForModule(module) {
   return URL.createObjectURL(new Blob([module.source], { type: 'text/javascript' }));

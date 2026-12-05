@@ -2,7 +2,7 @@ export const LIMITS = { singleFileBytes: 2 * 1024 * 1024, totalBytes: 8 * 1024 *
 
 const JS_RE = /\.js$/;
 
-export function resolveRelPath(fromRel, spec) {
+export function resolveRelPath(fromRel: string, spec: string | null | undefined): string | null {
   if (!spec || spec.startsWith('/')) return null;
   if (spec.startsWith('http:') || spec.startsWith('https:') || spec.startsWith('blob:')) return null;
   const baseDir = fromRel.includes('/') ? fromRel.slice(0, fromRel.lastIndexOf('/')) : '';
@@ -35,26 +35,31 @@ const REGEX_KEYWORDS = new Set([
   'in', 'of', 'instanceof', 'yield', 'await', 'do', 'else',
 ]);
 
-function isRegexStart(source, i) {
+function isRegexStart(source: string, i: number): boolean {
   let j = i - 1;
-  while (j >= 0 && /\s/.test(source[j])) j--;
+  while (j >= 0 && /\s/.test(source[j]!)) j--;
   if (j < 0) return true;
   const prev = source[j];
-  if (/[A-Za-z0-9_$]/.test(prev)) {
+  if (/[A-Za-z0-9_$]/.test(prev!)) {
     let k = j;
-    while (k >= 0 && /[A-Za-z0-9_$]/.test(source[k])) k--;
+    while (k >= 0 && /[A-Za-z0-9_$]/.test(source[k]!)) k--;
     return REGEX_KEYWORDS.has(source.slice(k + 1, j + 1));
   }
-  return REGEX_PREFIX_RE.test(prev);
+  return REGEX_PREFIX_RE.test(prev!);
 }
 
 // 逐字符扫描实现：维护注释/字符串/正则字面量状态，保证 import 识别不误伤。
 // 注释与正则字面量置空生成 clean 串用于正则定位（长度不变，位置映射有效）；
 // 字符串内容保留并记录区间，匹配落在字符串区间内的跳过。
-function scanSource(source) {
+interface ScanResult {
+  clean: string;
+  strings: Array<[number, number]>;
+}
+
+function scanSource(source: string): ScanResult {
   const n = source.length;
-  const clean = new Array(n);
-  const strings = [];
+  const clean = new Array<string>(n);
+  const strings: Array<[number, number]> = [];
   let i = 0;
   while (i < n) {
     const c = source[i];
@@ -77,7 +82,7 @@ function scanSource(source) {
         end++;
       }
       const stop = end >= n ? n : end + 1;
-      for (let j = i; j < stop; j++) clean[j] = source[j];
+      for (let j = i; j < stop; j++) clean[j] = source[j]!;
       strings.push([i, stop]);
       i = stop;
     } else if (c === '/' && isRegexStart(source, i)) {
@@ -96,7 +101,7 @@ function scanSource(source) {
       for (let j = i; j < stop; j++) clean[j] = ' ';
       i = stop;
     } else {
-      clean[i] = c;
+      clean[i] = c!;
       i++;
     }
   }
@@ -112,17 +117,17 @@ const anyDynamicRe = /((?:^|[^\w$.])\s*)import\(\s*/g;
 // 动态 import 参数必须是纯字符串字面量（允许转义），其后到 ) 只能有空白
 const literalArgRe = /^\s*(['"])(?:\\[\s\S]|(?!\1)[\s\S])*\1\s*\)/;
 
-export function rewriteModule(source, resolveImport) {
+export function rewriteModule(source: string, resolveImport: (spec: string) => { url: string }): string {
   const { clean, strings } = scanSource(source);
-  const inString = (pos) => strings.some(([s, e]) => pos >= s && pos < e);
+  const inString = (pos: number): boolean => strings.some(([s, e]) => pos >= s && pos < e);
 
-  const matches = [];
-  const collect = (re, specGroup) => {
+  const matches: Array<{ start: number; end: number; spec: string }> = [];
+  const collect = (re: RegExp, specGroup: number): void => {
     let m;
     while ((m = re.exec(clean)) !== null) {
-      const start = m.index + m[1].length;
+      const start = m.index + m[1]!.length;
       if (inString(start)) continue;
-      matches.push({ start, end: start + m[0].length - m[1].length, spec: m[specGroup] });
+      matches.push({ start, end: start + m[0].length - m[1]!.length, spec: m[specGroup]! });
     }
   };
   collect(staticRe, 3);
@@ -130,7 +135,7 @@ export function rewriteModule(source, resolveImport) {
 
   let m;
   while ((m = anyDynamicRe.exec(clean)) !== null) {
-    const start = m.index + m[1].length;
+    const start = m.index + m[1]!.length;
     if (inString(start)) continue;
     const rest = clean.slice(m.index + m[0].length);
     if (!literalArgRe.test(rest)) {
@@ -154,31 +159,34 @@ export function rewriteModule(source, resolveImport) {
   return out;
 }
 
-export function extractImports(source) {
+export function extractImports(source: string): string[] {
   const { clean, strings } = scanSource(source);
-  const inString = (pos) => strings.some(([s, e]) => pos >= s && pos < e);
-  const specs = [];
+  const inString = (pos: number): boolean => strings.some(([s, e]) => pos >= s && pos < e);
+  const specs: string[] = [];
   let m;
   while ((m = staticRe.exec(clean)) !== null) {
-    const start = m.index + m[1].length;
+    const start = m.index + m[1]!.length;
     if (inString(start)) continue;
-    specs.push(m[3]);
+    specs.push(m[3]!);
   }
   while ((m = dynamicRe.exec(clean)) !== null) {
-    const start = m.index + m[1].length;
+    const start = m.index + m[1]!.length;
     if (inString(start)) continue;
-    specs.push(m[2]);
+    specs.push(m[2]!);
   }
   return specs;
 }
 
-export async function collectModuleGraph(entryPath, readFile) {
-  const modules = [];
-  const seen = new Set();
-  const stack = [];
+export async function collectModuleGraph(
+  entryPath: string,
+  readFile: (path: string) => Promise<{ source: string; bytes: number } | null | undefined>,
+): Promise<any> {
+  const modules: Array<{ path: string; source: string }> = [];
+  const seen = new Set<string>();
+  const stack: string[] = [];
   let total = 0;
 
-  async function visit(path) {
+  async function visit(path: string): Promise<{ error: string } | null> {
     if (seen.has(path)) return null;
     if (stack.includes(path)) return { error: `circular: ${[...stack, path].join(' -> ')}` };
     const file = await readFile(path);

@@ -1,4 +1,4 @@
-import { projectPlayerTrack } from '@/plugins/api.js';
+import { projectPlayerTrack } from '@/plugins/api';
 
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const METADATA_FIELDS = ['title', 'artist', 'album', 'genre', 'year', 'track_number'];
