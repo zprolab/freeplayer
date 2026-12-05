@@ -144,8 +144,8 @@ export const lyrics = {
 export const playback = {
   // Pass the BOOLEAN, not { isPlaying }: the bridge wraps it as `{ isPlaying }`.
   sendState: (isPlaying: boolean): Promise<unknown> => call('sendPlaybackState', isPlaying),
-  onControl: (cb: (payload: unknown) => void): (() => void) => on('control', 'onPlaybackControl', cb),
-  onMediaKey: (cb: (payload: unknown) => void): (() => void) => on('mediakey', 'onMediaKey', cb),
+  onControl: (cb: (payload: any) => void): (() => void) => on('control', 'onPlaybackControl', cb),
+  onMediaKey: (cb: (payload: any) => void): (() => void) => on('mediakey', 'onMediaKey', cb),
 };
 
 // ── equalizer ───────────────────────────────────────────────────────────────

@@ -28,7 +28,7 @@ export function usePlayback() {
   // before it, so rapid calls each end the session the previous one left.
   const sessionTransitionRef = useRef(Promise.resolve());
 
-  const playTrack = useCallback(async (track) => {
+  const playTrack = useCallback(async (track: any): Promise<void> => {
     const transition = sessionTransitionRef.current
       .catch(() => {})
       .then(async () => {
@@ -49,7 +49,7 @@ export function usePlayback() {
         dispatch({ type: 'SET_CURRENT_TRACK', payload: track });
         try {
           await engine.play(track);
-        } catch (err) {
+        } catch (err: any) {
           console.error('Playback failed:', err);
           // The engine could not start this track at all (rejected play, missing
           // media). Surface it instead of leaving the transport UI in a fake
@@ -91,7 +91,7 @@ export function usePlayback() {
       if (!track) return;
       const queue = state.tracks.length > 0 ? state.tracks : [track];
       dispatch({ type: 'SET_QUEUE', payload: queue });
-      const idx = queue.findIndex((t) => t.id === track.id);
+      const idx = queue.findIndex((t: any) => t.id === track.id);
       dispatch({ type: 'SET_QUEUE_INDEX', payload: idx < 0 ? 0 : idx });
       if (state.playMode === 'shuffle') {
         dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: buildShuffleOrder(queue, track.id) });
@@ -140,12 +140,12 @@ export function usePlayback() {
     playTrack(prevTrack);
   }, [state, dispatch, engine, playTrack]);
 
-  const handleSeek = useCallback((time) => {
+  const handleSeek = useCallback((time: number): void => {
     engine.seek(time);
     dispatch({ type: 'SET', payload: { currentTime: time } });
   }, [engine, dispatch]);
 
-  const handleVolumeChange = useCallback((vol) => {
+  const handleVolumeChange = useCallback((vol: number): void => {
     // Reject junk input before it reaches the engine gain node or the DB
     // (NaN would persist String(NaN) and poison the graph gain).
     if (!Number.isFinite(vol)) return;
@@ -156,9 +156,9 @@ export function usePlayback() {
       .catch(() => {});
   }, [engine, dispatch]);
 
-  const playTrackFromList = useCallback(async (track, trackList) => {
+  const playTrackFromList = useCallback(async (track: any, trackList: any[]): Promise<void> => {
     dispatch({ type: 'SET_QUEUE', payload: trackList });
-    const idx = trackList.findIndex(t => t.id === track.id);
+    const idx = trackList.findIndex((t: any) => t.id === track.id);
     dispatch({ type: 'SET_QUEUE_INDEX', payload: idx });
 
     if (state.playMode === 'shuffle') {
@@ -273,11 +273,11 @@ export function usePlayback() {
   // only if the context stays dead, rebuilds the pipeline.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    window.__freeplayerAudioRecovery = (reason, force) => {
+    (window as any).__freeplayerAudioRecovery = (reason: string, force: boolean) => {
       engine.requestRecovery(reason || 'native', { force: force === true });
     };
     return () => {
-      if (window.__freeplayerAudioRecovery) delete window.__freeplayerAudioRecovery;
+      if ((window as any).__freeplayerAudioRecovery) delete (window as any).__freeplayerAudioRecovery;
     };
   }, [engine]);
 
@@ -285,7 +285,7 @@ export function usePlayback() {
   // latest handlers are used. Unmount re-registers a no-op rather than leaving a
   // stale handler dispatching into unmounted state.
   useEffect(() => {
-    const handler = (action) => {
+    const handler = (action: string): void => {
       const h = playHandlersRef.current;
       switch (action) {
         case 'playpause': h.togglePlayPause(); break;

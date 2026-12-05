@@ -9,7 +9,7 @@ import EqWindow from '@/features/playback/ui/EqWindow.jsx';
 import { AppLoading } from '@/app/AppStates';
 import MainContent from '@/app/MainContent';
 import { usePlayer, VIEWS } from '@/app/PlayerProvider';
-import { usePlayback } from '@/features/playback/usePlayback.js';
+import { usePlayback } from '@/features/playback/usePlayback';
 import { buildShuffleOrder } from '@/features/playback/queue';
 import { useLibrary } from '@/features/library/useLibrary';
 import { sortTracks } from '@/features/library/store';

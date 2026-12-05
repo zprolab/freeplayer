@@ -89,7 +89,7 @@ describe('PlaybackEngine contract', () => {
   });
 
   it('emits exactly the events the adapter subscribes to', () => {
-    const adapter = readFileSync(join(root, 'features/playback/usePlayback.js'), 'utf8');
+    const adapter = readFileSync(join(root, 'features/playback/usePlayback.ts'), 'utf8');
     // Only the switch INSIDE engine.subscribe(...) — the same file also switches
     // on native bridge actions (playpause/next/previous), which are push
     // messages from the tray and media keys, not engine events.
