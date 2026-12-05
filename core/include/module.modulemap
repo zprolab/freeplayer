@@ -1,0 +1,6 @@
+// Swift imports this as `import FPCore` (add -I core/include to the Swift
+// compile flags). The header is plain C, so no C++ interop is required.
+module FPCore {
+  header "fp/core.h"
+  export *
+}
