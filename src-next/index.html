@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Same CSP as the shipping shell. Plugin code runs only inside workers
+         created from same-origin blob: URLs, so blob: stays allowed and
+         script-src keeps no 'unsafe-inline'. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; media-src 'self' media:; img-src 'self' data: media:; font-src 'self'; connect-src 'self' app: ws://localhost:*"
+    />
+    <title>FreePlayer</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

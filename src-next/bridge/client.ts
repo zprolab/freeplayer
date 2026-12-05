@@ -1,0 +1,90 @@
+// The only module allowed to touch `window.freeplayer`. Everything else in the
+// app goes through this typed client, so the bridge surface has one owner and
+// one place to enforce timeouts/error normalisation.
+
+import type { ArgsOf, BridgeMethod, ResultOf } from '@next/contract/methods';
+import type { BridgeGlobal } from './global';
+
+export class BridgeUnavailableError extends Error {
+  constructor(method: string) {
+    super(`bridge unavailable: ${method} (not running inside a FreePlayer shell?)`);
+    this.name = 'BridgeUnavailableError';
+  }
+}
+
+export class BridgeTimeoutError extends Error {
+  constructor(method: string, timeoutMs: number) {
+    super(`bridge call timed out after ${timeoutMs}ms: ${method}`);
+    this.name = 'BridgeTimeoutError';
+  }
+}
+
+export class BridgeCallError extends Error {
+  readonly method: string;
+  readonly originalError: unknown;
+
+  constructor(method: string, cause: unknown) {
+    super(`bridge call failed: ${method}: ${cause instanceof Error ? cause.message : String(cause)}`);
+    this.name = 'BridgeCallError';
+    this.method = method;
+    this.originalError = cause;
+  }
+}
+
+export interface BridgeClientOptions {
+  /** Default 20s: import/scan calls are async and run on the core worker pool. */
+  timeoutMs?: number;
+  /** Injectable for tests; defaults to `window.freeplayer`. */
+  api?: BridgeGlobal | undefined;
+}
+
+function currentBridge(): BridgeGlobal | undefined {
+  return typeof window === 'undefined' ? undefined : window.freeplayer;
+}
+
+export class BridgeClient {
+  readonly timeoutMs: number;
+  private api: BridgeGlobal | undefined;
+
+  constructor(options: BridgeClientOptions = {}) {
+    this.api = options.api ?? currentBridge();
+    this.timeoutMs = options.timeoutMs ?? 20_000;
+  }
+
+  get available(): boolean {
+    return this.api !== undefined;
+  }
+
+  invoke<M extends BridgeMethod>(method: M, ...args: ArgsOf<M>): Promise<ResultOf<M>> {
+    const api = this.api ?? currentBridge();
+    if (api === undefined) return Promise.reject(new BridgeUnavailableError(method));
+    const fn = api[method];
+    if (typeof fn !== 'function') return Promise.reject(new BridgeUnavailableError(method));
+
+    let call: Promise<unknown>;
+    try {
+      call = (fn as (...callArgs: unknown[]) => Promise<unknown>).apply(api, args);
+    } catch (error) {
+      return Promise.reject(new BridgeCallError(method, error));
+    }
+
+    return this.withTimeout(method, call) as Promise<ResultOf<M>>;
+  }
+
+  private withTimeout(method: string, call: Promise<unknown>): Promise<unknown> {
+    const timeoutMs = this.timeoutMs;
+    return new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new BridgeTimeoutError(method, timeoutMs)), timeoutMs);
+      call.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          reject(error instanceof Error ? error : new BridgeCallError(method, error));
+        },
+      );
+    });
+  }
+}
