@@ -32,7 +32,7 @@ export function useDynamicVolume() {
   const [targetDb, setTargetDb] = useState(DEFAULT_TARGET_DB);
   const [status, setStatus] = useState(() => normalizeLoudnessStatus(null));
   const [analyzing, setAnalyzing] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const runningRef = useRef(false);
@@ -48,7 +48,7 @@ export function useDynamicVolume() {
   // measure it first, so the level is normalized on the first play instead of
   // when the id-ordered sweep eventually reaches that row. A ref (not a
   // dependency) keeps a track change from restarting the sweep.
-  const currentTrackIdRef = useRef(null);
+  const currentTrackIdRef = useRef<number | null>(null);
   useEffect(() => {
     currentTrackIdRef.current = state.currentTrack?.id ?? null;
   }, [state.currentTrack]);
@@ -78,7 +78,7 @@ export function useDynamicVolume() {
 
   // A measurement is an edit to the row the library, the queue and Now Playing
   // all render from; SET_TRACK_FIELDS is what keeps those copies in sync.
-  const applyRows = useCallback((rows) => {
+  const applyRows = useCallback((rows: any[]) => {
     for (const row of rows) {
       dispatch({
         type: 'SET_TRACK_FIELDS',
@@ -90,7 +90,7 @@ export function useDynamicVolume() {
     }
   }, [dispatch]);
 
-  const scan = useCallback(async ({ retryFailed = false } = {}) => {
+  const scan = useCallback(async ({ retryFailed = false }: { retryFailed?: boolean } = {}): Promise<void> => {
     if (runningRef.current) return;
     runningRef.current = true;
     setAnalyzing(true);
@@ -100,7 +100,7 @@ export function useDynamicVolume() {
         analyze: (params) => {
           const priority = currentTrackIdRef.current;
           return client.loudness.analyze(
-            Number.isInteger(priority) && priority > 0
+            typeof priority === 'number' && Number.isInteger(priority) && priority > 0
               ? { ...params, trackId: priority }
               : params,
           );
@@ -129,7 +129,7 @@ export function useDynamicVolume() {
     if (status.pending > 0) scan();
   }, [loaded, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const changeEnabled = useCallback(async (next) => {
+  const changeEnabled = useCallback(async (next: boolean): Promise<void> => {
     const on = !!next;
     setEnabled(on);
     setError(null);
@@ -143,7 +143,7 @@ export function useDynamicVolume() {
     }
   }, []);
 
-  const changeTarget = useCallback(async (value) => {
+  const changeTarget = useCallback(async (value: unknown): Promise<void> => {
     const next = clampTargetDb(value);
     setTargetDb(next);
     try {

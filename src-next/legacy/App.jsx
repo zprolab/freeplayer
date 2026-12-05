@@ -18,7 +18,7 @@ import { useAutoMeta } from '@/features/metadata/useAutoMeta';
 import { useVisualizerQuality } from '@/features/preferences/useVisualizerQuality';
 import { audioEngine } from '@/features/playback/audio';
 import { getPlaybackEngine } from '@/features/playback/engine.js';
-import { useDynamicVolume } from '@/features/playback/useDynamicVolume.js';
+import { useDynamicVolume } from '@/features/playback/useDynamicVolume';
 import { createRegistry } from '@/plugins/registry';
 import { createMetadataRegistry } from '@/plugins/metadataRegistry';
 import { BUILTIN_PLUGINS } from '@/plugins/builtin/index';
