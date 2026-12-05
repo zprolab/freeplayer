@@ -165,6 +165,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build web bundle
         run: pnpm build
+      - name: Build clean-room web bundle
+        run: pnpm build:next
       - name: Build headless devhost
         # Ubuntu runners ship neither Ninja nor the SQLite headers. Both are
         # needed by core/CMakeLists.txt (find_package(SQLite3)); installing
@@ -175,7 +177,11 @@ jobs:
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DFP_BUILD_MACOS_APP=OFF -DFP_BUILD_TESTS=OFF
           cmake --build build/core --target fp_devhost
-      - name: Headless smoke
+      - name: Headless smoke (legacy app)
         env:
           CHROME_PATH: /usr/bin/google-chrome
         run: pnpm smoke:headless
+      - name: Headless smoke (clean-room app)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: pnpm smoke:next

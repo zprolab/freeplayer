@@ -3,6 +3,7 @@
 // one place to enforce timeouts/error normalisation.
 
 import type { ArgsOf, BridgeMethod, ResultOf } from '@next/contract/methods';
+import { subscribeEvents, type BridgeEventHandlers } from './events';
 import type { BridgeGlobal } from './global';
 
 export class BridgeUnavailableError extends Error {
@@ -69,6 +70,11 @@ export class BridgeClient {
     }
 
     return this.withTimeout(method, call) as Promise<ResultOf<M>>;
+  }
+
+  /** Subscribe to native push channels (media keys / tray control / EQ). */
+  subscribe(handlers: BridgeEventHandlers): () => void {
+    return subscribeEvents(this.api ?? currentBridge(), handlers);
   }
 
   private withTimeout(method: string, call: Promise<unknown>): Promise<unknown> {
