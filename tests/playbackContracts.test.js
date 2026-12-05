@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { PlaybackEngine, mediaSrcFor } from '@/features/playback/engine.js';
 import { AudioEngine } from '@/features/playback/audio.js';
 
-const root = join(__dirname, '..', 'src');
+const root = join(__dirname, '..', 'src-next', 'legacy');
 
 function walk(dir) {
   return readdirSync(dir).flatMap((entry) => {

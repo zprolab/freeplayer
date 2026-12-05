@@ -31,9 +31,9 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(buildVersion()),
   },
   base: './',
-  root: '.',
+  root: fileURLToPath(new URL('./src-next', import.meta.url)),
   build: {
-    outDir: 'dist',
+    outDir: fileURLToPath(new URL('./dist', import.meta.url)),
     emptyOutDir: true,
     target: 'esnext',
     minify: 'terser',
@@ -58,7 +58,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@': fileURLToPath(new URL('./src-next/legacy', import.meta.url)),
       // Repo-root files reachable from src/: the logo and the licence texts the
       // About and onboarding screens render. Aliased because a relative
       // '../../assets/logo.svg' silently broke the moment a component moved one

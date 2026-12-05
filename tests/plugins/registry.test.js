@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createRegistry } from '../../src/plugins/registry';
-import { wrapApi } from '../../src/plugins/api';
-import { createPermissionFlow, manifestFingerprint } from '../../src/plugins/permissions';
+import { createRegistry } from '../../src-next/legacy/plugins/registry';
+import { wrapApi } from '../../src-next/legacy/plugins/api';
+import { createPermissionFlow, manifestFingerprint } from '../../src-next/legacy/plugins/permissions';
 
 // Helper builds manifests that actually pass validateManifest: provides.*
 // implies the matching activation event and the metadata:write permission

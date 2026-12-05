@@ -45,19 +45,25 @@ function currentBridge(): BridgeGlobal | undefined {
 
 export class BridgeClient {
   readonly timeoutMs: number;
-  private api: BridgeGlobal | undefined;
+  /** Explicit injection wins; otherwise the window slot is re-read per call so a
+   *  shim injected (or replaced) after construction is picked up. */
+  private readonly injected: BridgeGlobal | undefined;
 
   constructor(options: BridgeClientOptions = {}) {
-    this.api = options.api ?? currentBridge();
+    this.injected = options.api;
     this.timeoutMs = options.timeoutMs ?? 20_000;
   }
 
+  private resolveApi(): BridgeGlobal | undefined {
+    return this.injected ?? currentBridge();
+  }
+
   get available(): boolean {
-    return this.api !== undefined;
+    return this.resolveApi() !== undefined;
   }
 
   invoke<M extends BridgeMethod>(method: M, ...args: ArgsOf<M>): Promise<ResultOf<M>> {
-    const api = this.api ?? currentBridge();
+    const api = this.resolveApi();
     if (api === undefined) return Promise.reject(new BridgeUnavailableError(method));
     const fn = api[method];
     if (typeof fn !== 'function') return Promise.reject(new BridgeUnavailableError(method));
@@ -74,7 +80,7 @@ export class BridgeClient {
 
   /** Subscribe to native push channels (media keys / tray control / EQ). */
   subscribe(handlers: BridgeEventHandlers): () => void {
-    return subscribeEvents(this.api ?? currentBridge(), handlers);
+    return subscribeEvents(this.resolveApi(), handlers);
   }
 
   private withTimeout(method: string, call: Promise<unknown>): Promise<unknown> {

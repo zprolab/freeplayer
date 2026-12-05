@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeSvgIcon, SVG_ICON_MAX_BYTES } from '../../src/plugins/svgIcon';
+import { sanitizeSvgIcon, SVG_ICON_MAX_BYTES } from '../../src-next/legacy/plugins/svgIcon';
 
 describe('sanitizeSvgIcon', () => {
   it('passes a plain line icon through', () => {

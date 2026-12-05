@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { BUILTIN_PLUGINS } from '../../src/plugins/builtin';
-import { validateManifest } from '../../src/plugins/manifest';
-import { createLoader } from '../../src/plugins/loader';
-import diagnosticsManifest from '../../src/plugins/builtin/diagnostics/manifest.json';
+import { BUILTIN_PLUGINS } from '../../src-next/legacy/plugins/builtin';
+import { validateManifest } from '../../src-next/legacy/plugins/manifest';
+import { createLoader } from '../../src-next/legacy/plugins/loader';
+import diagnosticsManifest from '../../src-next/legacy/plugins/builtin/diagnostics/manifest.json';
 
 describe('BUILTIN_PLUGINS', () => {
   it('entries carry id/manifestRaw/builtin/module with a valid manifest', () => {

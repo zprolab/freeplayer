@@ -19,6 +19,13 @@
 // It is deliberately dependency-free and React-free — the same discipline that
 // made features/playback/engine.js a clean seam.
 
+import { BridgeClient } from '../../bridge/index.ts';
+
+// The typed bridge client from the new tree: one place owns transport timeouts
+// and error normalisation. The legacy wrapper keeps its shape checks and call
+// convention (the contract tests parse this file).
+const bridgeClient = new BridgeClient({ timeoutMs: 600_000 });
+
 /** The raw bridge object, or null when running outside the shell (tests, web). */
 function bridge() {
   return (typeof window !== 'undefined' && window.freeplayer) || null;
@@ -39,9 +46,8 @@ function unavailable(method) {
 
 /** Call one bridge method, rejecting with a named error when there is no bridge. */
 function call(method, ...args) {
-  const api = bridge();
-  if (!api || typeof api[method] !== 'function') return unavailable(method);
-  return api[method](...args);
+  if (!bridgeClient.available) return unavailable(method);
+  return bridgeClient.invoke(method, ...args);
 }
 
 /**

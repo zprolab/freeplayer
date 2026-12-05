@@ -1,0 +1,53 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { BridgeClient, FakeBridge } from '@next/bridge';
+import {
+  chunkFiles,
+  ImportService,
+  mergeImportResults,
+  parseScanResult,
+} from '@next/domain/import/service';
+
+describe('import service', () => {
+  it('scans a trusted directory and tolerates the untrusted-root array reply', async () => {
+    const fake = new FakeBridge({ scanFiles: ['/src/a.wav', '/src/b.wav'] });
+    const service = new ImportService(new BridgeClient({ api: fake.api }));
+    expect(await service.scan('/src')).toEqual({ files: ['/src/a.wav', '/src/b.wav'], truncated: false });
+    expect(parseScanResult([])).toEqual({ files: [], truncated: false });
+    expect(() => parseScanResult({ nope: true })).toThrow(/expected \{ files/);
+  });
+
+  it('batches files and merges replies', async () => {
+    const calls: number[] = [];
+    const fake = new FakeBridge();
+    const original = fake.api.importFiles;
+    fake.api.importFiles = async (payload: { files: string[] }) => {
+      calls.push(payload.files.length);
+      return { imported: payload.files.length, errors: ['warn'] };
+    };
+    const service = new ImportService(new BridgeClient({ api: fake.api }));
+    const files = Array.from({ length: 1203 }, (_, i) => `/f/${i}.wav`);
+    const progress = vi.fn();
+    const summary = await service.importFiles(files, { onProgress: progress });
+    expect(calls).toEqual([500, 500, 203]);
+    expect(summary.imported).toBe(1203);
+    expect(summary.errors).toHaveLength(3);
+    expect(progress).toHaveBeenLastCalledWith({ done: 1203, total: 1203 });
+    fake.api.importFiles = original;
+  });
+
+  it('chunkFiles handles empty/short/invalid sizes', () => {
+    expect(chunkFiles([], 500)).toEqual([]);
+    expect(chunkFiles(['a'], 500)).toEqual([['a']]);
+    expect(chunkFiles(['a', 'b', 'c'], 2)).toEqual([['a', 'b'], ['c']]);
+    expect(chunkFiles(['a'], Number.NaN)).toEqual([['a']]);
+  });
+
+  it('mergeImportResults tolerates malformed batches', () => {
+    expect(mergeImportResults([{ imported: 2, errors: ['a'] }, null, { error: 'fatal' }, { imported: '3' }])).toEqual({
+      imported: 5,
+      errors: ['a'],
+      error: 'fatal',
+    });
+  });
+});

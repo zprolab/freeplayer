@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   createPluginApi, wrapApi, projectPlayerState, projectPlayerTrack,
-} from '../../src/plugins/api';
-import { createEventBus, hookTimeout } from '../../src/plugins/hooks';
+} from '../../src-next/legacy/plugins/api';
+import { createEventBus, hookTimeout } from '../../src-next/legacy/plugins/hooks';
 
 function makeDeps(over = {}) {
   const bridge = {

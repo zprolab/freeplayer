@@ -18,8 +18,11 @@
 只有一个实现树：平台中立的 C++ 核心 + 各平台宿主（平台代码只允许出现在 `core/src/platform/`）。
 
 ```
-src/                     Web 前端（React + Vite，当前发布构建）
-src-next/                Web 净室重写树（TS strict，Phase 0；暂不参与发布构建）
+src-next/                Web 层（净室重写；UI 为旧实现 1:1 复制，bridge/contract/domain 为新实现）
+├── legacy/              旧 UI/特性代码原样复制（DOM/CSS/类名不变）
+├── bridge/ contract/    typed C-ABI 桥客户端 + 60 方法契约/运行时 guard
+├── domain/ app/         backbone：player/audio graph、队列、库/歌单/设置/导入/统计/EQ store
+└── styles/              设计 token 与样式（copy 自旧实现）
 core/                    唯一实现树 / 唯一 CMake 入口
 ├── include/fp/          平台中立公共头 + C ABI（fp/core.h）
 ├── src/                 平台中立实现：数据库/元数据/响度/导入/路径策略/网络策略/桥注册/URL scheme 服务/诊断
