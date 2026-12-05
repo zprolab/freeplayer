@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRegistry } from '../../src/plugins/registry';
 import { wrapApi } from '../../src/plugins/api';
+import { createPermissionFlow, manifestFingerprint } from '../../src/plugins/permissions';
 
 // Helper builds manifests that actually pass validateManifest: provides.*
 // implies the matching activation event and the metadata:write permission
@@ -289,5 +290,139 @@ describe('createRegistry', () => {
     expect(registry.getPlugin('throwing').status).toBe('error');
     expect(registry.getPlugin('throwing').lastError).toContain('manifest invalid');
     expect(registry.getPlugin('good').status).toBe('disabled');
+  });
+});
+
+// The persisted `plugin_perms_<id>` blob is bound to the manifest identity. A
+// deleted plugin directory used to leave its blob behind, so a different plugin
+// reusing the id inherited `enabled` + every grant (P1 trust boundary).
+describe('persisted grant identity', () => {
+  it('restores enabled + grants when the stored fingerprint matches', async () => {
+    const { registry, deps, state } = makeRegistry();
+    deps.listPlugins.mockResolvedValue([{ id: 'pp', manifestRaw: MANIFEST('pp'), builtin: false }]);
+    await registry.discover();
+    const manifest = registry.getPlugin('pp').manifest;
+    state.plugin_perms_pp = JSON.stringify({
+      enabled: true, granted: ['http'], fingerprint: await manifestFingerprint(manifest),
+    });
+    await registry.restoreState();
+    expect(registry.getPlugin('pp').status).toBe('enabled');
+    expect(registry.getPlugin('pp').perms).toEqual({ enabled: true, granted: ['http'] });
+  });
+
+  it('discards grants and forces disabled when the fingerprint belongs to another manifest', async () => {
+    const { registry, deps, state } = makeRegistry();
+    deps.listPlugins.mockResolvedValue([{ id: 'pp', manifestRaw: MANIFEST('pp'), builtin: false }]);
+    await registry.discover();
+    state.plugin_perms_pp = JSON.stringify({
+      enabled: true,
+      granted: ['http', 'metadata:write'],
+      fingerprint: await manifestFingerprint(MANIFEST('pp', { version: '0.9.0' })),
+    });
+    await registry.restoreState();
+    const p = registry.getPlugin('pp');
+    expect(p.status).toBe('disabled');
+    expect(p.perms).toEqual({ enabled: false, granted: [] });
+  });
+
+  it('a different plugin replacing the id on disk cannot resurrect enabled + grants', async () => {
+    const { registry, deps, state } = makeRegistry();
+    deps.listPlugins.mockResolvedValue([
+      { id: 'pp', manifestRaw: MANIFEST('pp', { name: 'Plugin A', version: '1.0.0' }), builtin: false },
+    ]);
+    await registry.discover();
+    await registry.enable('pp', ['http', 'metadata:write']);
+    expect(JSON.parse(state.plugin_perms_pp).fingerprint).toMatch(/^[0-9a-f]{64}$/);
+
+    // Plugin A's directory was deleted; plugin B now claims the same id.
+    deps.listPlugins.mockResolvedValue([
+      { id: 'pp', manifestRaw: MANIFEST('pp', { name: 'Plugin B', version: '2.0.0', main: 'index.js' }), builtin: false },
+    ]);
+    await registry.refresh();
+    const p = registry.getPlugin('pp');
+    expect(p.status).toBe('disabled');
+    expect(p.perms).toEqual({ enabled: false, granted: [] });
+  });
+
+  it('alpha blobs without a fingerprint are not trusted (re-consent required)', async () => {
+    const { registry, deps, state } = makeRegistry();
+    deps.listPlugins.mockResolvedValue([{ id: 'pp', manifestRaw: MANIFEST('pp'), builtin: false }]);
+    await registry.discover();
+    state.plugin_perms_pp = JSON.stringify({ enabled: true, granted: ['http'] });
+    await registry.restoreState();
+    expect(registry.getPlugin('pp').status).toBe('disabled');
+    expect(registry.getPlugin('pp').perms).toEqual({ enabled: false, granted: [] });
+  });
+
+  it('built-in plugins keep their persisted state without fingerprint checks', async () => {
+    const { registry, state } = makeRegistry();
+    state.plugin_perms_bb = JSON.stringify({ enabled: true, granted: ['http'] });
+    registry.registerBuiltin({ id: 'bb', manifestRaw: MANIFEST('bb'), builtin: true });
+    await registry.restoreState();
+    expect(registry.getPlugin('bb').status).toBe('enabled');
+    expect(registry.getPlugin('bb').perms).toEqual({ enabled: true, granted: ['http'] });
+
+    // A stale fingerprint from an older built-in version is still ignored.
+    state.plugin_perms_bb = JSON.stringify({
+      enabled: true, granted: ['http'], fingerprint: await manifestFingerprint(MANIFEST('bb', { version: '0.1.0' })),
+    });
+    registry.registerBuiltin({ id: 'bb', manifestRaw: MANIFEST('bb'), builtin: true });
+    await registry.restoreState();
+    expect(registry.getPlugin('bb').status).toBe('enabled');
+    expect(registry.getPlugin('bb').perms).toEqual({ enabled: true, granted: ['http'] });
+  });
+
+  it('uninstall clears the grant blob but leaves other plugin settings alone', async () => {
+    const { registry, deps, state } = makeRegistry();
+    deps.listPlugins.mockResolvedValue([{ id: 'pp', manifestRaw: MANIFEST('pp'), builtin: false }]);
+    state['plugin.pp.apiToken'] = 's3cret';
+    state.plugin_seen_pp = '1';
+    await registry.discover();
+    await registry.enable('pp', ['http']);
+    expect(state.plugin_perms_pp).toBeTruthy();
+
+    await registry.uninstall('pp');
+    expect(deps.uninstallPlugin).toHaveBeenCalledWith('pp');
+    expect(state.plugin_perms_pp).toBe('');
+    expect(state['plugin.pp.apiToken']).toBe('s3cret');
+    expect(state.plugin_seen_pp).toBe('1');
+    expect(registry.getPlugin('pp')).toBeUndefined();
+  });
+
+  it('uninstall clears the grant blob even when the native uninstall fails', async () => {
+    const { registry, deps, state } = makeRegistry();
+    deps.listPlugins.mockResolvedValue([{ id: 'pp', manifestRaw: MANIFEST('pp'), builtin: false }]);
+    await registry.discover();
+    await registry.enable('pp', ['http']);
+    deps.uninstallPlugin.mockRejectedValueOnce(new Error('bridge down'));
+    await expect(registry.uninstall('pp')).rejects.toThrow('bridge down');
+    expect(state.plugin_perms_pp).toBe('');
+    expect(registry.getPlugin('pp')).toBeUndefined();
+  });
+});
+
+describe('permission toggle flow against the real registry', () => {
+  it('a disabled plugin is not enabled/persisted by a grant checkbox without confirmation', async () => {
+    const { registry, deps, state } = makeRegistry();
+    deps.listPlugins.mockResolvedValue([{ id: 'pp', manifestRaw: MANIFEST('pp'), builtin: false }]);
+    await registry.discover();
+    const pending = [];
+    const flow = createPermissionFlow({
+      enable: (id, grants) => registry.enable(id, grants),
+      disable: (id) => registry.disable(id),
+      requestConsent: (plugin, grants) => pending.push({ id: plugin.id, grants }),
+    });
+
+    await flow.toggleGrant(registry.getPlugin('pp'), 'http', true);
+    // The checkbox only opened the consent dialog: no grant blob, still off.
+    expect(pending).toEqual([{ id: 'pp', grants: ['http'] }]);
+    expect(registry.getPlugin('pp').status).toBe('disabled');
+    expect(registry.getPlugin('pp').perms).toEqual({ enabled: false, granted: [] });
+    expect(state.plugin_perms_pp).toBeUndefined();
+
+    // Only the explicit confirmation enables and persists `enabled: true`.
+    await flow.confirmConsent(registry.getPlugin('pp'), pending[0].grants);
+    expect(registry.getPlugin('pp').status).toBe('enabled');
+    expect(JSON.parse(state.plugin_perms_pp)).toMatchObject({ enabled: true, granted: ['http'] });
   });
 });

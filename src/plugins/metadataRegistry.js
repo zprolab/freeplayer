@@ -1,3 +1,5 @@
+import { projectPlayerTrack } from '@/plugins/api.js';
+
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const METADATA_FIELDS = ['title', 'artist', 'album', 'genre', 'year', 'track_number'];
 const DEFAULTS = { lyrics: 'lrclib-lyrics', cover: 'itunes-cover', metadata: 'musicbrainz-meta' };
@@ -38,12 +40,19 @@ export function createMetadataRegistry(deps) {
     return !!(p && Array.isArray(p.perms?.granted) && p.perms.granted.includes('metadata:write'));
   }
 
+  // Provider hooks only need the public track metadata; file paths and other
+  // host internals must not cross the hook boundary (the same whitelist is
+  // enforced for api.player.getTrack).
+  function hookTrack(track) {
+    return projectPlayerTrack(track) ?? track;
+  }
+
   async function fetchLyrics(track) {
     const backend = await backendFor('lyrics');
     if (!getProviders('lyrics').includes(backend)) return { saved: false, reason: 'no-plugin' };
     let content;
     try {
-      content = await registry.invokeHook(backend, 'fetchLyrics', track);
+      content = await registry.invokeHook(backend, 'fetchLyrics', hookTrack(track));
     } catch {
       registry.logOp(backend, 'fetchLyrics', track.id, false);
       return { saved: false, reason: 'plugin-error' };
@@ -72,7 +81,7 @@ export function createMetadataRegistry(deps) {
     if (!getProviders('cover').includes(backend)) return { saved: false, reason: 'no-plugin' };
     let base64;
     try {
-      base64 = await registry.invokeHook(backend, 'fetchCover', track);
+      base64 = await registry.invokeHook(backend, 'fetchCover', hookTrack(track));
     } catch {
       registry.logOp(backend, 'fetchCover', track.id, false);
       return { saved: false, reason: 'plugin-error' };
@@ -103,7 +112,7 @@ export function createMetadataRegistry(deps) {
     if (!getProviders('metadata').includes(backend)) return { saved: false, reason: 'no-plugin' };
     let result;
     try {
-      result = await registry.invokeHook(backend, 'fetchMetadata', track);
+      result = await registry.invokeHook(backend, 'fetchMetadata', hookTrack(track));
     } catch {
       registry.logOp(backend, 'fetchMetadata', track.id, false);
       return { saved: false, reason: 'plugin-error' };

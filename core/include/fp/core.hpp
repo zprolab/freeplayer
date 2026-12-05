@@ -111,6 +111,10 @@ class Core {
   mutable std::mutex trustedMutex_;
   std::vector<std::string> trustedRoots_;
   mutable std::mutex policyMutex_;
+  /// Guards libraryRoot_: setLibraryDir() writes it from the host thread while
+  /// async handlers on the worker pool build a LibraryPolicy from it. Leaf
+  /// mutex: code holding it must not call into Library or take policyMutex_.
+  mutable std::mutex rootMutex_;
 };
 
 }  // namespace fp

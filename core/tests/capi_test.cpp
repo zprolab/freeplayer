@@ -6,10 +6,13 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "fp/core.h"
 #include "fp/json.hpp"
@@ -228,6 +231,83 @@ void invokeAsync(const std::string& method, const std::string& argsJson,
                      [reply] { return reply->done; });
 }
 
+/// Host HTTP transport that parks every request until release(): it occupies
+/// the worker the async bridge handler runs on, which makes "this method is
+/// asynchronous" a deterministic property instead of a race against a fast
+/// worker. Requests started after release() complete immediately, so the core
+/// worker pool can always drain.
+struct BlockingHttpTransport {
+  std::mutex mutex;
+  std::vector<std::pair<fp_http_done, void*>> parked;
+  bool released = false;
+
+  static void get(void* user, const char* /*url*/, fp_http_done done, void* ctx) {
+    auto* self = static_cast<BlockingHttpTransport*>(user);
+    bool immediate = false;
+    {
+      std::lock_guard<std::mutex> lock(self->mutex);
+      if (self->released) {
+        immediate = true;
+      } else {
+        self->parked.push_back({done, ctx});
+        return;
+      }
+    }
+    if (immediate) done(ctx, 0, 0, nullptr, 0, "transport released");
+  }
+
+  void release() {
+    std::vector<std::pair<fp_http_done, void*>> waiters;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      released = true;
+      waiters.swap(parked);
+    }
+    for (auto& waiter : waiters) {
+      waiter.first(waiter.second, 0, 0, nullptr, 0, "transport released");
+    }
+  }
+};
+
+/// Installs the blocking transport for the lifetime of the guard and releases
+/// every parked request first, so the fixture's fp_core_stop() cannot hang in
+/// the worker-pool drain.
+struct BlockingHttpTransportGuard {
+  BlockingHttpTransport transport;
+
+  BlockingHttpTransportGuard() {
+    fp_host_services services{};
+    services.http_client.user = &transport;
+    services.http_client.get = &BlockingHttpTransport::get;
+    fp_core_set_host_services(&services);
+  }
+  ~BlockingHttpTransportGuard() {
+    transport.release();
+    fp_core_set_host_services(nullptr);
+  }
+};
+
+/// Identity text "decoder": the host contract is bytes in, UTF-8 out. It never
+/// needs more room than the input, which lets the test drive the ABI's own
+/// output buffer with a known reply size.
+long identityDecoder(void* /*user*/, const char* bytes, size_t len, char* out,
+                     size_t outCap) {
+  if (out == nullptr || outCap == 0) return static_cast<long>(len);
+  if (outCap < len) return -1;  // the host adapter reports "does not fit"
+  std::memcpy(out, bytes, len);
+  return static_cast<long>(len);
+}
+
+struct TextDecoderGuard {
+  TextDecoderGuard() {
+    fp_host_services services{};
+    services.text_decoder.user = this;
+    services.text_decoder.decode = &identityDecoder;
+    fp_core_set_host_services(&services);
+  }
+  ~TextDecoderGuard() { fp_core_set_host_services(nullptr); }
+};
+
 /// Minimal valid 16-bit PCM WAV, so the metadata parser can extract a duration
 /// and the import pipeline has something real to copy.
 void writeWav(const std::string& path, int sampleRate = 44100, int frames = 4410) {
@@ -326,4 +406,103 @@ FP_TEST(capi_import_files_async_end_to_end) {
   FP_CHECK_EQ(rows.at(0).getString("file_path"),
               library + "/Unknown Artist/Unknown Album/song.wav");
   FP_CHECK(rows.at(0).getDouble("duration", 0.0) > 0.0);
+}
+
+// ── fp_core_invoke_sync: async methods and small buffers ────────────────────
+// The host glue calls fp_core_invoke_sync from platform code. Its completion
+// callback used to capture stack locals by reference; for an asynchronous
+// method the worker then wrote through a dangling pointer once the helper had
+// returned (stack-use-after-return). The shared-state fix must return 0 for an
+// asynchronous method and stay memory-safe when the reply arrives later.
+
+FP_TEST(capi_invoke_sync_async_method_is_safe) {
+  CoreFixture fixture("capi_sync_async");
+  FP_CHECK(fixture.started);
+  BlockingHttpTransportGuard transport;
+
+  // Park every worker on an async HTTP call (the pool is capped at four), so
+  // scanDirectory below cannot finish before fp_core_invoke_sync returns. The
+  // host part is a numeric public address: the core's SSRF policy resolves it
+  // with getaddrinfo(), and a literal needs no DNS, so the test stays offline.
+  for (int i = 0; i < 4; ++i) {
+    fp_core_invoke("httpGetJson", R"(["https://93.184.216.34/x.json"])", 1, nullptr,
+                   nullptr);
+  }
+
+  const std::string root = fixture.dir + "/scanroot";
+  std::filesystem::create_directories(root);
+  fp_core_add_trusted_scan_root(root.c_str());
+
+  char out[512];
+  std::memset(out, 'X', sizeof(out));
+  const std::string args = "[\"" + root + "\"]";
+  const int result = fp_core_invoke_sync("scanDirectory", args.c_str(), out, sizeof(out));
+  // Asynchronous: the helper reports "unknown" instead of blocking or reading a
+  // result that does not exist yet. The reply lands later on the shared state.
+  FP_CHECK_EQ(result, 0);
+  FP_CHECK_EQ(out[0], 'X');  // untouched: no truncated/fabricated JSON
+
+  // Releasing the transport lets the parked requests (and the queued scan)
+  // finish; the fixture's fp_core_stop() drains them. The old implementation
+  // wrote to this test's dead stack frame when it did.
+  transport.transport.release();
+}
+
+FP_TEST(capi_invoke_sync_rejects_truncated_output) {
+  CoreFixture fixture("capi_sync_small");
+  FP_CHECK(fixture.started);
+  Reply set = fixture.call("setSetting", R"([{"key":"volume","value":"0.5"}])");
+  FP_CHECK(set.error.empty());
+
+  // getSetting("volume") replies `"0.5"` (5 bytes); a 3-byte buffer cannot hold
+  // it. Silently writing `"0` and reporting success would hand the host invalid
+  // JSON, so the helper must fail and say why.
+  char out[3];
+  std::memset(out, 'X', sizeof(out));
+  FP_CHECK_EQ(fp_core_invoke_sync("getSetting", R"(["volume"])", out, sizeof(out)), 0);
+  FP_CHECK_EQ(out[2], '\0');  // still NUL terminated, never an unterminated buffer
+  char error[512];
+  std::memset(error, 0, sizeof(error));
+  fp_core_last_error(error, static_cast<int>(sizeof(error)));
+  FP_CHECK(std::string(error).find("buffer") != std::string::npos);
+
+  // An exactly fitting buffer (5 bytes + NUL) succeeds and yields valid JSON.
+  char exact[6];
+  std::memset(exact, 'X', sizeof(exact));
+  FP_CHECK_EQ(fp_core_invoke_sync("getSetting", R"(["volume"])", exact, sizeof(exact)), 1);
+  FP_CHECK_EQ(std::string(exact), std::string("\"0.5\""));
+  FP_CHECK(fp::Json::parse(exact).isString());
+
+  // fp_core_last_error keeps its contract when ITS buffer is small: it reports
+  // the exposed (truncated) length and never replaces the stored message with
+  // "buffer too small" while the caller is reading it.
+  char small[5];
+  std::memset(small, 'X', sizeof(small));
+  const int exposed = fp_core_last_error(small, static_cast<int>(sizeof(small)));
+  FP_CHECK_EQ(exposed, 4);
+  FP_CHECK_EQ(small[4], '\0');
+  char again[512];
+  std::memset(again, 0, sizeof(again));
+  fp_core_last_error(again, static_cast<int>(sizeof(again)));
+  FP_CHECK(std::string(again).find("buffer") != std::string::npos);
+}
+
+FP_TEST(capi_decode_text_rejects_truncated_output) {
+  TextDecoderGuard decoder;
+  // Identity decoder: "hello" needs 5 bytes, so a 3-byte buffer cannot hold the
+  // UTF-8 result. The old code returned 5 (as if all bytes were written) after
+  // silently truncating to "he"; the host would then build a broken string.
+  char out[3];
+  std::memset(out, 'X', sizeof(out));
+  FP_CHECK_EQ(fp_core_decode_text("hello", 5, out, sizeof(out)), -1);
+  FP_CHECK_EQ(out[2], '\0');
+  char error[512];
+  std::memset(error, 0, sizeof(error));
+  fp_core_last_error(error, static_cast<int>(sizeof(error)));
+  FP_CHECK(std::string(error).find("buffer") != std::string::npos);
+
+  char big[16];
+  std::memset(big, 0, sizeof(big));
+  FP_CHECK_EQ(fp_core_decode_text("hello", 5, big, sizeof(big)), 5);
+  FP_CHECK_EQ(std::string(big), std::string("hello"));
 }

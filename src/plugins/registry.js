@@ -1,6 +1,6 @@
 import { validateManifest, normalizePermissions, PERMISSIONS, API_VERSION } from '@/plugins/manifest.js';
 import { sanitizeSvgIcon } from '@/plugins/svgIcon.js';
-import { loadPermissions, persistPermissions } from '@/plugins/permissions.js';
+import { loadPermissions, persistPermissions, clearPermissions } from '@/plugins/permissions.js';
 import { createEventBus, EVENT_CHANNELS, hookTimeout } from '@/plugins/hooks.js';
 
 const AUDIT_LIMIT = 200;
@@ -155,7 +155,14 @@ export function createRegistry(deps) {
       // 'error'/'incompatible' plugins must never silently flip back to
       // enabled just because an old permission blob exists.
       if (rec.status !== 'disabled') continue;
-      const perms = await loadPermissions(id, getSetting);
+      // The persisted blob is bound to the plugin's manifest identity (see
+      // permissions.js): a blob written by a DIFFERENT plugin that reused this
+      // directory id comes back as disabled/no-grants, which forces the
+      // first-time consent dialog again. Builtins are trusted and unaffected.
+      const perms = await loadPermissions(id, getSetting, {
+        manifest: rec.manifest,
+        builtin: rec.builtin,
+      });
       rec.perms = perms;
       if (perms.enabled) rec.status = 'enabled';
     }
@@ -177,7 +184,10 @@ export function createRegistry(deps) {
     // cannot smuggle unvalidated strings into the persisted grant blob.
     const clean = normalizePermissions((granted || []).filter((g) => PERMISSIONS.includes(g)));
     p.perms = { enabled: true, granted: clean };
-    await persistPermissions(id, p.perms, setSetting);
+    await persistPermissions(id, p.perms, setSetting, {
+      manifest: p.manifest,
+      builtin: p.builtin,
+    });
     if (p.status === 'active' && p.api?.setGranted) {
       p.api.setGranted(clean);
     }
@@ -193,7 +203,10 @@ export function createRegistry(deps) {
     p.status = 'disabled';
     p.hooks = null; p.deactivate = null; p.api = null;
     p.perms.enabled = false;
-    await persistPermissions(id, p.perms, setSetting);
+    await persistPermissions(id, p.perms, setSetting, {
+      manifest: p.manifest,
+      builtin: p.builtin,
+    });
   }
 
   async function ensureActive(id) {
@@ -310,10 +323,17 @@ export function createRegistry(deps) {
     if (p.status === 'active' && p.deactivate) { try { p.deactivate(); } catch { /* */ } }
     events.removeOwner(id);
     if (!p.builtin) {
-      await uninstallPlugin(id);
-      // Clear persisted perms so the plugin cannot resurrect on restart.
-      // The in-memory audit log is session-scoped and dies with it by design.
-      await setSetting({ key: `plugin_perms_${id}`, value: '' });
+      // The grant blob must be gone even if the native uninstall fails: a
+      // stale blob would otherwise be inherited by any future plugin reusing
+      // this id. Only the perms blob is removed — plugin settings stay.
+      try {
+        await uninstallPlugin(id);
+      } finally {
+        // The in-memory audit log is session-scoped and dies with it by design.
+        await clearPermissions(id, setSetting);
+        plugins.delete(id);
+      }
+      return;
     }
     plugins.delete(id);
   }

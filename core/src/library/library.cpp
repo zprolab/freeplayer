@@ -63,6 +63,18 @@ std::vector<std::string> pragmaColumns(Db& db, const std::string& pragma) {
   return names;
 }
 
+/// True when the tracks table exists AND has at least one row. The path
+/// migration passes are pointless (and would create the file's first table)
+/// on a brand-new or empty library; a missing table makes prepare() fail,
+/// which reads as "no rows".
+bool tracksTableHasRows(Db& db) {
+  std::string error;
+  auto stmt = db.prepare("SELECT COUNT(*) AS c FROM tracks", &error);
+  if (!stmt) return false;
+  if (!stmt->step(&error)) return false;
+  return stmt->columnInt64(0) > 0;
+}
+
 /// Column names present in BOTH `main.<table>` and the attached `legacy.<table>`,
 /// in destination order (Database.swift:524-542). The copy must never depend on
 /// the two schemas being column-for-column identical: an older library file has
@@ -291,18 +303,54 @@ bool Library::openTracksLocked(const std::string& path, std::string* error) {
   pathStyle_ = style;
   ensureParentDirectory(path);
   if (!tracks_.open(path, error)) return false;
-  // One-shot v1 -> v2 migration: v1 rows store absolute paths that break as
-  // soon as the library directory moves (D6). This must run BEFORE
-  // schema::applyTracks(), because applySql() stamps kVersion unconditionally
-  // and the legacy version would then be unobservable. A failed migration
-  // closes the database instead of silently leaving absolute rows behind
-  // (reads would treat them as missing and the library would look empty).
-  if (schema::userVersion(tracks_) == 1) {
-    if (!migrateStoredPathsLocked(root, style, error)) {
+
+  // The upgrade path must not rely on a version stamp the released 1.x shell
+  // never wrote (it always left PRAGMA user_version at 0) and must repair a
+  // database the v2-alpha build already stamped 2 without migrating anything.
+  // Order matters:
+  //   1. read the version (also refuses a newer build's database below);
+  //   2. reconcile columns from the shipped DDL (ALL versions: 1.x gained
+  //      columns over releases and CREATE IF NOT EXISTS can never add one);
+  //   3. migrate paths for every pre-v2 version, and repair the absolute rows
+  //      the broken v2-alpha build left behind under a v2 stamp;
+  //   4. only then run schema::applyTracks(), which is what writes kVersion.
+  // A failure at any step closes the connection instead of silently leaving a
+  // half-migrated library that reads as empty.
+  const int version = schema::userVersion(tracks_);
+  if (version < 0) {
+    if (error != nullptr) *error = "tracks database: cannot read PRAGMA user_version";
+    tracks_.close();
+    return false;
+  }
+  if (version > schema::kVersion) {
+    // Let applyTracks() produce its standard "newer than this build" refusal
+    // without reconciling or writing anything first.
+    schema::applyTracks(tracks_, error);
+    tracks_.close();
+    return false;
+  }
+  if (!schema::reconcileTracks(tracks_, nullptr, error)) {
+    tracks_.close();
+    return false;
+  }
+  if (tracksTableHasRows(tracks_)) {
+    if (version < schema::kVersion) {
+      // Pre-D6 (including a released 1.x DB with user_version 0): absolute
+      // rows are rebased onto the current library root.
+      if (!migrateStoredPathsLocked(root, style, error)) {
+        tracks_.close();
+        return false;
+      }
+    } else if (!repairStoredPathsLocked(root, style, error)) {
+      // Already stamped v2, but the previous build may have stamped it
+      // without migrating: repair any under-root absolute rows. Relative,
+      // out-of-root and tampered values are left alone.
       tracks_.close();
       return false;
     }
   }
+  // Stamps kVersion (and creates the indexes, which could not be created while
+  // a referenced column was still missing).
   if (!schema::applyTracks(tracks_, error)) {
     tracks_.close();
     return false;
@@ -576,6 +624,7 @@ Json Library::absolutizeTrackRows(const Json& rows) const {
 
 bool Library::convertTrackPathsLocked(const std::string& root,
                                       paths::Style style,
+                                      PathConversionMode mode,
                                       std::string* error) {
   if (!tracks_.isOpen()) {
     if (error != nullptr) *error = "tracks database not open";
@@ -586,6 +635,9 @@ bool Library::convertTrackPathsLocked(const std::string& root,
     if (error != nullptr) *error = "library root is unknown";
     return false;
   }
+  // v2 repair mode only converts absolute values under the current root; it
+  // must leave relative, out-of-root and tampered values byte-identical.
+  const bool repairOnly = mode == PathConversionMode::RepairV2;
 
   std::string localError;
   auto update = tracks_.prepare(
@@ -605,14 +657,33 @@ bool Library::convertTrackPathsLocked(const std::string& root,
   // Each batch's SELECT is finalized before its UPDATEs run, so SQLite never
   // reads and writes the same table through one statement, and the whole pass
   // stays inside the caller's transaction.
+  //
+  // v2 repair only ever touches absolute spellings, so it filters the scan to
+  // rows that look absolute (POSIX '/', Windows drive 'X:', UNC '\'). On a
+  // healthy v2 library the pass therefore returns no rows and writes nothing,
+  // which keeps the repair cheap enough to run on every open.
+  std::string selectSql =
+      "SELECT id, file_path, cover_path, lrc_path FROM tracks WHERE id > ?";
+  if (repairOnly) {
+    const auto absolutePredicate = [](const char* column) {
+      const std::string c(column);
+      // char(92) is a single backslash (a SQL string does not process C
+      // escapes); a drive prefix is a letter followed by ':'.
+      return "(" + c + " IS NOT NULL AND (substr(" + c + ",1,1) = '/' OR substr(" +
+             c + ",1,1) = char(92) OR (length(" + c + ") > 2 AND substr(" +
+             c + ",2,1) = ':')))";
+    };
+    selectSql += " AND (" + absolutePredicate("file_path") + " OR " +
+                 absolutePredicate("cover_path") + " OR " +
+                 absolutePredicate("lrc_path") + ")";
+  }
+  selectSql += " ORDER BY id LIMIT ?";
   constexpr int64_t kBatchRows = 512;
   int64_t lastId = 0;
   bool exhausted = false;
   while (!exhausted) {
     const Json rows = queryAll(
-        tracks_,
-        "SELECT id, file_path, cover_path, lrc_path FROM tracks"
-        " WHERE id > ? ORDER BY id LIMIT ?",
+        tracks_, selectSql,
         {Json::integer(lastId), Json::integer(kBatchRows)});
     if (!rows.isArray() || rows.size() == 0) break;
     if (static_cast<int64_t>(rows.size()) < kBatchRows) exhausted = true;
@@ -626,9 +697,18 @@ bool Library::convertTrackPathsLocked(const std::string& root,
       if (!row["file_path"].isString()) continue;
       const std::string storedFile = row["file_path"].asString();
 
-      // ── file_path: absolute -> relative, outside/tampered -> "" (missing).
+      // ── file_path: absolute -> relative (legacy: outside/tampered -> "").
       std::string nextFile = storedFile;
-      if (!storedFile.empty()) {
+      if (repairOnly) {
+        // Already stamped v2 by the broken build: only an absolute value that
+        // resolves under the CURRENT library is ours to convert. Everything
+        // else stays exactly as found (a v2 file is not reinterpreted).
+        if (!storedFile.empty() && isAbsoluteForStyle(storedFile, style)) {
+          const std::string converted =
+              paths::toStoredRelative(normalizedRoot, storedFile, style);
+          if (!converted.empty()) nextFile = converted;
+        }
+      } else if (!storedFile.empty()) {
         if (isAbsoluteForStyle(storedFile, style)) {
           nextFile = paths::toStoredRelative(normalizedRoot, storedFile, style);
           if (nextFile.empty()) {
@@ -673,6 +753,16 @@ bool Library::convertTrackPathsLocked(const std::string& root,
                                        bool* changed) -> Json {
         if (!value.isString()) return value;  // NULL (or a foreign type) stays
         const std::string stored = value.asString();
+        if (repairOnly) {
+          // v2 repair: leave empty/relative/foreign spellings alone; only an
+          // absolute value that resolves under this library becomes relative.
+          if (stored.empty() || !isAbsoluteForStyle(stored, style)) return value;
+          const std::string converted =
+              paths::toStoredRelative(normalizedRoot, stored, style);
+          if (converted.empty()) return value;  // outside the root: untouched
+          *changed = true;
+          return Json::string(converted);
+        }
         if (stored.empty()) {
           *changed = true;
           return Json();
@@ -721,10 +811,19 @@ bool Library::convertTrackPathsLocked(const std::string& root,
     }
   }
 
-  log::line("db", "tracks.db migration: " + std::to_string(rewritten) +
-                      " rows rewritten, " + std::to_string(missing) +
-                      " missing paths, " + std::to_string(conflicts) +
-                      " path conflicts");
+  if (repairOnly) {
+    // A healthy v2 library finds nothing to repair; stay quiet for it.
+    if (rewritten != 0 || conflicts != 0) {
+      log::line("db", "tracks.db v2 repair: " + std::to_string(rewritten) +
+                          " absolute path row(s) converted to library-relative (" +
+                          std::to_string(conflicts) + " conflict(s) left untouched)");
+    }
+  } else {
+    log::line("db", "tracks.db migration: " + std::to_string(rewritten) +
+                        " rows rewritten, " + std::to_string(missing) +
+                        " missing paths, " + std::to_string(conflicts) +
+                        " path conflicts");
+  }
   return true;
 }
 
@@ -738,22 +837,39 @@ bool Library::migrateStoredPathsLocked(const std::string& root,
   Db::Transaction tx(tracks_);
   if (!tx.begin(error)) return false;
   std::string localError;
-  if (!convertTrackPathsLocked(root, style, &localError)) {
+  if (!convertTrackPathsLocked(root, style, PathConversionMode::LegacyV1,
+                               &localError)) {
     tx.rollback();
     if (error != nullptr) *error = "tracks path migration failed: " + localError;
     return false;
   }
-  // Stamping the version inside the same transaction makes the migration
-  // all-or-nothing: a crash either leaves v1 with absolute rows (migrated
-  // again next launch) or v2 with relative rows. schema::kVersion is v2 today;
-  // a future version must extend this into a proper migration chain.
-  if (!schema::setUserVersion(tracks_, schema::kVersion, &localError)) {
+  // No version stamp here: openTracksLocked() lets schema::applyTracks() stamp
+  // kVersion only after the column reconcile and this conversion both
+  // succeeded. The conversion is idempotent, so a crash between the commit and
+  // the stamp is safe — the next launch sees the old version and runs it again
+  // (already-relative rows are skipped).
+  if (!tx.commit(error)) return false;
+  log::line("db", "tracks.db schema v1 -> v2: path columns are library-relative");
+  return true;
+}
+
+bool Library::repairStoredPathsLocked(const std::string& root,
+                                      paths::Style style,
+                                      std::string* error) {
+  if (!tracks_.isOpen()) {
+    if (error != nullptr) *error = "tracks database not open";
+    return false;
+  }
+  Db::Transaction tx(tracks_);
+  if (!tx.begin(error)) return false;
+  std::string localError;
+  if (!convertTrackPathsLocked(root, style, PathConversionMode::RepairV2,
+                               &localError)) {
     tx.rollback();
-    if (error != nullptr) *error = "tracks path migration stamp failed: " + localError;
+    if (error != nullptr) *error = "tracks path repair failed: " + localError;
     return false;
   }
   if (!tx.commit(error)) return false;
-  log::line("db", "tracks.db schema v1 -> v2: path columns are library-relative");
   return true;
 }
 
@@ -883,7 +999,8 @@ bool Library::migrateLegacyTracksImpl() {
   // copied rows now live in the travelling tracks DB, so convert them to the
   // same library-relative form a fresh import writes (D6). This reuses the
   // exact v1 -> v2 conversion, inside the same transaction.
-  if (!convertTrackPathsLocked(libraryRoot_, pathStyle_, &error)) {
+  if (!convertTrackPathsLocked(libraryRoot_, pathStyle_,
+                               PathConversionMode::LegacyV1, &error)) {
     log::line("db", "migration path conversion failed: " + error);
     tx.rollback();
     return false;

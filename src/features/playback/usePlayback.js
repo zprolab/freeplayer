@@ -35,18 +35,26 @@ export function usePlayback() {
         // Queue index is the caller's job (handleNext/handlePrev/
         // playTrackFromList already dispatch it) — doing it here from a stale
         // closure would overwrite the index the caller just set.
+        if (!track) return;
+        // Publish the track BEFORE attempting to start it. PlaybackEngine.play()
+        // adopts the new track (its _track/_trackId fields are assigned) before
+        // it points the <audio> element at the file and awaits play(), so from
+        // here on the engine holds this track. Publishing up front keeps the
+        // player bar and library row aligned with what the engine actually has,
+        // including when the start rejects: the old code dispatched only on
+        // success, so a failed play left currentTrack showing the previous track
+        // forever while the engine had already moved on. SET_CURRENT_TRACK also
+        // clears a stale playback error from an earlier failure; the catch below
+        // republishes the new one.
+        dispatch({ type: 'SET_CURRENT_TRACK', payload: track });
         try {
           await engine.play(track);
-          // The engine owns the audio element; which track is "current" is UI
-          // state, so it is published here. Dropping this in the UI/engine split
-          // left currentTrack stale — the player bar and the library row kept
-          // showing the previously selected track while audio had moved on.
-          dispatch({ type: 'SET_CURRENT_TRACK', payload: track });
         } catch (err) {
           console.error('Playback failed:', err);
           // The engine could not start this track at all (rejected play, missing
           // media). Surface it instead of leaving the transport UI in a fake
-          // "playing" state.
+          // "playing" state; currentTrack already points at the attempted track,
+          // which is the one the engine holds.
           dispatch({
             type: 'SET_PLAYBACK_ERROR',
             payload: {

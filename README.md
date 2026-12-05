@@ -40,7 +40,7 @@ core/                    唯一实现树 / 唯一 CMake 入口
 构建：
 
 - macOS：`cmake -S core -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/macos --target FreePlayerShell`，或直接 `pnpm run bundle` 生成 `build/macos/FreePlayer.app`
-- iPad / iPhone：XcodeGen（`core/src/platform/apple/project.yml`，引用同一 core 源码树 + iOS 平台层）
+- iPad / iPhone：XcodeGen（`core/project.yml`，引用同一 core 源码树 + iOS 平台层）
 - core 测试：`cmake -S core -B build/core -DFP_SANITIZERS=ON -DFP_BUILD_MACOS_APP=OFF && cmake --build build/core && ./build/core/fp_tests`
 - 无头冒烟：`pnpm run smoke:headless`
 

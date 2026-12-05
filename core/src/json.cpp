@@ -125,7 +125,7 @@ void dumpNumber(std::string& out, const Json& v) {
 class Parser {
  public:
   Parser(const char* data, size_t len, std::string* error)
-      : p_(data), end_(data + len), error_(error) {}
+      : p_(data), end_(data + len), start_(data), error_(error) {}
 
   bool parse(Json* out) {
     skipWs();
@@ -138,18 +138,16 @@ class Parser {
  private:
   bool fail(const char* message) {
     if (error_ && error_->empty()) {
-      *error_ = std::string(message) + " at offset " +
-                std::to_string(static_cast<long long>(p_ - start())) + "";
-      // Offset relative to the beginning of the buffer.
-      if (start_ != nullptr) {
-        *error_ = std::string(message) + " at offset " +
-                  std::to_string(static_cast<long long>(p_ - start_));
-      }
+      // Offset relative to the beginning of the buffer. Guarded: subtracting a
+      // null pointer is undefined behaviour, and a Parser built without a
+      // buffer (or by a future caller that leaves start_ null) must still
+      // produce a sane message instead of shifting a null pointer.
+      const long long offset =
+          start_ != nullptr ? static_cast<long long>(p_ - start_) : 0LL;
+      *error_ = std::string(message) + " at offset " + std::to_string(offset);
     }
     return false;
   }
-
-  const char* start() const { return start_; }
   void skipWs() {
     while (p_ < end_ && (*p_ == ' ' || *p_ == '\t' || *p_ == '\n' || *p_ == '\r')) ++p_;
   }

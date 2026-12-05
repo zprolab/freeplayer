@@ -274,6 +274,86 @@ describe('createLoader', () => {
     const unknownReply = worker.sent.find((m) => m.type === 'apiResult' && m.seq === 3);
     expect(unknownReply.error).toMatch(/unknown api method/);
   });
+  it('worker path: a hung host api call replies with a timeout error instead of hanging', async () => {
+    const { loader, files, deps } = makeLoader({ apiCallTimeoutMs: 20 });
+    captureBlobs();
+    files['main.js'] = 'export function activate(api){ return {} }';
+    // Host bridge that never settles (e.g. a native round-trip that is lost).
+    deps.createApi.mockReturnValue({ http: { getJson: () => new Promise(() => {}) } });
+    const entry = {
+      manifest: { main: 'main.js', provides: {}, permissions: ['http'] },
+      granted: ['http'],
+      builtin: false,
+    };
+    const { worker } = await activateUserPlugin(loader, entry, { hooks: [] });
+
+    worker.emit({ type: 'apiCall', seq: 11, method: 'http.getJson', args: ['https://x'] });
+    await new Promise((r) => setTimeout(r, 50));
+    const reply = worker.sent.find((m) => m.type === 'apiResult' && m.seq === 11);
+    expect(reply).toBeTruthy();
+    expect(reply.error).toMatch(/api call timeout: http\.getJson/);
+  });
+
+  it('worker path: a non-cloneable api result replies with an error instead of hanging', async () => {
+    const { loader, files, deps } = makeLoader();
+    captureBlobs();
+    files['main.js'] = 'export function activate(api){ return {} }';
+    // Host result that postMessage cannot structured-clone (a DOM-ish object).
+    deps.createApi.mockReturnValue({ player: { getState: () => ({ audioElement: {} }) } });
+    const entry = {
+      manifest: { main: 'main.js', provides: {}, permissions: ['player:read'] },
+      granted: ['player:read'],
+      builtin: false,
+    };
+    const { worker } = await activateUserPlugin(loader, entry, { hooks: [] });
+
+    const originalPost = worker.postMessage.bind(worker);
+    let attempts = 0;
+    worker.postMessage = (msg) => {
+      if (msg.type === 'apiResult') {
+        attempts += 1;
+        if (attempts === 1) {
+          const err = new Error('could not be cloned');
+          err.name = 'DataCloneError';
+          throw err;
+        }
+      }
+      return originalPost(msg);
+    };
+
+    worker.emit({ type: 'apiCall', seq: 12, method: 'player.getState', args: [] });
+    await new Promise((r) => setTimeout(r, 0));
+
+    // The first (non-cloneable) reply threw inside postMessage; the loader must
+    // retry with an error reply so the worker-side promise settles.
+    const replies = worker.sent.filter((m) => m.type === 'apiResult' && m.seq === 12);
+    expect(replies).toHaveLength(1);
+    expect(replies[0].error).toMatch(/api result not transferable/);
+    expect(attempts).toBe(2);
+  });
+
+  it('worker path: a hung hook terminates the worker and rejects pending waits', async () => {
+    const { loader, files } = makeLoader({ hookTimeoutMs: 20 });
+    captureBlobs();
+    files['main.js'] = 'export function activate(api){ return {} }';
+    const entry = {
+      manifest: { main: 'main.js', provides: { lyrics: true }, permissions: [] },
+      builtin: false,
+    };
+    const { worker, res } = await activateUserPlugin(loader, entry, { hooks: ['fetchLyrics'] });
+    const onCrash = vi.fn();
+    res.onCrash(onCrash);
+
+    const first = res.hooks.fetchLyrics({});
+    const second = res.hooks.fetchLyrics({});
+    await expect(first).rejects.toThrow(/hook timeout/);
+    await expect(second).rejects.toThrow(/terminated/);
+    expect(worker.terminated).toBe(true);
+    expect(onCrash).toHaveBeenCalledWith('hook timeout');
+    // No hook wait may be left pending after the worker is terminated.
+    expect(worker.sent.filter((m) => m.type === 'invokeHook')).toHaveLength(2);
+  });
+
   it('worker path: event subscriptions are gated and forwarded, then released on deactivate', async () => {
     const { loader, files, deps } = makeLoader();
     captureBlobs();

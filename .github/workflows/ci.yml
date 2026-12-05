@@ -3,6 +3,9 @@ name: CI
 on:
   push:
     branches: [master]
+    # Tags run the gates too: release.yml only publishes, and a v* tag used to
+    # bypass lint/test entirely (ci.yml did not trigger on tags).
+    tags: ['v*']
   pull_request:
 
 concurrency:
@@ -118,3 +121,40 @@ jobs:
       # name and falls back to any available iPad simulator, which is what keeps
       # it working across runner Xcode versions.
       - run: pnpm test:simulator:unit
+
+  # ── headless end-to-end smoke (Chromium transport) ──
+  # `pnpm smoke:headless` existed but nothing ran it in CI. It is the only test
+  # that exercises the page bundle, the bridge shim, the C++ core, SQLite, the
+  # import pipeline and <audio> over HTTP range requests together, so without it
+  # the transport could break without a single red check.
+  smoke:
+    name: Headless smoke (linux)
+    runs-on: ubuntu-latest
+    # A smoke failure is a release blocker, never advisory.
+    continue-on-error: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build web bundle
+        run: pnpm build
+      - name: Build headless devhost
+        # Ubuntu runners ship neither Ninja nor the SQLite headers. Both are
+        # needed by core/CMakeLists.txt (find_package(SQLite3)); installing
+        # them explicitly keeps this independent of the runner image.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libsqlite3-dev
+          cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DFP_BUILD_MACOS_APP=OFF -DFP_BUILD_TESTS=OFF
+          cmake --build build/core --target fp_devhost
+      - name: Headless smoke
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: pnpm smoke:headless

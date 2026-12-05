@@ -1,23 +1,75 @@
 import { formatTime } from '@/utils/format.js';
 import CoverArt from '@/features/playback/ui/CoverArt.jsx';
 
+// Keyboard seek step (matches the 5s granularity users expect from a media bar).
+const SEEK_STEP_SECONDS = 5;
+
+// mm:ss for aria-valuetext. The visible clock uses formatTime() (m:ss), but a
+// screen reader reads the value text verbatim, so it gets the conventional
+// mm:ss form instead of "1:05".
+function formatAriaTime(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export default function PlayerBar({
   currentTrack, isPlaying, currentTime, duration,
   onTogglePlay, onNext, onPrev, onSeek, volume, onVolumeChange,
   playMode, onPlayModeChange, eqEnabled, onOpenEq,
 }) {
-  const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+  // The slider contract needs a finite 0..max range even before metadata loads
+  // (duration starts at 0 / can arrive as NaN), and aria-valuenow must stay
+  // inside it or assistive tech announces an invalid value.
+  const seekableDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const seekPosition = Math.min(
+    Math.max(Number.isFinite(currentTime) ? currentTime : 0, 0),
+    seekableDuration,
+  );
+  const progress = seekableDuration > 0 ? (seekPosition / seekableDuration) * 100 : 0;
+
+  const seekTo = (time) => {
+    onSeek(Math.min(Math.max(time, 0), seekableDuration));
+  };
 
   const handleProgressClick = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return; // hidden/zero-width track: no meaningful ratio
     const ratio = (e.clientX - rect.left) / rect.width;
-    onSeek(ratio * duration);
+    seekTo(Math.min(Math.max(ratio, 0), 1) * seekableDuration);
+  };
+
+  const handleProgressKeyDown = (e) => {
+    let next;
+    switch (e.key) {
+      case 'ArrowLeft': next = seekPosition - SEEK_STEP_SECONDS; break;
+      case 'ArrowRight': next = seekPosition + SEEK_STEP_SECONDS; break;
+      case 'Home': next = 0; break;
+      case 'End': next = seekableDuration; break;
+      default: return; // leave every other key (tab, space, media keys) alone
+    }
+    e.preventDefault();
+    seekTo(next);
   };
 
   return (
     <footer className={`player-bar ${currentTrack ? 'player-bar--active' : ''}`}>
-      {/* Progress bar thin line at top of player */}
-      <div className="player-progress-track" onClick={handleProgressClick}>
+      {/* Progress bar thin line at top of player. It is a real slider: the 3px
+          line stays the visual, while the track is focusable/seekable by
+          keyboard and gets an enlarged (invisible) pointer target in CSS. */}
+      <div
+        className="player-progress-track"
+        role="slider"
+        tabIndex={0}
+        aria-label="Seek"
+        aria-valuemin={0}
+        aria-valuemax={seekableDuration}
+        aria-valuenow={seekPosition}
+        aria-valuetext={`${formatAriaTime(seekPosition)} / ${formatAriaTime(seekableDuration)}`}
+        onClick={handleProgressClick}
+        onKeyDown={handleProgressKeyDown}
+      >
         <div className="player-progress-fill" style={{ width: `${progress}%` }} />
         <div className="player-progress-thumb" style={{ left: `${progress}%` }} />
       </div>

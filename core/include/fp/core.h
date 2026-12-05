@@ -197,7 +197,8 @@ int fp_core_navigation_allowed(const char* url, const char* main_url,
 void fp_core_diagnostic_channel(const char* channel, const char* message);
 
 /* Decode text bytes with the installed host text decoder (same encoding chain
- * as getLrc). Returns the UTF-8 byte count written, or -1 when unavailable. */
+ * as getLrc). Returns the UTF-8 byte count written, or -1 when unavailable or
+ * when `out_cap` is too small (fp_core_last_error explains which). */
 int fp_core_decode_text(const char* bytes, size_t len, char* out, size_t out_cap);
 
 /* Append one host-side diagnostics line through the same writer/rotation the
@@ -208,7 +209,9 @@ void fp_core_diagnostic(const char* message);
 /* Synchronous invocation for host glue code (platform dialogs need to read a
  * setting or record a sidecar path without a promise). Works only for methods
  * the core handles synchronously; returns 1 and writes the reply JSON, or 0
- * when the method is asynchronous/unknown. */
+ * when the method is asynchronous/unknown or the output buffer is too small
+ * (fp_core_last_error explains which; a truncated JSON reply is never reported
+ * as success). */
 int fp_core_invoke_sync(const char* method, const char* args_json,
                         char* out_json, size_t out_cap);
 

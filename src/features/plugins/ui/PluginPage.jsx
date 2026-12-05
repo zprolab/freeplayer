@@ -2,6 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { ToggleSwitch } from '@/ui/components/index.js';
 import { Button } from '@/ui/components/index.js';
 import { sanitizeSvgIcon } from '@/plugins/svgIcon.js';
+import {
+  createPermissionFlow, isNeverEnabled, nextGrantSet,
+} from '@/plugins/permissions.js';
 import { orderPlugins } from '@/features/plugins/order.js';
 import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill.js';
 import * as client from '@/core/client.js';
@@ -125,12 +128,10 @@ export default function PluginPage({ registry, meta, tracks }) {
     client.diagnostics.path().then(setDiagnosticsPath).catch(() => {});
   }, [openDetail]);
 
-  // "Never enabled" — the grants-dialog condition. Independent of seen: a
-  // viewed-but-never-enabled plugin must still get the grants dialog.
-  const neverEnabled = (p) => !p.perms.enabled && p.perms.granted.length === 0;
   // NEW badge/banner: never enabled AND not viewed yet. seenLoaded gates the
   // derivation so a remount doesn't flash the banner before settings load.
-  const isNew = (p) => neverEnabled(p) && seenLoaded && !seen[p.id];
+  // isNeverEnabled is the same predicate the enable/consent flow uses.
+  const isNew = (p) => isNeverEnabled(p) && seenLoaded && !seen[p.id];
 
   // Persisted per plugin (plugin_seen_<id>): opening the detail marks it seen,
   // otherwise the banner reappears on every page switch (settings are the
@@ -183,6 +184,26 @@ export default function PluginPage({ registry, meta, tracks }) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  // All enable/disable side effects in one place. Permission-checkbox edits on
+  // a disabled plugin route through this same flow (consent dialog on first
+  // enable), so ticking a checkbox can never silently persist `enabled: true`.
+  const flow = createPermissionFlow({
+    enable: async (id, grants) => {
+      await registry.enable(id, grants);
+      if (id === 'diagnostics-log') await client.diagnostics.enable(true);
+      await refresh();
+    },
+    disable: async (id) => {
+      await registry.disable(id);
+      if (id === 'diagnostics-log') await client.diagnostics.enable(false);
+      await refresh();
+    },
+    requestConsent: (plugin, grants) => {
+      setPendingPlugin(plugin);
+      setPendingGrants(grants);
+    },
+  });
+
   // 后端下拉初始化：读取已存 meta.lyricsBackend / meta.coverBackend /
   // meta.metadataBackend，与 metadataRegistry.backendFor 的取值保持一致
   // （未加载/无存值时回落默认）。
@@ -211,33 +232,7 @@ export default function PluginPage({ registry, meta, tracks }) {
 
   async function handleToggle(p, enabled) {
     try {
-      if (enabled) {
-        if (neverEnabled(p)) {
-          // Default: read-level grants only. http is deliberately NOT
-          // pre-checked — an http grant can reach external services, so
-          // the user should opt in explicitly after reviewing what the plugin
-          // is for. Providers additionally need metadata:write — the host
-          // persists their hook results on their behalf, so the write grant
-          // is required for them to function.
-          const defaults = (p.manifest.permissions || []).filter((x) => x.endsWith(':read'));
-          if ((p.manifest.provides?.lyrics || p.manifest.provides?.cover)
-              && (p.manifest.permissions || []).includes('metadata:write')
-              && !defaults.includes('metadata:write')) {
-            defaults.push('metadata:write');
-          }
-          setPendingPlugin(p);
-          setPendingGrants(defaults);
-          return;
-        }
-        // 重新启用：保留既有 granted（disable 不清空），避免静默降权
-        await registry.enable(p.id, p.perms.granted);
-      } else {
-        await registry.disable(p.id);
-      }
-      if (p.id === 'diagnostics-log') {
-        await client.diagnostics.enable(enabled);
-      }
-      await refresh();
+      await flow.toggleEnabled(p, enabled);
     } catch (err) {
       console.warn(`[plugins] toggle ${p.id}:`, err.message || err);
     }
@@ -245,26 +240,20 @@ export default function PluginPage({ registry, meta, tracks }) {
 
   async function confirmEnable() {
     try {
-      await registry.enable(pendingPlugin.id, pendingGrants);
-      if (pendingPlugin.id === 'diagnostics-log') {
-        await client.diagnostics.enable(true);
-      }
+      await flow.confirmConsent(pendingPlugin, pendingGrants);
       setOpenDetail(pendingPlugin.id); setDetailTab('settings');
       setPendingPlugin(null);
-      await refresh();
     } catch (err) {
       console.warn(`[plugins] enable ${pendingPlugin?.id}:`, err.message || err);
     }
   }
 
+  // Permission-tab checkbox. The flow decides whether this is a live grant
+  // update (plugin on) or an enable/consent action (plugin off) — a disabled
+  // plugin's checkbox must never call registry.enable directly.
   async function updateGrants(p, perm, on) {
     try {
-      const [domain, level] = perm.split(':');
-      let next = on ? [...p.perms.granted, perm] : p.perms.granted.filter((x) => x !== perm);
-      if (on && level === 'write' && !next.includes(`${domain}:read`)) next = [...next, `${domain}:read`];
-      if (!on && level === 'read') next = next.filter((x) => x !== `${domain}:write`);
-      await registry.enable(p.id, next);
-      await refresh();
+      await flow.toggleGrant(p, perm, on);
     } catch (err) {
       console.warn(`[plugins] grants ${p.id}:`, err.message || err);
     }
@@ -351,14 +340,7 @@ export default function PluginPage({ registry, meta, tracks }) {
                   <input
                     type="checkbox"
                     checked={pendingGrants.includes(perm)}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      const [domain, level] = perm.split(':');
-                      let next = on ? [...pendingGrants, perm] : pendingGrants.filter((x) => x !== perm);
-                      if (on && level === 'write' && !next.includes(`${domain}:read`)) next = [...next, `${domain}:read`];
-                      if (!on && level === 'read') next = next.filter((x) => x !== `${domain}:write`);
-                      setPendingGrants(next);
-                    }}
+                    onChange={(e) => setPendingGrants((grants) => nextGrantSet(grants, perm, e.target.checked))}
                   />
                   <span className="perm-name">{perm}</span>
                   <span className="perm-desc">{permDesc(perm)}</span>
