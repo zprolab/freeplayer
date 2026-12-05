@@ -1,8 +1,8 @@
 import { useRef, useEffect, useCallback } from 'react';
 import { audioEngine } from '@/features/playback/audio.js';
-import { monoFontStack } from '@/utils/fonts.js';
-import { pushSpectrogramFrame } from '@/utils/spectrogram.js';
-import { waveformWindow, WAVEFORM_WINDOW_SAMPLES } from '@/utils/waveform.js';
+import { monoFontStack } from '@/utils/fonts';
+import { pushSpectrogramFrame } from '@/utils/spectrogram';
+import { waveformWindow, WAVEFORM_WINDOW_SAMPLES } from '@/utils/waveform';
 import { useVisualizerQuality } from '@/features/preferences/useVisualizerQuality.js';
 
 // ── Constants ──

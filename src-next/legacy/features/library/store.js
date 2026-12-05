@@ -12,7 +12,7 @@
 // those two drift, the same list appears in two different orders depending on
 // which screen you opened — so they are documented together here.
 
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 /**
  * Sort keys the host accepts for the library query.

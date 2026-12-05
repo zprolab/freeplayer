@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Button, Modal } from '@/ui/components/index.js';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 import {
   chunkFiles,
   mergeImportResults,

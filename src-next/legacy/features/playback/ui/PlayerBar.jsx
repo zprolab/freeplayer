@@ -1,4 +1,4 @@
-import { formatTime } from '@/utils/format.js';
+import { formatTime } from '@/utils/format';
 import CoverArt from '@/features/playback/ui/CoverArt.jsx';
 
 // Keyboard seek step (matches the 5s granularity users expect from a media bar).

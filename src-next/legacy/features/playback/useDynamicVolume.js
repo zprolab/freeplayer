@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayer } from '@/app/PlayerProvider.jsx';
-import * as client from '@/core/client.js';
-import { KEYS, asBool, boolToStored } from '@/core/settings.js';
+import * as client from '@/core/client';
+import { KEYS, asBool, boolToStored } from '@/core/settings';
 import {
   DEFAULT_TARGET_DB, clampTargetDb, parseTargetDb, measuredPercent,
   normalizeLoudnessStatus,

@@ -28,8 +28,8 @@ import { createLoader } from '@/plugins/loader.js';
 import { createPluginApi, projectPlayerState, projectPlayerTrack } from '@/plugins/api.js';
 import { createEventBus } from '@/plugins/hooks.js';
 import { IconButton } from '@/ui/components/index.js';
-import * as client from '@/core/client.js';
-import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings.js';
+import * as client from '@/core/client';
+import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings';
 
 // Plugin runtime singleton: registry + metadata registry assembled lazily on
 // first use. The player/audio/events deps it receives are a STABLE live object

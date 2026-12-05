@@ -34,7 +34,7 @@ const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 const shim = read('core/bridge/fp-shim.js');
 const swift = read('core/src/platform/apple/shared/BridgeShim.swift');
-const client = read('src-next/legacy/core/client.js');
+const client = read('src-next/legacy/core/client.ts');
 
 // ── parsers ──────────────────────────────────────────────────────────────────
 

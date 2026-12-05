@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getCachedCover, setCachedCover } from '@/features/lyrics/coverCache.js';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 export function useCoverArt(track) {
   const [coverUrl, setCoverUrl] = useState(null);

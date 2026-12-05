@@ -18,11 +18,13 @@ export const WAVEFORM_WINDOW_SAMPLES = 2048;
  * getByteTimeDomainData filled. Windows larger than the buffer are clamped so
  * a hypothetical smaller FFT cannot index out of range.
  */
-export function waveformWindow(totalSamples, windowSamples = WAVEFORM_WINDOW_SAMPLES) {
+export function waveformWindow(
+  totalSamples: number,
+  windowSamples: number = WAVEFORM_WINDOW_SAMPLES,
+): { offset: number; length: number } {
   const total = Number.isFinite(totalSamples) && totalSamples > 0 ? Math.floor(totalSamples) : 0;
-  const wanted = Number.isFinite(windowSamples) && windowSamples > 0
-    ? Math.floor(windowSamples)
-    : WAVEFORM_WINDOW_SAMPLES;
+  const wanted =
+    Number.isFinite(windowSamples) && windowSamples > 0 ? Math.floor(windowSamples) : WAVEFORM_WINDOW_SAMPLES;
   const length = Math.min(total, wanted);
   return { offset: total - length, length };
 }

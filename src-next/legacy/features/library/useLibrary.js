@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { usePlayer } from '@/app/PlayerProvider.jsx';
-import { applyMonoFont } from '@/utils/fonts.js';
-import * as client from '@/core/client.js';
-import { KEYS } from '@/core/settings.js';
+import { applyMonoFont } from '@/utils/fonts';
+import * as client from '@/core/client';
+import { KEYS } from '@/core/settings';
 import { fetchTracks } from '@/features/library/store.js';
 
 export function useLibrary() {

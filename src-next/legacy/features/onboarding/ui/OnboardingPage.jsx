@@ -3,7 +3,7 @@ import licenseText from '@root/LICENSE?raw';
 import logoUrl from '@assets/logo.svg';
 import { Button } from '@/ui/components/index.js';
 import { canAdvance, nextStep, prevStep, ONBOARDING_STEPS } from '@/core/onboardingSteps.js';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 const STEP_LABELS = {
   welcome: 'Welcome', license: 'License', privacy: 'Privacy', library: 'Library',

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { usePlayer } from '@/app/PlayerProvider.jsx';
 import { computeNextIndex, computePrevIndex, buildShuffleOrder } from '@/features/playback/queue.js';
 import { getPlaybackEngine } from '@/features/playback/engine.js';
-import * as client from '@/core/client.js';
-import { KEYS } from '@/core/settings.js';
+import * as client from '@/core/client';
+import { KEYS } from '@/core/settings';
 
 // React adapter over PlaybackEngine.
 //

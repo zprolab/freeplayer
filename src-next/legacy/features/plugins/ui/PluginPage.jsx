@@ -7,8 +7,8 @@ import {
 } from '@/plugins/permissions.js';
 import { orderPlugins } from '@/features/plugins/order.js';
 import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill.js';
-import * as client from '@/core/client.js';
-import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings.js';
+import * as client from '@/core/client';
+import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings';
 
 
 const PERM_DESC = {

@@ -75,7 +75,7 @@ describe('component references resolve', () => {
         // it is a loader directive, not part of the path on disk.
         const spec = m[1].split('?')[0];
         const base = join(dirname(file), spec);
-        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}/index.js`, `${base}/index.jsx`]
+        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}.ts`, `${base}.tsx`, `${base}/index.js`, `${base}/index.jsx`, `${base}/index.ts`, `${base}/index.tsx`]
           .some((candidate) => existsSync(candidate));
         if (hit) continue;
         const line = src.slice(0, m.index).split('\n').length;
@@ -102,7 +102,7 @@ describe('component references resolve', () => {
         const [, prefix, rest] = m;
         const base = aliases[prefix] ? join(aliases[prefix], rest.split('?')[0]) : null;
         if (!base) { problems.push(`unknown alias '${prefix}'`); continue; }
-        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}/index.js`, `${base}/index.jsx`]
+        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}.ts`, `${base}.tsx`, `${base}/index.js`, `${base}/index.jsx`, `${base}/index.ts`, `${base}/index.tsx`]
           .some((candidate) => existsSync(candidate));
         if (hit) continue;
         const line = src.slice(0, m.index).split('\n').length;

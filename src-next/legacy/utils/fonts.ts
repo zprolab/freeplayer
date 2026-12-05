@@ -6,7 +6,7 @@
 
 let currentMono = '';
 
-export function applyMonoFont(family) {
+export function applyMonoFont(family?: unknown): void {
   const f = typeof family === 'string' && family.trim() ? family.trim() : '';
   currentMono = f;
   if (typeof document !== 'undefined' && document.documentElement) {
@@ -16,6 +16,6 @@ export function applyMonoFont(family) {
 
 // Returns the active family quoted for canvas font strings
 // (multi-word names need quotes), falling back to `monospace`.
-export function monoFontStack() {
+export function monoFontStack(): string {
   return currentMono ? `"${currentMono}"` : 'monospace';
 }

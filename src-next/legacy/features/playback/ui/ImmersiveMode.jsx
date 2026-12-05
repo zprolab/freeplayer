@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { parseLRC } from '@/features/lyrics/lrc.js';
-import { formatTime } from '@/utils/format.js';
+import { formatTime } from '@/utils/format';
 import { useActiveLineScroll } from '@/features/lyrics/useActiveLineScroll.js';
 import { accentFor, cssRgb } from '@/features/playback/ambientColor.js';
 

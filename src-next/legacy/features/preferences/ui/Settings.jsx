@@ -2,12 +2,12 @@ import { useState, useEffect, memo } from 'react';
 import { ToggleSwitch, SegmentedControl } from '@/ui/components/index.js';
 import { useTraySettings } from '@/features/preferences/useTraySettings.js';
 import { Button } from '@/ui/components/index.js';
-import { applyMonoFont } from '@/utils/fonts.js';
+import { applyMonoFont } from '@/utils/fonts';
 import logoUrl from '@assets/logo.svg';
 import licenseText from '@root/LICENSE?raw';
 import noticesText from '@root/THIRD-PARTY-NOTICES.txt?raw';
-import * as client from '@/core/client.js';
-import { KEYS } from '@/core/settings.js';
+import * as client from '@/core/client';
+import { KEYS } from '@/core/settings';
 import { TARGET_MIN_DB, TARGET_MAX_DB, TARGET_STEP_DB, formatLufs } from '@/features/playback/loudness.js';
 
 // Injected at build time by vite.config.js (define): <pkg.version> on tag

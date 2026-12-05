@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react';
 import { usePlayer } from '@/app/PlayerProvider.jsx';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 export function usePlaylists() {
   const { state, dispatch } = usePlayer();

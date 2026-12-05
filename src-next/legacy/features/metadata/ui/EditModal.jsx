@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Button, Modal } from '@/ui/components/index.js';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 export default function EditModal({ track, onClose, onSaved }) {
   const [title, setTitle] = useState(track.title || '');

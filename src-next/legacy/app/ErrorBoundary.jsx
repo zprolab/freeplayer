@@ -1,6 +1,6 @@
 import { Component } from 'react';
 import { Button } from '@/ui/components/index.js';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 // Last-resort guard around the app shell.
 //

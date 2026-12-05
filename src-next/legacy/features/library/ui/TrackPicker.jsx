@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { formatTime } from '@/utils/format.js';
+import { formatTime } from '@/utils/format';
 import { Button } from '@/ui/components/index.js';
 
 export default function TrackPicker({ tracks, selectedIds, onToggle, onSelectAll, onDeselectAll }) {

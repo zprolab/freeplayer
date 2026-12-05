@@ -3,7 +3,7 @@ import WaveformVisualizer from '@/features/playback/ui/WaveformVisualizer.jsx';
 import LyricsDisplay from '@/features/lyrics/ui/LyricsDisplay.jsx';
 import ImmersiveMode from '@/features/playback/ui/ImmersiveMode.jsx';
 import CoverArt from '@/features/playback/ui/CoverArt.jsx';
-import { formatTime } from '@/utils/format.js';
+import { formatTime } from '@/utils/format';
 import { useCoverArt } from '@/features/lyrics/useCoverArt.js';
 import { invalidateCachedCover } from '@/features/lyrics/coverCache.js';
 import { sourceLabel, sourceKind } from '@/features/metadata/provenance.js';
@@ -11,7 +11,7 @@ import {
   DEFAULT_TARGET_DB, gainForTrack, formatGainDb, formatLufs, hasLoudnessMeasurement,
 } from '@/features/playback/loudness.js';
 import { fetchAndSaveLyrics, fetchAndSaveCover } from '@/features/metadata/metaPersistence.js';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 export default function NowPlaying({
   currentTrack, isPlaying, currentTime, duration,

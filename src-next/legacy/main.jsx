@@ -5,7 +5,7 @@ import ErrorBoundary from '@/app/ErrorBoundary.jsx';
 import OnboardingPage from '@/features/onboarding/ui/OnboardingPage.jsx';
 import { PlayerProvider } from '@/app/PlayerProvider.jsx';
 import './styles/index.css';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 const view = new URLSearchParams(window.location.search).get('view');

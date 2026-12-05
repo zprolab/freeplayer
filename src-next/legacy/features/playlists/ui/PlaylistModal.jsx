@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { usePlayer } from '@/app/PlayerProvider.jsx';
 import { Button, Modal } from '@/ui/components/index.js';
 import TrackPicker from '@/features/library/ui/TrackPicker.jsx';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSubmit }) {
   const { state } = usePlayer();

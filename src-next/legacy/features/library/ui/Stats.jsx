@@ -2,7 +2,7 @@ import { useState, useEffect, memo } from 'react';
 import { SegmentedControl } from '@/ui/components/index.js';
 import ExtendedStats from '@/features/library/ui/ExtendedStats.jsx';
 import { formatDuration, formatNumber } from '@/features/library/statsFormat.js';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 const RANK_OPTIONS = [
   { value: 'plays', label: 'Plays' },

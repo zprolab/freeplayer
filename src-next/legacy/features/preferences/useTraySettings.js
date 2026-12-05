@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import * as client from '@/core/client.js';
-import { KEYS, asBool } from '@/core/settings.js';
+import * as client from '@/core/client';
+import { KEYS, asBool } from '@/core/settings';
 
 const SAVE_FAILED = 'Could not save this setting — the change was not applied. Please try again.';
 

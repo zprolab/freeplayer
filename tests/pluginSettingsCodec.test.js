@@ -19,7 +19,7 @@ import {
   pluginSettingKey,
   readPluginSetting,
   writePluginSetting,
-} from '../src-next/legacy/core/settings.js';
+} from '../src-next/legacy/core/settings';
 
 const PLUGIN = 'musicbrainz-meta';
 

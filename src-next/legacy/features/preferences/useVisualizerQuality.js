@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { audioEngine } from '@/features/playback/audio.js';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 // ── Analysis quality tiers ──
 // One knob trades frequency resolution against time resolution (inversely

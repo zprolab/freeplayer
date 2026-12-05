@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect, memo } from 'react';
 import EditModal from '@/features/metadata/ui/EditModal.jsx';
 import PlaylistMenu from '@/features/playlists/ui/PlaylistMenu.jsx';
-import { formatTime } from '@/utils/format.js';
+import { formatTime } from '@/utils/format';
 import { IconButton } from '@/ui/components/index.js';
-import * as client from '@/core/client.js';
+import * as client from '@/core/client';
 
 const SORT_COLUMNS = [
   { key: 'title', label: 'Title', width: 'auto' },
