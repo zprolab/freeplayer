@@ -24,7 +24,7 @@ import { createMetadataRegistry } from '@/plugins/metadataRegistry';
 import { BUILTIN_PLUGINS } from '@/plugins/builtin/index';
 import diagnosticsManifest from '@/plugins/builtin/diagnostics/manifest.json';
 import * as diagnosticsMain from '@/plugins/builtin/diagnostics/main';
-import { createLoader } from '@/plugins/loader.js';
+import { createLoader } from '@/plugins/loader';
 import { createPluginApi, projectPlayerState, projectPlayerTrack } from '@/plugins/api';
 import { createEventBus } from '@/plugins/hooks';
 import { IconButton } from '@/ui/components/index';

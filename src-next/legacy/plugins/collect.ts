@@ -117,7 +117,7 @@ const anyDynamicRe = /((?:^|[^\w$.])\s*)import\(\s*/g;
 // 动态 import 参数必须是纯字符串字面量（允许转义），其后到 ) 只能有空白
 const literalArgRe = /^\s*(['"])(?:\\[\s\S]|(?!\1)[\s\S])*\1\s*\)/;
 
-export function rewriteModule(source: string, resolveImport: (spec: string) => { url: string }): string {
+export function rewriteModule(source: string, resolveImport: (spec: string) => { url: string } | null): string {
   const { clean, strings } = scanSource(source);
   const inString = (pos: number): boolean => strings.some(([s, e]) => pos >= s && pos < e);
 
