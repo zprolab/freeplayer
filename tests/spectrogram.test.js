@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pushSpectrogramFrame } from '../src/utils/spectrogram';
+import { pushSpectrogramFrame } from '../src-next/legacy/utils/spectrogram';
 
 describe('pushSpectrogramFrame', () => {
   it('creates a buffer on first call', () => {

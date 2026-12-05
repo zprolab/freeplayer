@@ -10,11 +10,11 @@ vi.mock('react', async (importOriginal) => {
   };
 });
 
-import { Button, IconButton } from '../src/ui/components/Button';
-import { SegmentedControl } from '../src/ui/components/SegmentedControl';
-import { ToggleSwitch } from '../src/ui/components/ToggleSwitch';
-import { ModalShell } from '../src/ui/components/Modal';
-import { TextField, Select } from '../src/ui/components/Field';
+import { Button, IconButton } from '../src-next/legacy/ui/components/Button';
+import { SegmentedControl } from '../src-next/legacy/ui/components/SegmentedControl';
+import { ToggleSwitch } from '../src-next/legacy/ui/components/ToggleSwitch';
+import { ModalShell } from '../src-next/legacy/ui/components/Modal';
+import { TextField, Select } from '../src-next/legacy/ui/components/Field';
 
 // The design system emits React elements; walking them as plain objects is
 // enough to assert the class contract and the accessibility attributes without

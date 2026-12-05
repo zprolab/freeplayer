@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateManifest, normalizePermissions, API_VERSION } from '../../src/plugins/manifest';
+import { validateManifest, normalizePermissions, API_VERSION } from '../../src-next/legacy/plugins/manifest';
 
 describe('normalizePermissions', () => {
   it('expands write to include same-domain read', () => {

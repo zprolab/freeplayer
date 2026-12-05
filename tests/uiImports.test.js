@@ -6,7 +6,7 @@ import { join, relative, dirname } from 'node:path';
 // whose identifier was never imported compiles fine and throws at runtime. That
 // happened during the design-system migration (Button used in two screens with
 // no import), so it is guarded here.
-const root = join(__dirname, '..', 'src');
+const root = join(__dirname, '..', 'src-next', 'legacy');
 
 function walk(dir) {
   return readdirSync(dir).flatMap((entry) => {
@@ -54,7 +54,7 @@ describe('component references resolve', () => {
   });
 
   it('the design-system entry point exports what screens import', async () => {
-    const ui = await import('../src/ui/components/index.js');
+    const ui = await import('../src-next/legacy/ui/components/index.js');
     for (const name of ['Button', 'IconButton', 'SegmentedControl', 'ToggleSwitch']) {
       expect(typeof ui[name], `${name} missing from src/ui/components`).toBe('function');
     }
@@ -91,8 +91,8 @@ describe('component references resolve', () => {
   it('every aliased import resolves to a file that exists', () => {
     const aliases = {
       '@/': `${root}/`,
-      '@assets/': join(root, '..', 'assets') + '/',
-      '@root/': join(root, '..') + '/',
+      '@assets/': join(root, '..', '..', 'assets') + '/',
+      '@root/': join(root, '..', '..') + '/',
     };
     const problems = [];
     for (const file of walk(root)) {

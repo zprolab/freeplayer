@@ -3,7 +3,7 @@ import {
   checkPermission, createPermissionProxy, loadPermissions, persistPermissions, clearPermissions,
   manifestIdentity, manifestFingerprint, createPermissionFlow, planGrantChange, nextGrantSet,
   isNeverEnabled, isPluginEnabled, consentDefaults,
-} from '../../src/plugins/permissions';
+} from '../../src-next/legacy/plugins/permissions';
 
 // Deterministic fake Web Crypto: the fingerprint only has to be stable, and
 // mocking it keeps these tests independent of the host's crypto implementation.

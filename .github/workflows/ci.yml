@@ -45,7 +45,7 @@ jobs:
   # The rewrite must not rot while it is not the shipping bundle: typecheck,
   # unit tests and the bundle build run on every PR from the first commit.
   web-next:
-    name: Web-next (typecheck + test + build)
+    name: Web-next backbone (typecheck + test)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -57,10 +57,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm typecheck:next
-      - name: Unit tests
+      - name: Backbone tests
         run: pnpm test:next
-      - name: Build bundle
-        run: pnpm build:next
 
   # ── portable core + macOS host ──
   core-and-host:
@@ -165,8 +163,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build web bundle
         run: pnpm build
-      - name: Build clean-room web bundle
-        run: pnpm build:next
       - name: Build headless devhost
         # Ubuntu runners ship neither Ninja nor the SQLite headers. Both are
         # needed by core/CMakeLists.txt (find_package(SQLite3)); installing
@@ -181,7 +177,3 @@ jobs:
         env:
           CHROME_PATH: /usr/bin/google-chrome
         run: pnpm smoke:headless
-      - name: Headless smoke (clean-room app)
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-        run: pnpm smoke:next

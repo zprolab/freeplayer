@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createRegistry } from '../../src/plugins/registry';
-import { createMetadataRegistry } from '../../src/plugins/metadataRegistry';
-import { sanitizeSvgIcon } from '../../src/plugins/svgIcon';
+import { createRegistry } from '../../src-next/legacy/plugins/registry';
+import { createMetadataRegistry } from '../../src-next/legacy/plugins/metadataRegistry';
+import { sanitizeSvgIcon } from '../../src-next/legacy/plugins/svgIcon';
 
 const MANIFEST = (id, extra = {}) => ({
   id, name: id, version: '1.0.0', main: 'main.js',

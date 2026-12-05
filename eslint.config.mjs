@@ -20,7 +20,7 @@ export default [
   js.configs.recommended,
 
   {
-    files: ['src/**/*.{js,jsx}', 'tests/**/*.{js,jsx}'],
+    files: ['src-next/legacy/**/*.{js,jsx}', 'tests/**/*.{js,jsx}'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -78,7 +78,7 @@ export default [
 
   {
     // __APP_VERSION__ is injected by vite's `define` (vite.config.js:28).
-    files: ['src/**/*.{js,jsx}'],
+    files: ['src-next/legacy/**/*.{js,jsx}'],
     languageOptions: { globals: { __APP_VERSION__: 'readonly' } },
   },
 

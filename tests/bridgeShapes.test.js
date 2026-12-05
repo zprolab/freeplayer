@@ -47,13 +47,13 @@ function collectFiles(dir, suffix) {
 
 /** Method names the client seam calls: `call('getTracks', …)`. */
 function clientCallMethods() {
-  const src = read('src/core/client.js');
+  const src = read('src-next/legacy/core/client.js');
   return new Set([...src.matchAll(/\bcall\('(\w+)'/g)].map((m) => m[1]));
 }
 
 /** Method names the client subscribes to: `on('control', 'onPlaybackControl', cb)`. */
 function clientSubscriptions() {
-  const src = read('src/core/client.js');
+  const src = read('src-next/legacy/core/client.js');
   const methods = new Set();
   for (const m of src.matchAll(/\bon\('[^']*',\s*'(\w+)'/g)) methods.add(m[1]);
   return methods;
@@ -132,7 +132,7 @@ describe('createPlaylist reply contract', () => {
   });
 
   it('client seam accepts only a positive integer rowid', () => {
-    const client = read('src/core/client.js');
+    const client = read('src-next/legacy/core/client.js');
     const create = client.slice(client.indexOf('async create(data)'), client.indexOf('rename:'));
     expect(create).toMatch(/typeof id !== 'number'/);
     expect(create).toMatch(/Number\.isInteger\(id\)/);
@@ -140,7 +140,7 @@ describe('createPlaylist reply contract', () => {
   });
 
   it('call site uses the resolved number instead of unpacking a dict', () => {
-    const src = read('src/features/playlists/usePlaylists.js');
+    const src = read('src-next/legacy/features/playlists/usePlaylists.js');
     expect(src).toMatch(/const playlistId = await client\.playlists\.create\(/);
     expect(src).not.toMatch(/lastInsertRowid/);
     expect(src).not.toMatch(/result\.id/);
@@ -153,7 +153,7 @@ describe('createPlaylist reply contract', () => {
   });
 
   it('the seam rejects a dict reply end-to-end and passes a number through', async () => {
-    const client = await import('../src/core/client.js');
+    const client = await import('../src-next/legacy/core/client.js');
     const original = window.freeplayer.createPlaylist;
     try {
       window.freeplayer.createPlaylist = async () => ({ lastInsertRowid: 7 });

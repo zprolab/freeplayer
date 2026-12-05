@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveRelPath, rewriteModule, collectModuleGraph, LIMITS } from '../../src/plugins/collect';
+import { resolveRelPath, rewriteModule, collectModuleGraph, LIMITS } from '../../src-next/legacy/plugins/collect';
 
 describe('resolveRelPath', () => {
   it('normalizes ./ and ../', () => {
