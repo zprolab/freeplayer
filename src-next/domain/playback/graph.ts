@@ -107,6 +107,27 @@ export class AudioGraph {
       : ANALYSIS_FFT_SIZE;
   }
 
+  /** Internal nodes, read-only, for the UI adapter/tests that inspect the graph. */
+  get context(): AudioContextLike | null {
+    return this.ctx;
+  }
+
+  get gainNodeRef(): GainNodeLike | null {
+    return this.gainNode;
+  }
+
+  get sourceNodeRef(): AudioNodeLike | null {
+    return this.sourceNode;
+  }
+
+  get eqFilterNodes(): BiquadFilterLike[] | null {
+    return this.eqFilters;
+  }
+
+  get connected(): HTMLAudioElement | null {
+    return this.connectedElement;
+  }
+
   get analyser(): AnalyserLike | null {
     return this.analyserNode;
   }
