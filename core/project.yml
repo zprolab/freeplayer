@@ -17,10 +17,10 @@ targets:
     type: library.static
     platform: iOS
     sources:
-      - path: ../../../src
+      - path: src
         excludes:
           - platform/apple
-      - path: ../../../generated
+      - path: generated
     settings:
       base:
         PRODUCT_NAME: fpcore
@@ -30,8 +30,8 @@ targets:
         GCC_ENABLE_CPP_EXCEPTIONS: "YES"
         GCC_ENABLE_CPP_RTTI: "NO"
         HEADER_SEARCH_PATHS:
-          - $(SRCROOT)/../../../include
-          - $(SRCROOT)/../../../src
+          - $(SRCROOT)/include
+          - $(SRCROOT)/src
         # Same warning posture as core/CMakeLists.txt.
         OTHER_CPLUSPLUSFLAGS: "$(inherited) -Wall -Wextra -Wno-unused-parameter"
         # CMake does not enable -Wdocumentation; the core's comments use HTML-ish
@@ -43,11 +43,11 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: shared
-      - path: ios
+      - path: src/platform/apple/shared
+      - path: src/platform/apple/ios
         excludes:
           - FreePlayeriPhoneApp.swift
-      - path: assets/Assets.xcassets
+      - path: src/platform/apple/assets/Assets.xcassets
     dependencies:
       - target: fpcore
         link: true
@@ -55,13 +55,13 @@ targets:
       - name: Copy Web Assets
         basedOnDependencyAnalysis: false
         script: |
-          rsync -a --delete "$SRCROOT/../../../../dist/" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web/"
+          rsync -a --delete "$SRCROOT/../dist/" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web/"
           # GPLv3 and the bundled MIT notice must accompany the binary. The
           # texts are embedded in the web bundle too (in-app About dialog),
           # but the files keep the .app bundle self-contained.
-          cp "$SRCROOT/../../../../LICENSE" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LICENSE"
-          cp "$SRCROOT/../../../../THIRD-PARTY-NOTICES.txt" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/THIRD-PARTY-NOTICES.txt"
-          cp "$SRCROOT/../../../../SOURCE-DISTRIBUTION.md" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SOURCE-DISTRIBUTION.md"
+          cp "$SRCROOT/../LICENSE" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LICENSE"
+          cp "$SRCROOT/../THIRD-PARTY-NOTICES.txt" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/THIRD-PARTY-NOTICES.txt"
+          cp "$SRCROOT/../SOURCE-DISTRIBUTION.md" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SOURCE-DISTRIBUTION.md"
     info:
       path: Info-iOS.plist
       properties:
@@ -89,7 +89,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: "YES"
         # `import FPCore` resolves through core/include/module.modulemap.
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../../../include
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/include
         # The core is a plain static archive: its C++ runtime and sqlite3
         # dependencies have to be linked by the app.
         OTHER_LDFLAGS: "$(inherited) -lsqlite3 -lc++"
@@ -104,11 +104,11 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: shared
-      - path: ios
+      - path: src/platform/apple/shared
+      - path: src/platform/apple/ios
         excludes:
           - FreePlayeriOSApp.swift
-      - path: assets/Assets.xcassets
+      - path: src/platform/apple/assets/Assets.xcassets
     dependencies:
       - target: fpcore
         link: true
@@ -116,13 +116,13 @@ targets:
       - name: Copy Web Assets
         basedOnDependencyAnalysis: false
         script: |
-          rsync -a --delete "$SRCROOT/../../../../dist/" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web/"
+          rsync -a --delete "$SRCROOT/../dist/" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web/"
           # GPLv3 and the bundled MIT notice must accompany the binary. The
           # texts are embedded in the web bundle too (in-app About dialog),
           # but the files keep the .app bundle self-contained.
-          cp "$SRCROOT/../../../../LICENSE" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LICENSE"
-          cp "$SRCROOT/../../../../THIRD-PARTY-NOTICES.txt" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/THIRD-PARTY-NOTICES.txt"
-          cp "$SRCROOT/../../../../SOURCE-DISTRIBUTION.md" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SOURCE-DISTRIBUTION.md"
+          cp "$SRCROOT/../LICENSE" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LICENSE"
+          cp "$SRCROOT/../THIRD-PARTY-NOTICES.txt" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/THIRD-PARTY-NOTICES.txt"
+          cp "$SRCROOT/../SOURCE-DISTRIBUTION.md" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SOURCE-DISTRIBUTION.md"
     info:
       path: Info-iPhone.plist
       properties:
@@ -147,7 +147,7 @@ targets:
         ENABLE_HARDENED_RUNTIME: "NO"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: "YES"
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../../../include
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/include
         OTHER_LDFLAGS: "$(inherited) -lsqlite3 -lc++"
       configs:
         Debug:
@@ -160,7 +160,7 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - path: tests/UnitTests
+      - path: src/platform/apple/tests/UnitTests
     dependencies:
       - target: FreePlayer
     settings:
@@ -174,7 +174,7 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         # @testable import FreePlayer re-exports the FPCore module dependency;
         # explicit module builds must resolve its module map here as well.
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../../../include
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/include
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @loader_path/Frameworks"
 
   # ── UI tests (XCUITest) ──
@@ -182,7 +182,7 @@ targets:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - path: tests/UITests
+      - path: src/platform/apple/tests/UITests
     dependencies:
       - target: FreePlayer
     settings:

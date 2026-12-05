@@ -33,7 +33,7 @@
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APPLE="$ROOT/core/src/platform/apple"
+PROJECT_DIR="$ROOT/core"
 DIST="$ROOT/dist"
 # One deterministic build directory: locating a product under
 # ~/Library/.../DerivedData/FreePlayer-* used to pick whichever hash-suffixed
@@ -145,12 +145,12 @@ export FP_BUILD_VERSION
 
 # ── 4. Xcode project ──
 echo "[ios] xcodegen generate..."
-(cd "$APPLE" && xcodegen generate)
+(cd "$PROJECT_DIR" && xcodegen generate)
 
 # ── 5. build ──
 if [ "$USE_SIMULATOR" = 1 ]; then
   echo "[ios] building $TARGET for simulator ($DEST, $CONFIGURATION)..."
-  (cd "$APPLE" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
+  (cd "$PROJECT_DIR" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
     -configuration "$CONFIGURATION" -destination "$DEST" -derivedDataPath "$DERIVED_DATA" build)
 elif [ -n "$DEVICE" ]; then
   SIGN_ARGS=""
@@ -159,12 +159,12 @@ elif [ -n "$DEVICE" ]; then
   fi
   echo "[ios] building $TARGET for device $DEVICE${TEAM:+ (team $TEAM)} ($CONFIGURATION)..."
   # shellcheck disable=SC2086
-  (cd "$APPLE" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
+  (cd "$PROJECT_DIR" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
     -configuration "$CONFIGURATION" -destination "$DEST" -derivedDataPath "$DERIVED_DATA" -allowProvisioningUpdates \
     $SIGN_ARGS build)
 else
   echo "[ios] building $TARGET for generic device (unsigned, $CONFIGURATION)..."
-  (cd "$APPLE" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
+  (cd "$PROJECT_DIR" && xcodebuild -project FreePlayer.xcodeproj -scheme "$TARGET" \
     -configuration "$CONFIGURATION" -destination "$DEST" -derivedDataPath "$DERIVED_DATA" \
     CODE_SIGNING_ALLOWED=NO build)
 fi

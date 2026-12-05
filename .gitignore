@@ -20,9 +20,9 @@ core/src/platform/apple/assets/FreePlayer.icns
 core/src/platform/apple/assets/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
 
 # XcodeGen artifacts (regenerate with: cd shell && xcodegen generate)
-core/src/platform/apple/FreePlayer.xcodeproj/
-core/src/platform/apple/Info-iOS.plist
-core/src/platform/apple/Info-iPhone.plist
+core/FreePlayer.xcodeproj/
+core/Info-iOS.plist
+core/Info-iPhone.plist
 
 # Android — the platform was dropped, but its build output once reached the
 # history (1863 files, 104 MB: 40 MB classes.dex, 22 MB app-debug.apk, four
