@@ -1,4 +1,4 @@
-import { useCoverArt } from '@/features/lyrics/useCoverArt.js';
+import { useCoverArt } from '@/features/lyrics/useCoverArt';
 
 const VARIANTS = {
   bar: { imgClass: 'cover-img', placeholderClass: 'cover-placeholder', iconSize: 18, strokeWidth: 1.5 },

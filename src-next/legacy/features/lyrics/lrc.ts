@@ -16,11 +16,16 @@ const OFFSET_TAG = /^\[\s*offset\s*:\s*([+-]?\d+)\s*\]$/i;
  * Metadata tags ([ti:], [ar:], [al:], [length:], ...) are ignored; a global
  * [offset:±ms] tag adds that offset to every parsed time.
  */
-export function parseLRC(raw) {
+export interface LrcEntry {
+  time: number;
+  text: string;
+}
+
+export function parseLRC(raw?: string | null): LrcEntry[] {
   if (!raw) return [];
 
   const lines = raw.split(/\r\n|\r|\n/);
-  const entries = [];
+  const entries: LrcEntry[] = [];
   let offsetMs = 0;
 
   for (const sourceLine of lines) {
@@ -31,7 +36,7 @@ export function parseLRC(raw) {
     // playback semantics is offset; everything else is skipped.
     const offsetMatch = OFFSET_TAG.exec(line);
     if (offsetMatch) {
-      offsetMs = parseInt(offsetMatch[1], 10) || 0;
+      offsetMs = parseInt(offsetMatch[1]!, 10) || 0;
       continue;
     }
 
@@ -44,8 +49,8 @@ export function parseLRC(raw) {
       const match = LEADING_TIME_TAG.exec(line);
       if (!match) break;
 
-      const minutes = parseInt(match[1], 10);
-      const seconds = parseInt(match[2], 10);
+      const minutes = parseInt(match[1]!, 10);
+      const seconds = parseInt(match[2]!, 10);
       const hundredths = match[3]
         ? parseInt(match[3].padEnd(2, '0').slice(0, 2), 10)
         : 0;
@@ -97,7 +102,7 @@ export function parseLRC(raw) {
  * Sanitize lyric text: replace control chars and non-renderable glyphs
  * with spaces so we never show tofu (□) or ? as placeholders.
  */
-export function sanitizeText(text) {
+export function sanitizeText(text: string | null | undefined): string | null | undefined {
   if (!text) return text;
   let result = '';
   // Iterate by code point (for...of), not UTF-16 unit. Indexing text[i] and

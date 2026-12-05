@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { needsMetadataFill } from '@/features/library/backfill.js';
 import * as client from '@/core/client';
-import { invalidateCachedCover } from '@/features/lyrics/coverCache.js';
+import { invalidateCachedCover } from '@/features/lyrics/coverCache';
 
 // One fetch attempt per track per app session; failures stay quiet.
 // meta = { fetchLyrics, fetchCover, fetchMetadata, getBackend } from the

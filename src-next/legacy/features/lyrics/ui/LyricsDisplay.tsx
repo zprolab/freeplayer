@@ -1,22 +1,35 @@
 import { useMemo, useRef } from 'react';
-import { parseLRC } from '@/features/lyrics/lrc.js';
+import { parseLRC } from '@/features/lyrics/lrc';
 import { formatTime } from '@/utils/format';
-import { useActiveLineScroll } from '@/features/lyrics/useActiveLineScroll.js';
+import { useActiveLineScroll } from '@/features/lyrics/useActiveLineScroll';
 import { sourceLabel, sourceKind } from '@/features/metadata/provenance.js';
+
+export interface LyricsDisplayProps {
+  lrcContent?: string | null;
+  currentTime?: number;
+  onUpload?: () => void;
+  onRemove?: () => void;
+  onImmersive?: () => void;
+  autoScroll?: boolean;
+  onFetchLyrics?: () => void;
+  fetchingLyrics?: boolean;
+  lyricsFailReason?: string | null;
+  lyricsSource?: string | null;
+}
 
 export default function LyricsDisplay({
   lrcContent, currentTime = 0, onUpload, onRemove, onImmersive, autoScroll = false,
   onFetchLyrics, fetchingLyrics, lyricsFailReason, lyricsSource,
-}) {
+}: LyricsDisplayProps) {
   const lyrics = useMemo(() => parseLRC(lrcContent), [lrcContent]);
-  const listRef = useRef(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   // Find active line index
   const activeIndex = useMemo(() => {
     if (!lyrics.length) return -1;
     let idx = -1;
     for (let i = 0; i < lyrics.length; i++) {
-      if (lyrics[i].time <= currentTime) idx = i;
+      if (lyrics[i]!.time <= currentTime) idx = i;
       else break;
     }
     return idx;

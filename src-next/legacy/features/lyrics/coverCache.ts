@@ -10,19 +10,19 @@ const MAX_SIZE = 50;
 const MAX_TOTAL_BYTES = 24 * 1024 * 1024;
 const MAX_ENTRY_BYTES = 8 * 1024 * 1024;
 
-const cache = new Map();
+const cache = new Map<string, string>();
 let totalBytes = 0;
 
 // Base64 data URLs are ASCII, so the string length is their byte size (and it
 // is already exactly what the DOM holds — no decode needed).
-function byteSize(dataUrl) {
+function byteSize(dataUrl: unknown): number {
   return typeof dataUrl === 'string' ? dataUrl.length : 0;
 }
 
-export function getCachedCover(coverPath) {
+export function getCachedCover(coverPath?: string | null): string | null {
   if (!coverPath) return null;
   const entry = cache.get(coverPath);
-  if (entry) {
+  if (entry !== undefined) {
     // Move to end (most recently used)
     cache.delete(coverPath);
     cache.set(coverPath, entry);
@@ -39,14 +39,15 @@ export function getCachedCover(coverPath) {
  * new cover must invalidate the old entry or the UI keeps showing the previous
  * image until LRU eviction or a restart.
  */
-export function invalidateCachedCover(coverPath) {
+export function invalidateCachedCover(coverPath?: string | null): void {
+  if (!coverPath) return;
   const entry = cache.get(coverPath);
   if (!entry) return;
   totalBytes -= byteSize(entry);
   cache.delete(coverPath);
 }
 
-export function setCachedCover(coverPath, dataUrl) {
+export function setCachedCover(coverPath?: string | null, dataUrl?: string | null): void {
   if (!coverPath || !dataUrl) return;
   const bytes = byteSize(dataUrl);
 

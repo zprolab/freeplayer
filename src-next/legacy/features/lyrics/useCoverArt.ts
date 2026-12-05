@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { getCachedCover, setCachedCover } from '@/features/lyrics/coverCache.js';
+import { getCachedCover, setCachedCover } from '@/features/lyrics/coverCache';
 import * as client from '@/core/client';
 
-export function useCoverArt(track) {
-  const [coverUrl, setCoverUrl] = useState(null);
+export function useCoverArt(track: any): string | null {
+  const [coverUrl, setCoverUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -15,7 +15,7 @@ export function useCoverArt(track) {
       }
       client.lyrics.getCover(track.cover_path)
         .then((url) => {
-          if (!stale && url) {
+          if (!stale && typeof url === 'string' && url) {
             setCachedCover(track.cover_path, url);
             setCoverUrl(url);
           }

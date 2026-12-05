@@ -1,10 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 /**
  * Smoothly scrolls the active lyrics line into view whenever it changes.
  * `selector` must match the active line's class inside `listRef`.
  */
-export function useActiveLineScroll(listRef, activeIndex, selector, enabled = true) {
+export function useActiveLineScroll(
+  listRef: RefObject<HTMLElement | null>,
+  activeIndex: number,
+  selector: string,
+  enabled = true,
+): void {
   const prevActiveRef = useRef(-1);
 
   useEffect(() => {

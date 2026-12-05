@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
 import WaveformVisualizer from '@/features/playback/ui/WaveformVisualizer.jsx';
-import LyricsDisplay from '@/features/lyrics/ui/LyricsDisplay.jsx';
+import LyricsDisplay from '@/features/lyrics/ui/LyricsDisplay';
 import ImmersiveMode from '@/features/playback/ui/ImmersiveMode.jsx';
 import CoverArt from '@/features/playback/ui/CoverArt';
 import { formatTime } from '@/utils/format';
-import { useCoverArt } from '@/features/lyrics/useCoverArt.js';
-import { invalidateCachedCover } from '@/features/lyrics/coverCache.js';
+import { useCoverArt } from '@/features/lyrics/useCoverArt';
+import { invalidateCachedCover } from '@/features/lyrics/coverCache';
 import { sourceLabel, sourceKind } from '@/features/metadata/provenance.js';
 import {
   DEFAULT_TARGET_DB, gainForTrack, formatGainDb, formatLufs, hasLoudnessMeasurement,
