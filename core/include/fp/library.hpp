@@ -63,10 +63,23 @@ class Library {
   /// Open the tracks DB at an explicit path and apply the tracks schema. The
   /// library root used for the D6 stored-path translation is the parent
   /// directory of `path` (a tracks DB always lives at `<root>/tracks.db`).
-  /// A database still at schema v1 has its absolute path columns migrated to
-  /// library-relative form here, in one transaction. Callers that start from
-  /// `library_dir` should use switchTracks() instead: only that variant runs
-  /// the legacy split-database migration and the play-history clamp.
+  ///
+  /// An existing database is reconciled before it is stamped current:
+  ///   1. columns the shipped DDL declares but the file lacks are added
+  ///      (released 1.x libraries were never stamped and gained columns over
+  ///      releases, and CREATE TABLE IF NOT EXISTS can never add one);
+  ///   2. when the recorded version predates D6 (v0/v1, including a v1.3.1
+  ///      library that never wrote user_version) the absolute path columns are
+  ///      migrated to library-relative form, and when the version is current
+  ///      but the file was stamped by the broken v2-alpha build (columns were
+  ///      missing, rows still absolute) the under-root absolute rows are
+  ///      repaired without touching out-of-root/tampered values;
+  ///   3. only after 1-2 succeed does schema::applyTracks() run the DDL and
+  ///      stamp kVersion.
+  /// Any failure closes the database and returns false with the reason.
+  /// Callers that start from `library_dir` should use switchTracks() instead:
+  /// only that variant runs the legacy split-database migration and the
+  /// play-history clamp.
   bool openTracks(const std::string& path, std::string* error = nullptr);
 
   /// Point the tracks DB at `<libraryDir>/tracks.db`, closing and re-opening
@@ -311,6 +324,16 @@ class Library {
   bool normalizePlayHistoryDurations();
 
  private:
+  /// How convertTrackPathsLocked() treats unusual stored values.
+  enum class PathConversionMode {
+    /// Pre-D6 database: convert every recognised absolute value; an
+    /// out-of-root legacy path becomes "missing" (the v1 contract).
+    LegacyV1,
+    /// Database already stamped v2 by the broken build: convert only absolute
+    /// values under the current library root, leave everything else untouched.
+    RepairV2,
+  };
+
   // ── SQL plumbing ─────────────────────────────────────────────────────────
   // These assume the caller already holds mutex_. They are the C++ spelling of
   // runQueryOn/runExecOn (Database.swift:100-160) and keep the domain files
@@ -401,14 +424,27 @@ class Library {
 
   /// One-shot migration for a tracks DB that was written before D6: every
   /// absolute file_path/cover_path/lrc_path becomes relative to `root`.
-  /// Assumes an open transaction (the caller owns commit/rollback) and does
-  /// not begin one.
+  /// `mode` selects the legacy conversion (also marks out-of-root rows as
+  /// missing, which is the v1 contract) or the v2 repair (only converts
+  /// absolute values that resolve under `root` and leaves everything else
+  /// byte-identical). Assumes an open transaction (the caller owns
+  /// commit/rollback) and does not begin one.
   bool convertTrackPathsLocked(const std::string& root, paths::Style style,
-                               std::string* error);
-  /// v1 -> v2 path migration: convert, then stamp the schema version, in one
-  /// transaction. Called by openTracksLocked() when user_version == 1.
+                               PathConversionMode mode, std::string* error);
+  /// v1 (or unversioned 1.x) -> v2 path migration: convert in one transaction.
+  /// Stamping kVersion is deliberately NOT done here: the caller lets
+  /// schema::applyTracks() stamp it only after this and the column reconcile
+  /// both succeeded. A crash between the two is safe because this conversion is
+  /// idempotent (already-relative rows are skipped) and the old version makes
+  /// the next launch re-run it.
   bool migrateStoredPathsLocked(const std::string& root, paths::Style style,
                                 std::string* error);
+  /// Repair for a database stamped v2 by the pre-fix build while it was still
+  /// missing columns and holding absolute rows: converts only absolute values
+  /// rooted under `root`, leaves out-of-root/tampered values alone. Runs in its
+  /// own transaction; unless there is anything to repair it writes nothing.
+  bool repairStoredPathsLocked(const std::string& root, paths::Style style,
+                               std::string* error);
 
   mutable std::recursive_mutex mutex_;
   Db config_;
