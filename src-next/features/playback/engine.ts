@@ -37,17 +37,11 @@ const MEDIA_ERROR_CODES = {
 // same-origin loopback HTTP base instead — that is also what keeps
 // createMediaElementSource + Web Audio working without CORS tricks. The
 // injected shell config is written at document start, before this module runs.
-export function mediaBase() {
-  const shell = typeof window !== 'undefined' ? window.__FP_SHELL : null;
-  return (shell && typeof shell.mediaBase === 'string' && shell.mediaBase) || 'media://';
-}
-
-// The encoded path is appended after the base, so both forms carry the whole
-// path percent-encoded: encodeURI leaves '#' and '?' unescaped, which the
-// browser reads as fragment/query and truncates.
-export function mediaSrcFor(filePath: string): string {
-  return `${mediaBase()}${encodeURIComponent(filePath)}`;
-}
+// Backbone integration: media URL construction lives in the typed
+// domain/playback/engine.ts (the single definition of the `media://` vs
+// devhost-HTTP base rule). Re-exported here for the UI's existing imports.
+import { mediaBase, mediaSrcFor } from '@/domain/playback/engine';
+export { mediaBase, mediaSrcFor };
 
 // The element factory. A MediaElementAudioSourceNode may exist only once per
 // element, so recovering from a dead AudioContext (the audio device was taken

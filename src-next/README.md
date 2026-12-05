@@ -47,11 +47,13 @@ normalisation.
 - [x] Legacy UI copied/ported 1:1; DOM structure, class names and CSS unchanged.
       Verified by the headless smoke screenshot being byte-identical to the
       pre-migration build.
-- [ ] Backbone stores are not yet the UI's live data path end-to-end: the shell
-      still drives state through the legacy hooks (`usePlayback`, `useLibrary`,
-      `usePlaylists`, …) which call `core/client.ts`. The typed `Backbone`
-      facade is available for the next step (replacing those hooks' internals
-      one slice at a time without touching the UI).
+- [x] Backbone seams already wired into the shipping UI: the typed bridge
+      (every RPC), queue/loudness/EQ math, settings keys/defaults, and media URL
+      construction all come from `domain/`/`bridge/`. The UI keeps its 1:1 DOM.
+- [ ] Remaining backbone wiring (next phase, no UI change): audio graph /
+      playback engine and the library/playlist/import/stats stores are still
+      driven by the UI-side hooks; `domain/playback/{graph,engine,controller}`
+      and `domain/{library,settings}/store.ts` are in place and tested.
 
 ## Verification
 
