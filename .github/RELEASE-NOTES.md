@@ -14,17 +14,17 @@ and the 1.x app.
 ## What changed in alpha.2
 
 - **The web layer is fully TypeScript.** The legacy `src/` tree is gone and the
-  migrated tree (`src-next/`) is the shipping UI: every application module is
+  migrated tree (`web/`) is the shipping UI: every application module is
   `.ts`/`.tsx`, `tsc --strict` passes, and `allowJs` is disabled.
 - **The UI is intentionally unchanged.** The DOM, class names and stylesheets
   are the accumulated design, copied byte-for-byte. The headless smoke
   screenshot is pixel-identical to the pre-migration build.
 - **One typed bridge.** Every renderer call goes through the typed
-  `BridgeClient` (`src-next/bridge`) with the 60-method contract and runtime
+  `BridgeClient` (`web/bridge`) with the 60-method contract and runtime
   guards, parity-tested against `core/bridge/fp-shim.js`.
 - **Typed backbone seams are live:** queue/loudness/EQ maths, settings
   keys/defaults, media URL construction and the Web Audio graph now come from
-  `src-next/domain` instead of duplicate UI copies.
+  `web/domain` instead of duplicate UI copies.
 - **Verification:** 610 web behaviour tests, 136 backbone tests, the C++ unit
   suite, `tsc --strict`, lint, `vite build` and the headless Chrome smoke
   (real core + real audio) all run in CI.

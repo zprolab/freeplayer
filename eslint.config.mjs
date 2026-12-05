@@ -15,7 +15,7 @@ import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
-  { ignores: ['dist/**', 'dist-next/**', 'node_modules/**', 'build/**', 'core/**', 'docs/**', '.codereview/**'] },
+  { ignores: ['dist/**', 'dist/**', 'node_modules/**', 'build/**', 'core/**', 'docs/**', '.codereview/**'] },
 
   js.configs.recommended,
 
@@ -78,7 +78,7 @@ export default [
 
   {
     // __APP_VERSION__ is injected by vite's `define` (vite.config.js:28).
-    files: ['src-next/legacy/**/*.{js,jsx}'],
+    files: ['web/legacy/**/*.{js,jsx}'],
     languageOptions: { globals: { __APP_VERSION__: 'readonly' } },
   },
 

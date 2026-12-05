@@ -25,8 +25,8 @@
     "test:simulator:unit": "bash scripts/test-simulator.sh unit",
     "test:simulator:ui": "bash scripts/test-simulator.sh ui",
     "smoke:headless": "node scripts/smoke-headless.mjs",
-    "test:next": "vitest run --config vitest.next.config.ts",
-    "typecheck:next": "tsc -p src-next/tsconfig.json"
+    "test:web": "vitest run --config vitest.web.config.ts",
+    "typecheck:web": "tsc -p web/tsconfig.json"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

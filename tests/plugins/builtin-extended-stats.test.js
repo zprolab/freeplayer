@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { activate } from '../../src-next/plugins/builtin/extended-stats/main.js';
-import { sanitizeViews } from '../../src-next/plugins/statsViews.js';
+import { activate } from '../../web/plugins/builtin/extended-stats/main.js';
+import { sanitizeViews } from '../../web/plugins/statsViews.js';
 
 describe('Extended Stats builtin', () => {
   it('publishes a valid, unique view schema', async () => {

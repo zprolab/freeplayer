@@ -5,7 +5,7 @@ import { join } from 'node:path';
 // "Nothing may be too faint to read" is a property of the token layer, so it is
 // asserted here rather than eyeballed per screen. Every text token is checked
 // against every surface it can legitimately land on, at WCAG AA.
-const root = join(__dirname, '..', 'src-next');
+const root = join(__dirname, '..', 'web');
 
 function readTokens(file) {
   const css = readFileSync(join(root, 'ui', 'tokens', file), 'utf8');

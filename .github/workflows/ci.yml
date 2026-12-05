@@ -41,11 +41,11 @@ jobs:
       - name: Build web bundle
         run: pnpm build
 
-  # ── clean-room web layer (src-next) ──
-  # The rewrite must not rot while it is not the shipping bundle: typecheck,
-  # unit tests and the bundle build run on every PR from the first commit.
-  web-next:
-    name: Web-next backbone (typecheck + test)
+  # ── typed web layer (web/) ──
+  # Typecheck + backbone/domain tests run on every PR, alongside the shipping
+  # behaviour suite in the web job above.
+  web-backbone:
+    name: Web backbone (typecheck + test)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -56,9 +56,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
-        run: pnpm typecheck:next
+        run: pnpm typecheck:web
       - name: Backbone tests
-        run: pnpm test:next
+        run: pnpm test:web
 
   # ── portable core + macOS host ──
   core-and-host:

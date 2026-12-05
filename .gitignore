@@ -42,7 +42,6 @@ captures/
 .codereview/
 
 # clean-room web build output
-dist-next/
 
 # local editor settings
 .vscode/

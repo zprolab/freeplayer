@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import mbManifest from '../../src-next/plugins/builtin/musicbrainz/manifest.json';
-import mbMain from '../../src-next/plugins/builtin/musicbrainz/main.js';
-import { validateManifest } from '../../src-next/plugins/manifest';
+import mbManifest from '../../web/plugins/builtin/musicbrainz/manifest.json';
+import mbMain from '../../web/plugins/builtin/musicbrainz/main.js';
+import { validateManifest } from '../../web/plugins/manifest';
 
 function makeApi({ apiToken = '' } = {}) {
   const routes = new Map();

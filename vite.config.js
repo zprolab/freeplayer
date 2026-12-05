@@ -31,7 +31,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(buildVersion()),
   },
   base: './',
-  root: fileURLToPath(new URL('./src-next', import.meta.url)),
+  root: fileURLToPath(new URL('./web', import.meta.url)),
   build: {
     outDir: fileURLToPath(new URL('./dist', import.meta.url)),
     emptyOutDir: true,
@@ -58,8 +58,10 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src-next', import.meta.url)),
-      // Repo-root files reachable from src-next/: the logo and the licence texts the
+      '@': fileURLToPath(new URL('./web', import.meta.url)),
+      // Internal cross-layer imports use the paired name with core/ (web+core).
+      '@web': fileURLToPath(new URL('./web', import.meta.url)),
+      // Repo-root files reachable from web/: the logo and the licence texts the
       // About and onboarding screens render. Aliased because a relative
       // '../../assets/logo.svg' silently broke the moment a component moved one
       // level deeper during the restructure — twice, in different files.

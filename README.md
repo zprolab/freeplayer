@@ -18,7 +18,7 @@
 只有一个实现树：平台中立的 C++ 核心 + 各平台宿主（平台代码只允许出现在 `core/src/platform/`）。
 
 ```
-src-next/                Web 层（全部 TypeScript；UI 1:1 沿袭旧设计，DOM/CSS/类名不变）
+web/                Web 层（全部 TypeScript；UI 1:1 沿袭旧设计，DOM/CSS/类名不变）
 ├── App.tsx main.tsx     应用入口与编排（shell 在 shell/）
 ├── bridge/ contract/    typed C-ABI 桥客户端 + 60 方法契约/运行时 guard（生产唯一桥实现）
 ├── domain/ app/         typed backbone：播放/音频图/队列、库/歌单/设置/导入/统计/EQ store
@@ -50,7 +50,7 @@ core/                    唯一实现树 / 唯一 CMake 入口
 - iPad / iPhone：XcodeGen（`core/project.yml`，引用同一 core 源码树 + iOS 平台层）
 - core 测试：`cmake -S core -B build/core -DFP_SANITIZERS=ON -DFP_BUILD_MACOS_APP=OFF && cmake --build build/core && ./build/core/fp_tests`
 - 无头冒烟：`pnpm run smoke:headless`
-- Web 重写树：`pnpm typecheck:next && pnpm test:next && pnpm build:next`（产物 `dist-next/`，可配合 `fp_devhost --dist dist-next` 联调）
+- Web 重写树：`pnpm typecheck:web && pnpm test:web && pnpm build:next`（产物 `dist/`，可配合 `fp_devhost --dist dist` 联调）
 
 ## 功能
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import lrclibManifest from '../../src-next/plugins/builtin/lrclib/manifest.json';
-import * as lrclibMain from '../../src-next/plugins/builtin/lrclib/main.js';
-import { validateManifest } from '../../src-next/plugins/manifest';
+import lrclibManifest from '../../web/plugins/builtin/lrclib/manifest.json';
+import * as lrclibMain from '../../web/plugins/builtin/lrclib/main.js';
+import { validateManifest } from '../../web/plugins/manifest';
 
 // The plugin keeps module-level pacing/cooldown state (min interval 1200ms,
 // cooldown 5s) — advance Date.now past the previous test's window so tests

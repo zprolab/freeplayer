@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createLoader } from '../../src-next/plugins/loader';
+import { createLoader } from '../../web/plugins/loader';
 
 // Worker mock installed by tests/setup.js (globalThis.Worker).
 function lastWorker() {

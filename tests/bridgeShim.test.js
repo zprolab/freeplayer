@@ -34,7 +34,7 @@ const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 const shim = read('core/bridge/fp-shim.js');
 const swift = read('core/src/platform/apple/shared/BridgeShim.swift');
-const client = read('src-next/core/client.ts');
+const client = read('web/core/client.ts');
 
 // ── parsers ──────────────────────────────────────────────────────────────────
 
@@ -225,7 +225,7 @@ describe('drag shim and event slots', () => {
     );
 
     const blocks = [];
-    for (const rel of ['src-next/styles/sidebar.css', 'src-next/styles/main-content.css']) {
+    for (const rel of ['web/styles/sidebar.css', 'web/styles/main-content.css']) {
       const css = read(rel);
       for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
         if (!/-webkit-app-region:\s*drag\b/.test(m[2])) continue;

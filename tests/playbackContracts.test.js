@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { PlaybackEngine, mediaSrcFor } from '@/features/playback/engine';
 import { AudioEngine } from '@/features/playback/audio';
 
-const root = join(__dirname, '..', 'src-next');
+const root = join(__dirname, '..', 'web');
 
 // The clean-room backbone has its own PlaybackEngine (domain/playback/engine.ts)
 // and its own bridge layer; this contract describes the legacy playback seam the

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeViews } from '../../src-next/plugins/statsViews.js';
+import { sanitizeViews } from '../../web/plugins/statsViews.js';
 
 const column = (key = 'title', over = {}) => ({ key, label: key, format: 'text', ...over });
 const view = (id = 'top_tracks', over = {}) => ({ id, label: id, columns: [column()], ...over });
