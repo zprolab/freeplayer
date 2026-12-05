@@ -20,7 +20,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PlaybackEngine, mediaSrcFor } from '@/features/playback/engine.js';
-import { AudioEngine } from '@/features/playback/audio.js';
+import { AudioEngine } from '@/features/playback/audio';
 
 const root = join(__dirname, '..', 'src-next', 'legacy');
 

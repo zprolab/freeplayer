@@ -17,6 +17,26 @@ const ANALYSIS_FFT_SIZE = 8192;
 const FFT_SIZES = [2048, 4096, 8192, 16384, 32768];
 
 export class AudioEngine {
+  ctx: AudioContext | null;
+  analyser: AnalyserNode | null;
+  gainNode: GainNode | null;
+  sourceNode: MediaElementAudioSourceNode | null;
+  eqFilters: BiquadFilterNode[] | null;
+  connectedElement: HTMLAudioElement | null;
+  _pendingGainDb: number;
+  _pendingVolume: number;
+  _pendingEqGains: number[] | null;
+  _pendingEqEnabled: boolean;
+  _resumeRetrying: boolean;
+  _capturedElements: WeakSet<HTMLAudioElement>;
+  _burntElement: HTMLAudioElement | null;
+  _recoveryNeeded: boolean;
+  _fftSize: number;
+  _fftListeners: Set<(size: number) => void>;
+  _stateListeners: Set<(state: string) => void>;
+  _onContextStateChange: () => void;
+  _unlock: () => void;
+
   constructor() {
     this.ctx = null;
     this.analyser = null;
@@ -26,6 +46,8 @@ export class AudioEngine {
     this.connectedElement = null;
     this._pendingGainDb = 0;
     this._pendingVolume = 1;
+    this._pendingEqGains = null;
+    this._pendingEqEnabled = true;
     this._resumeRetrying = false;
     // A media element may own exactly one MediaElementAudioSourceNode for its
     // whole life. Remembering which elements were captured is what lets a late
@@ -88,7 +110,7 @@ export class AudioEngine {
   // pass-through chain, so reassigning fftSize is audible-safe and takes
   // effect on the next getByteFrequencyData(); the caller resets its
   // spectrogram history because the bin count changes underneath it.
-  setFftSize(size) {
+  setFftSize(size: number): number {
     const next = FFT_SIZES.includes(size) ? size : ANALYSIS_FFT_SIZE;
     const changed = next !== this._fftSize;
     this._fftSize = next;
@@ -109,12 +131,12 @@ export class AudioEngine {
 
   // Both the Settings page and the visualizer control show this value; whoever
   // changes it must be reflected on the other surface.
-  subscribeFftSize(listener) {
+  subscribeFftSize(listener: (size: number) => void): () => void {
     this._fftListeners.add(listener);
     return () => this._fftListeners.delete(listener);
   }
 
-  _emitFftSize(size) {
+  _emitFftSize(size: number): void {
     for (const listener of this._fftListeners) {
       try {
         listener(size);
@@ -124,16 +146,16 @@ export class AudioEngine {
     }
   }
 
-  connect(audioElement) {
+  connect(audioElement: HTMLAudioElement | null): AnalyserNode | null {
     if (!audioElement) return null;
     // Returning early is only safe while the context can actually make sound.
     // The previous check only rejected 'closed', so after an interruption this
     // path returned the analyser without ever asking the context to resume —
     // the element stayed routed into a context that was not rendering, which is
     // exactly the "no sound after the system took the audio device" symptom.
-    if (this.ctx && this.ctx.state !== 'closed'
+    if (this.ctx && this.ctx!.state !== 'closed'
       && this.connectedElement === audioElement && this.analyser) {
-      if (this.ctx.state !== 'running') this.resume();
+      if (this.ctx!.state !== 'running') this.resume();
       return this.analyser;
     }
     // An element can be captured once, ever. A late connect() from a view that
@@ -147,23 +169,23 @@ export class AudioEngine {
     }
 
     try {
-      if (!this.ctx || this.ctx.state === 'closed') {
+      if (!this.ctx || this.ctx!.state === 'closed') {
         // Dead context: every node built on it is dead too. Reset the whole
         // graph — a stale sourceNode would also make the next
         // createMediaElementSource on the same element throw InvalidStateError.
         this._resetGraph();
-        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        this.ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
         this._watchContextState();
       }
       if (!this.analyser) {
-        this.analyser = this.ctx.createAnalyser();
+        this.analyser = this.ctx!.createAnalyser();
         this.analyser.fftSize = this._fftSize;
         this.analyser.smoothingTimeConstant = 0.65;
         this.analyser.minDecibels = -90;
         this.analyser.maxDecibels = -10;
       }
       if (!this.gainNode) {
-        this.gainNode = this.ctx.createGain();
+        this.gainNode = this.ctx!.createGain();
         // User volume AND replaygain are both applied here: once the
         // element is routed through the graph (WebKit ignores the
         // element's own volume/mute in that case), this node is the
@@ -173,7 +195,7 @@ export class AudioEngine {
       }
       if (!this.eqFilters) {
         this.eqFilters = EQ_BANDS.map((freq) => {
-          const f = this.ctx.createBiquadFilter();
+          const f = this.ctx!.createBiquadFilter();
           f.type = 'peaking';
           f.frequency.value = freq;
           f.Q.value = 1.4142;
@@ -181,7 +203,7 @@ export class AudioEngine {
         });
         // Restore a curve that was applied before the graph existed
         // (startup or AudioContext rebuild) — mirrors setGain's pending pattern.
-        if (this._pendingEqGains) this._applyTargets(this.ctx.currentTime);
+        if (this._pendingEqGains) this._applyTargets(this.ctx!.currentTime);
       }
       if (this.connectedElement !== audioElement) {
         // Detach the previous element's source first: keeping it wired would
@@ -189,7 +211,7 @@ export class AudioEngine {
         if (this.sourceNode) {
           try { this.sourceNode.disconnect(); } catch {}
         }
-        this.sourceNode = this.ctx.createMediaElementSource(audioElement);
+        this.sourceNode = this.ctx!.createMediaElementSource(audioElement);
         this._capturedElements.add(audioElement);
         this._burntElement = null;
         // From here on the element output flows through this graph, where
@@ -197,15 +219,15 @@ export class AudioEngine {
         // Normalize it so the graph gain node is the only volume control
         // and volume can never be double-applied.
         audioElement.volume = 1;
-        this.sourceNode.connect(this.eqFilters[0]);
+        this.sourceNode.connect(this.eqFilters![0]!);
         for (let i = 1; i < this.eqFilters.length; i++) {
-          this.eqFilters[i - 1].connect(this.eqFilters[i]);
+          this.eqFilters![i - 1]!.connect(this.eqFilters![i]!);
         }
         // Analyser sits AFTER the EQ chain so the visualizer shows the
         // spectrum the user actually hears, EQ included.
-        this.eqFilters[this.eqFilters.length - 1].connect(this.analyser);
+        this.eqFilters![this.eqFilters!.length - 1]!.connect(this.analyser);
         this.analyser.connect(this.gainNode);
-        this.gainNode.connect(this.ctx.destination);
+        this.gainNode.connect(this.ctx!.destination);
         this.connectedElement = audioElement;
       }
       // Late graph wiring (e.g. visualizer mounted after playback started)
@@ -213,7 +235,7 @@ export class AudioEngine {
       // AND silences the element routed through it.
       this.resume();
       return this.analyser;
-    } catch (err) {
+    } catch (err: any) {
       console.warn('Audio graph wiring failed:', err.message);
       // A dangling sourceNode makes the next createMediaElementSource on the
       // same element throw InvalidStateError — reset the whole graph so a
@@ -224,7 +246,7 @@ export class AudioEngine {
   }
 
   resume() {
-    if (!this.ctx || this.ctx.state === 'closed' || this.ctx.state === 'running') return;
+    if (!this.ctx || this.ctx!.state === 'closed' || this.ctx!.state === 'running') return;
     // One in-flight retry chain at a time — concurrent resume() calls must
     // not each spawn their own loop.
     if (this._resumeRetrying) return;
@@ -253,7 +275,7 @@ export class AudioEngine {
       }
       attempts++;
       try {
-        const pending = this.ctx.resume();
+        const pending = this.ctx!.resume();
         if (!pending || typeof pending.then !== 'function') {
           if (this.state === 'running') this._resumeRetrying = false;
           else scheduleRetry();
@@ -278,13 +300,13 @@ export class AudioEngine {
 
   /** Current AudioContext state, or 'closed' when no context exists yet. */
   get state() {
-    return this.ctx ? this.ctx.state : 'closed';
+    return this.ctx ? this.ctx!.state : 'closed';
   }
 
   /** The context clock. A frozen value while the element advances means the
    * context is not rendering (see PlaybackEngine's watchdog). */
   get contextTime() {
-    return this.ctx && typeof this.ctx.currentTime === 'number' ? this.ctx.currentTime : 0;
+    return this.ctx && typeof this.ctx!.currentTime === 'number' ? this.ctx!.currentTime : 0;
   }
 
   /** True once resume() gave up: only a full pipeline rebuild can restore audio. */
@@ -293,9 +315,9 @@ export class AudioEngine {
   }
 
   /** True when `element` is the element currently routed through this graph. */
-  isConnectedTo(element) {
+  isConnectedTo(element: HTMLAudioElement | null): boolean {
     return !!element && this.connectedElement === element && !!this.analyser
-      && !!this.ctx && this.ctx.state !== 'closed';
+      && !!this.ctx && this.ctx!.state !== 'closed';
   }
 
   /**
@@ -303,16 +325,16 @@ export class AudioEngine {
    * source. Such an element can never be re-wired; the playback layer replaces
    * it with a fresh one.
    */
-  isElementBurnt(element) {
+  isElementBurnt(element: HTMLAudioElement | null): boolean {
     return !!element && this._burntElement === element;
   }
 
-  subscribeState(listener) {
+  subscribeState(listener: (state: string) => void): () => void {
     this._stateListeners.add(listener);
     return () => this._stateListeners.delete(listener);
   }
 
-  _emitState(state) {
+  _emitState(state: string): void {
     for (const listener of this._stateListeners) {
       try {
         listener(state);
@@ -330,13 +352,13 @@ export class AudioEngine {
     ctx.addEventListener('statechange', this._onContextStateChange);
   }
 
-  setGain(gainDb) {
+  setGain(gainDb: number): void {
     this._pendingGainDb = gainDb;
     // A closed context throws on currentTime/gain access — record the pending
     // value and stay quiet until the graph is rebuilt.
-    if (!this.gainNode || !this.ctx || this.ctx.state === 'closed') return;
+    if (!this.gainNode || !this.ctx || this.ctx!.state === 'closed') return;
     const targetGain = this._pendingVolume * Math.pow(10, gainDb / 20);
-    const now = this.ctx.currentTime;
+    const now = this.ctx!.currentTime;
     this.gainNode.gain.cancelScheduledValues(now);
     this.gainNode.gain.setTargetAtTime(targetGain, now, 0.05);
   }
@@ -345,26 +367,26 @@ export class AudioEngine {
   // only effective volume control (the element's own volume is ignored by
   // WebKit once a MediaElementSource exists), so it is applied here in
   // addition to the element fallback used before the graph connects.
-  setVolume(volume) {
+  setVolume(volume: number): void {
     // NaN/Infinity would poison the gain value and the pending restore.
     if (!Number.isFinite(volume)) return;
     this._pendingVolume = Math.min(Math.max(volume, 0), 1);
-    if (!this.gainNode || !this.ctx || this.ctx.state === 'closed') return;
+    if (!this.gainNode || !this.ctx || this.ctx!.state === 'closed') return;
     const targetGain = this._pendingVolume * Math.pow(10, this._pendingGainDb / 20);
-    const now = this.ctx.currentTime;
+    const now = this.ctx!.currentTime;
     this.gainNode.gain.cancelScheduledValues(now);
     this.gainNode.gain.setTargetAtTime(targetGain, now, 0.02);
   }
 
-  applyEq(gains, enabled = true) {
+  applyEq(gains: number[], enabled = true): void {
     this._pendingEqGains = gains;
     this._pendingEqEnabled = enabled;
-    if (!this.eqFilters || !this.ctx || this.ctx.state === 'closed') return;
-    this._applyTargets(this.ctx.currentTime);
+    if (!this.eqFilters || !this.ctx || this.ctx!.state === 'closed') return;
+    this._applyTargets(this.ctx!.currentTime);
   }
 
-  _applyTargets(now) {
-    if (!this.eqFilters || !this.ctx || this.ctx.state === 'closed' || !this._pendingEqGains) return;
+  _applyTargets(now: number): void {
+    if (!this.eqFilters || !this.ctx || this.ctx!.state === 'closed' || !this._pendingEqGains) return;
     const targets = this._pendingEqEnabled ? this._pendingEqGains : this._pendingEqGains.map(() => 0);
     this.eqFilters.forEach((f, i) => {
       const t = Math.min(Math.max(targets[i] ?? 0, -12), 12);
@@ -385,8 +407,8 @@ export class AudioEngine {
     this._resetGraph();
     this._resumeRetrying = false;
     this._recoveryNeeded = false;
-    if (this.ctx && this.ctx.state !== 'closed') {
-      try { this.ctx.close(); } catch {}
+    if (this.ctx && this.ctx!.state !== 'closed') {
+      try { this.ctx!.close(); } catch {}
     }
     this.ctx = null;
   }

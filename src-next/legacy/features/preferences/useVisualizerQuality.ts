@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { audioEngine } from '@/features/playback/audio.js';
+import { audioEngine } from '@/features/playback/audio';
 import * as client from '@/core/client';
 
 // ── Analysis quality tiers ──

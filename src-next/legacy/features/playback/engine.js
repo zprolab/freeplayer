@@ -19,7 +19,7 @@
 //   maxPosition — highest position reached, so a skip reports a low percentage
 //                 and seeking back does not lower it
 
-import { audioEngine } from '@/features/playback/audio.js';
+import { audioEngine } from '@/features/playback/audio';
 import { DEFAULT_TARGET_DB, gainForTrack } from '@/features/playback/loudness';
 
 const MEDIA_ERROR_CODES = {
