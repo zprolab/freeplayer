@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ToggleSwitch } from '@/ui/components/index';
 import { Button } from '@/ui/components/index';
 import { sanitizeSvgIcon } from '@/plugins/svgIcon';
@@ -6,6 +6,7 @@ import {
   createPermissionFlow, isNeverEnabled, nextGrantSet,
 } from '@/plugins/permissions';
 import { orderPlugins } from '@/features/plugins/order';
+import { useOverlayGuard } from '@/ui/overlay-stack';
 import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill';
 import * as client from '@/core/client';
 import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings';
@@ -52,6 +53,10 @@ export default function PluginPage({ registry, meta, tracks }: any) {
   const [backfillProgress, setBackfillProgress] = useState<any | null>(null); // { pluginId, done, total, ok, fail, noMatch }
   const [seen, setSeen] = useState<Record<string, boolean>>({}); // { [pluginId]: true } — user opened the detail
   const [seenLoaded, setSeenLoaded] = useState<boolean>(false);
+  const consentDialogRef = useRef<HTMLDivElement | null>(null);
+  const refetchDialogRef = useRef<HTMLDivElement | null>(null);
+  useOverlayGuard(pendingPlugin !== null, () => setPendingPlugin(null), consentDialogRef);
+  useOverlayGuard(refetchConfirm !== null, () => setRefetchConfirm(null), refetchDialogRef);
 
   // Auto-fetch switches (plugin.<id>.autoFetch, default off) for provider
   // plugins — each backend controls its own missing-metadata auto-fetch.
@@ -331,7 +336,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
 
       {pendingPlugin && (
         <div className="confirm-overlay" onClick={() => setPendingPlugin(null)}>
-          <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
+          <div ref={consentDialogRef} className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
             <h3 className="confirm-title">Enable “{pendingPlugin.manifest.name}”?</h3>
             <p className="confirm-message">{pendingPlugin.id} v{pendingPlugin.manifest.version} requests the following permissions — read-only grants are pre-checked by default (http is off by default: it can reach external services)</p>
             <div className="perm-list">
@@ -357,7 +362,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
 
       {refetchConfirm && (
         <div className="confirm-overlay" onClick={() => setRefetchConfirm(null)}>
-          <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
+          <div ref={refetchDialogRef} className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
             <h3 className="confirm-title">Refetch all {refetchConfirm.kind === 'lyrics' ? 'lyrics' : refetchConfirm.kind === 'cover' ? 'covers' : 'metadata'}?</h3>
             <p className="confirm-message">
               This re-downloads {refetchConfirm.kind === 'lyrics' ? 'lyrics' : refetchConfirm.kind === 'cover' ? 'covers' : 'metadata'} for all {tracks?.length || 0} tracks and overwrites existing data — including lyrics or covers you associated manually.

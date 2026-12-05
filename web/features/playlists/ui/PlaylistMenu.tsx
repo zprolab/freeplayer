@@ -1,3 +1,5 @@
+import { useBlockingOverlay } from '@/ui/overlay-stack';
+
 export interface PlaylistMenuPlaylist {
   id: number;
   name: string;
@@ -20,6 +22,7 @@ export default function PlaylistMenu({
   onClose,
   position,
 }: PlaylistMenuProps) {
+  useBlockingOverlay(true, onClose);
   const userPlaylists: PlaylistMenuPlaylist[] = playlists || [];
 
   return (

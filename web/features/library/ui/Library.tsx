@@ -4,6 +4,7 @@ import PlaylistMenu from '@/features/playlists/ui/PlaylistMenu';
 import { formatTime } from '@/utils/format';
 import { IconButton } from '@/ui/components/index';
 import * as client from '@/core/client';
+import { useBlockingOverlay } from '@/ui/overlay-stack';
 
 const SORT_COLUMNS = [
   { key: 'title', label: 'Title', width: 'auto' },
@@ -26,6 +27,8 @@ const Library = memo(function Library({
   // scroll sentinel instead of building the whole tbody at once
   const PAGE = 200;
   const [visibleCount, setVisibleCount] = useState<number>(PAGE);
+  useBlockingOverlay(contextMenu !== null, () => setContextMenu(null));
+  useBlockingOverlay(playlistSubmenu !== null, () => setPlaylistSubmenu(null));
   const sentinelRef = useRef<HTMLTableRowElement | null>(null);
 
   // Reset paging when the QUERY changes (sort/filter/playlist), not on every

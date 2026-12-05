@@ -1,6 +1,7 @@
-import { createElement as h, useEffect, useId } from 'react';
+import { createElement as h, useEffect, useId, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { IconButton } from '@/ui/components/Button';
+import { isTopOverlay, popOverlay, pushOverlay, type OverlayEntry } from '@/ui/overlay-stack';
 
 // Every element inside the dialog that can receive Tab focus. Kept as the
 // standard selector list rather than a query per element type.
@@ -13,13 +14,6 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
-// Open dialogs, innermost last. Document-level Escape/Tab handling only applies
-// to the top entry: a dialog stacked over another must not close the one below.
-interface ModalStackEntry {
-  dialog: Element | null;
-}
-
-const modalStack: ModalStackEntry[] = [];
 
 /**
  * Modal — one dialog shell for the whole app.
@@ -132,6 +126,14 @@ export interface ModalProps extends ModalShellProps {
 
 export function Modal(props: ModalProps) {
   const { onClose, canClose = true } = props;
+  // Stable refs: the lifecycle effect must run once per dialog instance. Keying
+  // it on [onClose, canClose] tore the focus trap down and rebuilt it on every
+  // parent re-render, which stole focus back to the close button while the user
+  // was editing a field.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const canCloseRef = useRef(canClose);
+  canCloseRef.current = canClose;
   // Unique per dialog instance; ModalShell puts it on the dialog element so the
   // effects below can locate their own node. Passing a ref into ModalShell
   // would make this plain function component need forwardRef (and the tests
@@ -142,11 +144,12 @@ export function Modal(props: ModalProps) {
     if (typeof document === 'undefined') return undefined;
     const dialog = document.querySelector(`.modal[data-modal-id="${modalId}"]`);
     const previous = document.activeElement;
-    const entry: ModalStackEntry = { dialog };
-    modalStack.push(entry);
-
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const entry: OverlayEntry = {
+      dialog,
+      onClose: () => onCloseRef.current(),
+      canClose: () => canCloseRef.current,
+    };
+    pushOverlay(entry);
 
     // Initial focus: a dialog that focused its own field in a mount effect
     // (EditModal's Title, PlaylistModal's Name) has already run that effect by
@@ -159,14 +162,14 @@ export function Modal(props: ModalProps) {
     }
 
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (modalStack[modalStack.length - 1] !== entry) return;
+      if (!isTopOverlay(entry)) return;
       if (e.key === 'Escape') {
         // ModalShell handles Escape when focus is inside the dialog (the event
         // is stopped before it reaches document). This document listener is the
         // fallback for when focus is outside it.
-        if (canClose) {
+        if (canCloseRef.current) {
           e.stopPropagation();
-          onClose?.();
+          onCloseRef.current();
         }
         return;
       }
@@ -196,14 +199,10 @@ export function Modal(props: ModalProps) {
 
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      const index = modalStack.indexOf(entry);
-      if (index !== -1) modalStack.splice(index, 1);
-      // Restore scrolling only when the last dialog closes; a dialog opened on
-      // top of another keeps the lock.
-      if (modalStack.length === 0) document.body.style.overflow = prevOverflow;
+      popOverlay(entry);
       if (previous && typeof (previous as HTMLElement).focus === 'function') (previous as HTMLElement).focus();
     };
-  }, [canClose, onClose, modalId]);
+  }, [modalId]);
 
   return h(ModalShell, { ...props, modalId });
 }

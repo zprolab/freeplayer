@@ -9,6 +9,7 @@ import EqWindow from '@/features/playback/ui/EqWindow';
 import { AppLoading } from '@/shell/AppStates';
 import MainContent from '@/shell/MainContent';
 import { usePlayer, VIEWS } from '@/shell/PlayerProvider';
+import { isOverlayOpen } from '@/ui/overlay-stack';
 import { usePlayback } from '@/features/playback/usePlayback';
 import { buildShuffleOrder } from '@/features/playback/queue';
 import { useLibrary } from '@/features/library/useLibrary';
@@ -273,7 +274,7 @@ export default function App() {
       // A dialog owns the keyboard while it is open. Focus usually sits inside
       // it (the Modal traps it), but the shortcut listener is on window, so
       // Space/V would otherwise toggle playback BEHIND the dialog.
-      if (dialogOpen) return;
+      if (dialogOpen || isOverlayOpen()) return;
       // Don't hijack keys aimed at a control: Space on a focused SELECT opens
       // the dropdown (and used to also toggle playback), on a BUTTON it
       // activates the button. Editable content is excluded too.

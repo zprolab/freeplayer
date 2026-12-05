@@ -4,6 +4,7 @@ import {
   IconImport, IconList, IconPlus, IconEdit, IconTrash,
 } from '@/ui/shell/icons';
 import logoUrl from '@assets/logo.svg';
+import { useBlockingOverlay } from '@/ui/overlay-stack';
 
 export interface SidebarPlaylist {
   id: number;
@@ -39,6 +40,7 @@ export default function Sidebar({
   collapsed, onToggleCollapse,
 }: SidebarProps) {
   const [playlistContextMenu, setPlaylistContextMenu] = useState<ContextMenuState | null>(null);
+  useBlockingOverlay(playlistContextMenu !== null, () => setPlaylistContextMenu(null));
 
   const navItems = [
     {

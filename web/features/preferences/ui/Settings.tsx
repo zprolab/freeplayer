@@ -1,7 +1,8 @@
-import { useState, useEffect, memo } from 'react';
+import { useState, useEffect, useRef, memo } from 'react';
 import { ToggleSwitch, SegmentedControl } from '@/ui/components/index';
 import { useTraySettings } from '@/features/preferences/useTraySettings';
 import { Button } from '@/ui/components/index';
+import { useOverlayGuard } from '@/ui/overlay-stack';
 import { applyMonoFont } from '@/utils/fonts';
 import logoUrl from '@assets/logo.svg';
 import licenseText from '@root/LICENSE?raw';
@@ -50,6 +51,10 @@ const Settings = memo(function Settings({
   const [platform, setPlatform] = useState('macos');
   const [legalModal, setLegalModal] = useState<'license' | 'notices' | null>(null);
   const [legalText, setLegalText] = useState<string>('');
+  const legalDialogRef = useRef<HTMLDivElement | null>(null);
+  const resetDialogRef = useRef<HTMLDivElement | null>(null);
+  useOverlayGuard(legalModal !== null, () => setLegalModal(null), legalDialogRef);
+  useOverlayGuard(showResetConfirm, () => setShowResetConfirm(false), resetDialogRef);
   const {
     settingsLoaded,
     trayEnabled,
@@ -490,7 +495,7 @@ const Settings = memo(function Settings({
       {/* Legal text dialog */}
       {legalModal && (
         <div className="confirm-overlay" onClick={() => setLegalModal(null)}>
-          <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
+          <div ref={legalDialogRef} className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
             <h3 className="confirm-title">
               {legalModal === 'license' ? 'GNU General Public License v3' : 'Third-Party Notices'}
             </h3>
@@ -507,7 +512,7 @@ const Settings = memo(function Settings({
       {/* Reset Confirmation Dialog */}
       {showResetConfirm && (
         <div className="confirm-overlay" onClick={() => setShowResetConfirm(false)}>
-          <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
+          <div ref={resetDialogRef} className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
             <h3 className="confirm-title">Reset Database</h3>
             <p className="confirm-message">
               This will permanently delete all tracks, play history, and playlists from the database.

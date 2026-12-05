@@ -5,7 +5,10 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: { '@web': fileURLToPath(new URL('./web', import.meta.url)) },
+    alias: {
+      '@web': fileURLToPath(new URL('./web', import.meta.url)),
+      '@': fileURLToPath(new URL('./web', import.meta.url)),
+    },
   },
   test: {
     root: fileURLToPath(new URL('.', import.meta.url)),
