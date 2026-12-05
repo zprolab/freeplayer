@@ -1,4 +1,4 @@
-// Source-level contract tests for the JS <-> Swift bridge.
+// Source-level contract tests for the JS <-> native bridge.
 //
 // THE BUG THIS EXISTS FOR (P0-1, 2026-10 code review): creating a playlist
 // failed 100% of the time. The native handler replied `["lastInsertRowid": n]`,
@@ -11,10 +11,13 @@
 // drift: a string-named RPC with an untyped reply has no single source of
 // truth. This file therefore locks three things against the actual sources:
 //
-//   1. createPlaylist's reply shape (Swift), the seam's validation (client.js)
-//      and the call site (usePlaylists.js) all agree on "number or reject".
-//   2. Every method the client invokes is exposed by the injected bridge
-//      script, and every native method the bridge invokes is registered.
+//   1. createPlaylist's reply shape (now the portable C++ core, core/src),
+//      the seam's validation (client.js) and the call site (usePlaylists.js)
+//      all agree on "bare rowid number or reject".
+//   2. Every method the client invokes is exposed by the injected bridge shim
+//      (core/bridge/fp-shim.js), and every native method the shim invokes is
+//      registered by the C++ core (core/src/core.cpp) or the platform host
+//      (core/src/platform/apple `core.register`).
 //   3. The test bridge mock speaks the same reply shape as the host.
 //
 // These are source scans on purpose: the alternative is a running WKWebView,
@@ -30,20 +33,12 @@ const repo = join(__dirname, '..');
 
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
 
-/** Strip `//` line comments so prose that names a forbidden shape cannot pass. */
-function stripSwiftComments(src) {
-  return src
-    .split('\n')
-    .map((line) => line.replace(/\/\/.*$/, ''))
-    .join('\n');
-}
-
-function swiftSources(dir) {
+function collectFiles(dir, suffix) {
   const out = [];
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
-    if (statSync(full).isDirectory()) out.push(...swiftSources(full));
-    else if (full.endsWith('.swift')) out.push(full);
+    if (statSync(full).isDirectory()) out.push(...collectFiles(full, suffix));
+    else if (full.endsWith(suffix)) out.push(full);
   }
   return out;
 }
@@ -65,17 +60,18 @@ function clientSubscriptions() {
 }
 
 /**
- * `window.freeplayer` wrappers: wrapper name -> the native method it invokes.
- * Callback-registration wrappers (media keys, tray control, EQ push) only write
- * a window slot and have no native method, so their value is null.
+ * `window.freeplayer` wrappers from the single shim: wrapper name -> the native
+ * method it invokes. Callback-registration wrappers (media keys, tray control,
+ * EQ push) only write a window slot and have no native method, so their value is
+ * null.
  */
 function bridgeWrappers() {
-  const src = read('shell/Sources/Bridge/BridgeScript.swift');
+  const src = read('core/bridge/fp-shim.js');
   const wrappers = new Map();
-  for (const m of src.matchAll(/(\w+):\s*\([^)]*\)\s*=>\s*api\._invoke\('(\w+)'/g)) {
+  for (const m of src.matchAll(/(\w+): function \([^)]*\) \{ return api\._invoke\('(\w+)'/g)) {
     wrappers.set(m[1], m[2]);
   }
-  for (const m of src.matchAll(/(\w+):\s*\([^)]*\)\s*=>\s*\{\s*window\.__freeplayer/g)) {
+  for (const m of src.matchAll(/(\w+): function \([^)]*\) \{ W\.__freeplayer/g)) {
     if (!wrappers.has(m[1])) wrappers.set(m[1], null);
   }
   return wrappers;
@@ -83,15 +79,28 @@ function bridgeWrappers() {
 
 /** Native methods the bridge script invokes: `api._invoke('X')`. */
 function bridgeInvokedMethods() {
-  const src = read('shell/Sources/Bridge/BridgeScript.swift');
+  const src = read('core/bridge/fp-shim.js');
   return new Set([...src.matchAll(/api\._invoke\('(\w+)'/g)].map((m) => m[1]));
 }
 
-/** Native methods registered by the Swift shell: `core.register("X")`. */
-function registeredMethods() {
+/** Native methods registered by the portable core: `dispatcher_.add[Async]("X")`. */
+function coreRegisteredMethods() {
   const methods = new Set();
-  for (const file of swiftSources(join(repo, 'shell/Sources'))) {
-    for (const m of readFileSync(file, 'utf8').matchAll(/\.register\("(\w+)"\)/g)) methods.add(m[1]);
+  for (const file of collectFiles(join(repo, 'core/src'), '.cpp')) {
+    for (const m of readFileSync(file, 'utf8').matchAll(/dispatcher_\.add(?:Async)?\("(\w+)"/g)) {
+      methods.add(m[1]);
+    }
+  }
+  return methods;
+}
+
+/** Native methods served by the platform hosts: `handlers["X"] = { ... }`. */
+function shellRegisteredMethods() {
+  const methods = new Set();
+  for (const file of collectFiles(join(repo, 'core/src/platform/apple'), '.swift')) {
+    for (const m of readFileSync(file, 'utf8').matchAll(/handlers\["(\w+)"\]\s*=/g)) {
+      methods.add(m[1]);
+    }
   }
   return methods;
 }
@@ -105,19 +114,21 @@ const METHOD_ALIASES = Object.freeze({ openEq: 'openEqWindow' });
 // ── createPlaylist reply contract (P0-1) ─────────────────────────────────────
 
 describe('createPlaylist reply contract', () => {
-  const swift = stripSwiftComments(read('shell/Sources/Bridge/FPBridge+Playlists.swift'));
-  const handlerStart = swift.indexOf('core.register("createPlaylist")');
-  const handlerEnd = swift.indexOf('core.register("renamePlaylist")');
-  const handler = swift.slice(handlerStart, handlerEnd);
+  // The row write now lives in the portable core; the handler slice is small
+  // enough to assert the exact reply/throw shapes without parsing C++.
+  const cpp = read('core/src/core.cpp');
+  const handlerStart = cpp.indexOf('dispatcher_.add("createPlaylist"');
+  const handlerEnd = cpp.indexOf('dispatcher_.add("renamePlaylist"');
+  const handler = cpp.slice(handlerStart, handlerEnd);
 
-  it('host replies with a bare rowid and rejects on failure', () => {
+  it('core replies with a bare rowid and rejects on failure', () => {
     expect(handlerStart, 'createPlaylist registration not found').toBeGreaterThan(-1);
     expect(handlerEnd, 'renamePlaylist registration not found').toBeGreaterThan(handlerStart);
     // A dict reply (the old `["lastInsertRowid": … ]`) is the defect itself.
     expect(handler).not.toMatch(/lastInsertRowid/);
-    expect(handler).toMatch(/call\.reply\(NSNumber\(value:\s*newId\)\)/);
+    expect(handler).toMatch(/return Json::integer\(id\);/);
     // Both failure paths reject: invalid args and a failed insert.
-    expect([...handler.matchAll(/call\.reject\(/g)]).toHaveLength(2);
+    expect([...handler.matchAll(/throw bridge::Reject\(/g)]).toHaveLength(2);
   });
 
   it('client seam accepts only a positive integer rowid', () => {
@@ -162,7 +173,9 @@ describe('client <-> bridge <-> native method sets', () => {
   const subscriptions = clientSubscriptions();
   const wrappers = bridgeWrappers();
   const invoked = bridgeInvokedMethods();
-  const registered = registeredMethods();
+  const coreRegistered = coreRegisteredMethods();
+  const shellRegistered = shellRegisteredMethods();
+  const registered = new Set([...coreRegistered, ...shellRegistered]);
 
   it('parses every side of the boundary', () => {
     // If a regex stops matching, the assertions below become vacuous.
@@ -170,7 +183,8 @@ describe('client <-> bridge <-> native method sets', () => {
     expect(subscriptions.size, 'no client on() channels parsed').toBeGreaterThan(1);
     expect(wrappers.size, 'no window.freeplayer wrappers parsed').toBeGreaterThan(40);
     expect(invoked.size, 'no api._invoke() methods parsed').toBeGreaterThan(40);
-    expect(registered.size, 'no core.register() methods parsed').toBeGreaterThan(40);
+    expect(coreRegistered.size, 'no core dispatcher methods parsed').toBeGreaterThan(40);
+    expect(shellRegistered.size, 'no platform host registrations parsed').toBeGreaterThan(10);
   });
 
   it('every method the client calls is exposed by the injected bridge', () => {
@@ -186,7 +200,7 @@ describe('client <-> bridge <-> native method sets', () => {
     expect(missing).toEqual([]);
   });
 
-  it('every native method the bridge invokes is registered by the shell', () => {
+  it('every native method the bridge invokes is registered by the core or a host', () => {
     const missing = [...invoked].filter((name) => !registered.has(name));
     expect(missing).toEqual([]);
   });
