@@ -28,7 +28,8 @@
     "dev:next": "vite --config vite.next.config.ts",
     "build:next": "vite build --config vite.next.config.ts",
     "test:next": "vitest run --config vitest.next.config.ts",
-    "typecheck:next": "tsc -p src-next/tsconfig.json"
+    "typecheck:next": "tsc -p src-next/tsconfig.json",
+    "smoke:next": "node scripts/smoke-next.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

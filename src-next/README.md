@@ -38,7 +38,7 @@ Dependency direction: `app → features → domain → bridge/contract → share
 Nothing outside `bridge/` may reference `window.freeplayer`; nothing in
 `domain/` may import React.
 
-## Current status (Phase 0 — scaffold + typed core seams)
+## Current status (Phase 1 — real playback)
 
 - [x] TypeScript strict + Vite + Vitest (jsdom) toolchain, separate configs.
 - [x] `contract/`: 57 RPC methods typed, runtime guards, parity test against
@@ -48,9 +48,22 @@ Nothing outside `bridge/` may reference `window.freeplayer`; nothing in
 - [x] `domain/player`: pure state machine + store + selectors, with the
       "publish attempted track, keep it on failure, ignore stale media events"
       invariants that caused the legacy bugs.
-- [x] `app/`: boot via `getPlatform/isSetup/getTracks/getPlaylists`, minimal
-      debug shell driven by the real bridge.
-- [ ] Phase 1: playback engine port + native event wiring (`media/*`).
+- [x] `app/`: boot via `getPlatform/isSetup/getTracks/getPlaylists`; the shell is
+      now a working player (library list, transport, seek, volume, error banner).
+- [x] Phase 1: playback engine port + native event wiring:
+      - `domain/playback/graph.ts` — typed Web Audio graph (EQ → analyser → gain),
+        volume authority, resume retries, pending state before connect.
+      - `domain/playback/engine.ts` — element + graph + media events + play
+        sessions + output watchdog/pipeline rebuild; `mediaSrcFor()` handles both
+        `media://` and devhost HTTP bases.
+      - `domain/playback/controller.ts` — engine events → player store, media
+        keys/tray commands → commands, Now Playing reporting, failed-start keeps
+        the attempted track.
+      - `domain/playback/{loudness,eq,queue}.ts` — typed ports of ReplayGain /
+        dynamic volume maths, EQ presets/curve, and queue navigation.
+      - `scripts/smoke-next.mjs` — headless E2E against the real core: import →
+        play → position advances → media-key pause/resume → seek → volume →
+        no exceptions.
 - [ ] Phase 2: shell + Library (paged/virtualised) + NowPlaying + Settings.
 - [ ] Phase 3: playlists, lyrics, metadata/cover, stats, plugins, EQ.
 - [ ] Phase 4: parity checklist, a11y, perf budget, switch `dist`, delete `src/`.
@@ -61,6 +74,7 @@ Nothing outside `bridge/` may reference `window.freeplayer`; nothing in
 pnpm typecheck:next   # tsc -p src-next/tsconfig.json
 pnpm test:next        # vitest, jsdom, src-next/**/*.test.*
 pnpm build:next       # → dist-next/
+pnpm smoke:next       # headless E2E: real core + dist-next + Chrome
 pnpm dev:next         # vite dev server on :5174 (bridge absent → shell shows an error)
 
 # Run the real thing against the core:
