@@ -1,6 +1,6 @@
 {
   "name": "freeplayer",
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0-alpha.2",
   "description": "A local music player with metadata tracking and listening statistics",
   "license": "GPL-3.0-or-later",
   "author": "zprolab",
