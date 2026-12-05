@@ -1,4 +1,4 @@
-import { createPermissionProxy } from '@/plugins/permissions.js';
+import { createPermissionProxy } from '@/plugins/permissions';
 
 const UPDATE_WHITELIST = ['title', 'artist', 'album', 'genre', 'year', 'track_number'];
 const RATE_WINDOW_MS = 10000;

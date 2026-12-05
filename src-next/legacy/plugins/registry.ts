@@ -1,10 +1,10 @@
 import { validateManifest, normalizePermissions, PERMISSIONS, API_VERSION } from '@/plugins/manifest';
 import { sanitizeSvgIcon } from '@/plugins/svgIcon';
-import { loadPermissions, persistPermissions, clearPermissions } from '@/plugins/permissions.js';
+import { loadPermissions, persistPermissions, clearPermissions } from '@/plugins/permissions';
 import { createEventBus, EVENT_CHANNELS, hookTimeout } from '@/plugins/hooks';
 
 const AUDIT_LIMIT = 200;
-const EVENT_TO_HOOK = {
+const EVENT_TO_HOOK: Record<string, { activation: string; hook: string }> = {
   trackChanged: { activation: 'track:changed', hook: 'onTrackChanged' },
   playbackChanged: { activation: 'playback:changed', hook: 'onPlaybackChanged' },
 };
@@ -18,18 +18,18 @@ const PUBLIC_TRACK_FIELDS = [
   'cover_source', 'meta_source', 'lyrics_source', 'imported_at',
 ];
 
-function hookPayloadFor(channel, payload, granted) {
+function hookPayloadFor(channel: string, payload: any, granted: any): any {
   if (channel !== 'trackChanged') return payload; // playbackChanged carries no paths
   if (Array.isArray(granted) && granted.includes('player:read')) return payload;
   if (!payload || typeof payload !== 'object') return payload;
-  const out = {};
+  const out: Record<string, any> = {};
   for (const key of PUBLIC_TRACK_FIELDS) {
     if (key in payload) out[key] = payload[key];
   }
   return out;
 }
 
-function classify(raw) {
+function classify(raw: any): { status: string; lastError: string } {
   try {
     if (raw.manifestRaw && raw.manifestRaw.apiVersion !== API_VERSION) {
       return { status: 'incompatible', lastError: `apiVersion ${raw.manifestRaw.apiVersion} != ${API_VERSION}` };
@@ -37,8 +37,8 @@ function classify(raw) {
     const r = validateManifest(raw.manifestRaw);
     return r.ok
       ? { status: 'disabled', lastError: '' }
-      : { status: 'error', lastError: r.errors.join('; ') };
-  } catch (err) {
+      : { status: 'error', lastError: (r.errors ?? []).join('; ') };
+  } catch (err: any) {
     return { status: 'error', lastError: `manifest invalid: ${err.message || err}` };
   }
 }
@@ -48,9 +48,9 @@ function classify(raw) {
 // validateManifest. Sanitize it through the same sanitizer the validator
 // uses (sanitizeSvgIcon) or drop it entirely. A hostile manifest with
 // throwing getters degrades to an empty display manifest.
-function displayManifest(raw, status) {
+function displayManifest(raw: any, status: string): any {
   if (status === 'disabled') return validateManifest(raw.manifestRaw).manifest;
-  let m;
+  let m: any;
   try {
     m = raw.manifestRaw && typeof raw.manifestRaw === 'object' ? { ...raw.manifestRaw } : {};
   } catch {
@@ -64,8 +64,8 @@ function displayManifest(raw, status) {
   // `(p.manifest.settings || []).map(...)` throw and blank the whole page —
   // and src/ has no ErrorBoundary to catch a render throw.
   m.settings = (Array.isArray(m.settings) ? m.settings : [])
-    .filter((s) => s && typeof s === 'object')
-    .map((s) => ({
+    .filter((s: any) => s && typeof s === 'object')
+    .map((s: any) => ({
       ...s,
       key: String(s.key ?? ''),
       label: s.label == null ? String(s.key ?? '') : String(s.label),
@@ -73,7 +73,7 @@ function displayManifest(raw, status) {
       // The <select> branch maps over options unconditionally.
       options: Array.isArray(s.options) ? s.options : [],
     }));
-  m.permissions = Array.isArray(m.permissions) ? m.permissions.filter((p) => typeof p === 'string') : [];
+  m.permissions = Array.isArray(m.permissions) ? m.permissions.filter((p: any) => typeof p === 'string') : [];
   m.activationEvents = Array.isArray(m.activationEvents) ? m.activationEvents : [];
   m.provides = m.provides && typeof m.provides === 'object' ? m.provides : {};
   for (const key of ['name', 'version', 'description', 'author']) {
@@ -82,23 +82,23 @@ function displayManifest(raw, status) {
   return m;
 }
 
-export function createRegistry(deps) {
+export function createRegistry(deps: any): any {
   const { listPlugins, readFile, loader, log, getSetting, setSetting, uninstallPlugin } = deps;
-  const plugins = new Map();
-  const audit = new Map();
+  const plugins = new Map<string, any>();
+  const audit = new Map<string, Array<any>>();
   // Built-in ids are reserved: a user directory with the same name must not
   // replace the built-in and inherit its granted permissions. Built-ins are
   // registered before discover(), so the set is complete by then.
-  const builtinIds = new Set();
+  const builtinIds = new Set<string>();
   const events = createEventBus();
 
-  function record(id, patch) {
+  function record(id: string, patch: any): void {
     const p = plugins.get(id);
     if (p) Object.assign(p, patch);
   }
 
   async function discover() {
-    const seen = new Set();
+    const seen = new Set<string>();
     const userList = await listPlugins();
     for (const raw of userList) {
       if (builtinIds.has(raw.id)) {
@@ -134,7 +134,7 @@ export function createRegistry(deps) {
     }
   }
 
-  function registerBuiltin({ id, manifestRaw, module }) {
+  function registerBuiltin({ id, manifestRaw, module }: { id: string; manifestRaw: any; module: any }): void {
     builtinIds.add(id);
     const cls = classify({ manifestRaw });
     plugins.set(id, {
@@ -174,7 +174,7 @@ export function createRegistry(deps) {
   // tab (updateGrants) can persist grant changes — for an active plugin the
   // new grants are pushed into the running worker via setGranted; the
   // direct (builtin) path re-applies them on next enable.
-  async function enable(id, granted) {
+  async function enable(id: string, granted: string[]): Promise<void> {
     const p = plugins.get(id);
     if (!p) throw new Error(`cannot enable ${id}: unknown plugin`);
     if (p.status !== 'disabled' && p.status !== 'enabled' && p.status !== 'active') {
@@ -182,7 +182,7 @@ export function createRegistry(deps) {
     }
     // Grants are intersected with the known permission set so a caller
     // cannot smuggle unvalidated strings into the persisted grant blob.
-    const clean = normalizePermissions((granted || []).filter((g) => PERMISSIONS.includes(g)));
+    const clean = normalizePermissions((granted || []).filter((g: string) => PERMISSIONS.includes(g as any)));
     p.perms = { enabled: true, granted: clean };
     await persistPermissions(id, p.perms, setSetting, {
       manifest: p.manifest,
@@ -193,7 +193,7 @@ export function createRegistry(deps) {
     }
     if (p.status !== 'active') p.status = 'enabled';  }
 
-  async function disable(id) {
+  async function disable(id: string): Promise<void> {
     const p = plugins.get(id);
     if (!p) return;
     if (p.status === 'active' && p.deactivate) {
@@ -209,7 +209,7 @@ export function createRegistry(deps) {
     });
   }
 
-  async function ensureActive(id) {
+  async function ensureActive(id: string): Promise<any> {
     const p = plugins.get(id);
     if (!p) throw new Error(`unknown plugin ${id}`);
     if (p.status === 'active') return p;
@@ -227,7 +227,7 @@ export function createRegistry(deps) {
         const v = validateManifest(p.manifest);
         if (!v.ok) {
           p.status = 'error';
-          p.lastError = `manifest invalid at activation: ${v.errors.join('; ')}`;
+          p.lastError = `manifest invalid at activation: ${(v.errors ?? []).join('; ')}`;
           log(id, 'error', p.lastError);
           throw new Error(p.lastError);
         }
@@ -245,7 +245,7 @@ export function createRegistry(deps) {
         // A worker crash AFTER activation must not leave a dead worker shown
         // as active: mark the record error-ed so the UI reflects it and
         // future invokes stop dispatching into a terminated worker.
-        res.onCrash?.((message) => {
+        res.onCrash?.((message: string) => {
           if (p.status !== 'active') return;
           p.status = 'error';
           p.lastError = `worker crashed: ${message}`;
@@ -255,7 +255,7 @@ export function createRegistry(deps) {
         p.status = 'active';
         p.lastError = '';
         return p;
-      } catch (err) {
+      } catch (err: any) {
         p.status = 'error';
         p.lastError = String(err.message || err);
         throw err;
@@ -271,7 +271,7 @@ export function createRegistry(deps) {
   // 'plugin-error' (timeout/missing hook) from 'not-found' (empty result).
   // Event emission wraps it in a catch so one broken plugin can't stall
   // delivery to the others.
-  async function invokeHook(id, name, payload) {
+  async function invokeHook(id: string, name: string, payload: any): Promise<any> {
     const p = plugins.get(id);
     if (!p || (p.status !== 'enabled' && p.status !== 'active')) return null;
     try {
@@ -281,7 +281,7 @@ export function createRegistry(deps) {
       const res = await hookTimeout(() => fn(payload), 15000);
       logOp(id, `hook:${name}`, 'ok', true);
       return res;
-    } catch (err) {
+    } catch (err: any) {
       record(id, { lastError: String(err.message || err) });
       log(id, 'error', `hook ${name}: ${err.message || err}`);
       logOp(id, `hook:${name}`, String(err.message || err), false);
@@ -289,10 +289,10 @@ export function createRegistry(deps) {
     }
   }
 
-  async function emit(channel, payload) {
-    if (!EVENT_CHANNELS.includes(channel)) throw new Error(`unknown channel ${channel}`);
+  async function emit(channel: string, payload: any): Promise<void> {
+    if (!(EVENT_CHANNELS as readonly string[]).includes(channel)) throw new Error(`unknown channel ${channel}`);
     events.emit(channel, payload);
-    const map = EVENT_TO_HOOK[channel];
+    const map = EVENT_TO_HOOK[channel]!;
     const targets = [];
     for (const [id, p] of plugins) {
       if (p.status !== 'enabled' && p.status !== 'active') continue;
@@ -307,7 +307,7 @@ export function createRegistry(deps) {
       invokeHook(id, map.hook, forPlugin).catch(() => null)));
   }
 
-  function logOp(pluginId, op, detail, ok = true) {
+  function logOp(pluginId: string, op: string, detail: any, ok = true): void {
     const entry = { at: new Date().toISOString(), op, detail, ok };
     const list = audit.get(pluginId) || [];
     list.push(entry);
@@ -315,9 +315,9 @@ export function createRegistry(deps) {
     audit.set(pluginId, list);
   }
 
-  function getAuditLog(pluginId) { return [...(audit.get(pluginId) || [])]; }
+  function getAuditLog(pluginId: string): any[] { return [...(audit.get(pluginId) || [])]; }
 
-  async function uninstall(id) {
+  async function uninstall(id: string): Promise<void> {
     const p = plugins.get(id);
     if (!p) return;
     if (p.status === 'active' && p.deactivate) { try { p.deactivate(); } catch { /* */ } }
@@ -346,9 +346,9 @@ export function createRegistry(deps) {
   return {
     discover, registerBuiltin, restoreState, refresh,
     enable, disable, ensureActive, invokeHook, emit,
-    subscribe: (c, cb) => events.on(c, cb),
+    subscribe: (c: string, cb: (payload: any) => void) => events.on(c, cb),
     getPlugins: () => [...plugins.values()],
-    getPlugin: (id) => plugins.get(id),
+    getPlugin: (id: string) => plugins.get(id),
     logOp, getAuditLog, uninstall,
   };
 }

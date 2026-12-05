@@ -1,12 +1,12 @@
 import { normalizePermissions } from '@/plugins/manifest';
 
-const DOMAIN_LEVEL = {
+const DOMAIN_LEVEL: Record<string, number> = {
   http: 1, player: 2, audio: 1, metadata: 3, settings: 3, stats: 1,
 };
 
-const LEVEL_RANK = { read: 1, write: 2, admin: 3 };
+const LEVEL_RANK: Record<string, number> = { read: 1, write: 2, admin: 3 };
 
-const METHOD_LEVEL = {
+const METHOD_LEVEL: Record<string, Record<string, string>> = {
   http: { getJson: 'read', getBase64: 'read' },
   player: {
     getState: 'read', getTrack: 'read',
@@ -23,46 +23,51 @@ const METHOD_LEVEL = {
   events: { on: 'read', off: 'read' },
 };
 
-const ALIAS_DOMAIN = { events: 'player' };
+const ALIAS_DOMAIN: Record<string, string> = { events: 'player' };
 
-function grantedRank(granted, domain) {
+function grantedRank(granted: string[], domain: string): number {
   let max = 0;
   for (const p of granted) {
     const [d, l] = p.split(':');
     if (d !== domain) continue;
     if (l === undefined) return Infinity;
-    if (!LEVEL_RANK[l]) continue;
-    if (LEVEL_RANK[l] > max) max = LEVEL_RANK[l];
+    if (!LEVEL_RANK[l!]) continue;
+    if (LEVEL_RANK[l!]! > max) max = LEVEL_RANK[l!]!;
   }
   return max;
 }
 
-export function checkPermission(granted, permission) {
+export function checkPermission(granted: string[], permission: string): boolean {
   const [domain, level] = permission.split(':');
-  const effectiveDomain = ALIAS_DOMAIN[domain] || domain;
-  if (!DOMAIN_LEVEL[effectiveDomain] && !METHOD_LEVEL[domain]) return false;
-  if (LEVEL_RANK[level]) return grantedRank(granted, effectiveDomain) >= LEVEL_RANK[level];
-  const methodLevel = METHOD_LEVEL[domain]?.[level];
-  if (methodLevel) return grantedRank(granted, effectiveDomain) >= LEVEL_RANK[methodLevel];
-  return granted.includes(domain);
+  const effectiveDomain = ALIAS_DOMAIN[domain!] ?? domain!;
+  if (!DOMAIN_LEVEL[effectiveDomain!] && !METHOD_LEVEL[domain!]) return false;
+  if (LEVEL_RANK[level!]) return grantedRank(granted, effectiveDomain) >= LEVEL_RANK[level!]!;
+  const methodLevel = METHOD_LEVEL[domain!]?.[level!];
+  if (methodLevel) return grantedRank(granted, effectiveDomain) >= LEVEL_RANK[methodLevel]!;
+  return granted.includes(domain!);
 }
 
 const AUTO_NAMESPACES = new Set(['pluginSettings', 'meta', 'log']);
 
-export function createPermissionProxy(pluginId, granted, api, onDenied) {
+export function createPermissionProxy(
+  pluginId: string,
+  granted: string[],
+  api: any,
+  onDenied: (permission: string) => void,
+): any {
   return new Proxy(api, {
     get(target, prop, receiver) {
-      if (AUTO_NAMESPACES.has(prop)) return Reflect.get(target, prop, receiver);
+      if (typeof prop === 'string' && AUTO_NAMESPACES.has(prop)) return Reflect.get(target, prop, receiver);
       const ns = Reflect.get(target, prop, receiver);
       if (!ns || typeof ns !== 'object') return ns;
       return new Proxy(ns, {
         get(nsTarget, method) {
           const fn = Reflect.get(nsTarget, method);
           if (typeof fn !== 'function') return fn;
-          const permission = `${prop}:${String(method)}`;
+          const permission = `${String(prop)}:${String(method)}`;
           if (checkPermission(granted, permission)) return fn.bind(nsTarget);
-          onDenied(`${prop}.${String(method)}`);
-          throw new Error(`Permission denied for plugin ${pluginId}: ${prop}.${String(method)}`);
+          onDenied(`${String(prop)}.${String(method)}`);
+          throw new Error(`Permission denied for plugin ${pluginId}: ${String(prop)}.${String(method)}`);
         },
       });
     },
@@ -83,14 +88,14 @@ export function createPermissionProxy(pluginId, granted, api, onDenied) {
 // (old WebKit, non-secure context, unit tests), the fingerprint degrades to
 // null and blobs are treated as unverifiable — the alpha-compatible outcome is
 // to require re-consent rather than to trust an unbound blob.
-function sortedStrings(list) {
+function sortedStrings(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
-  return [...new Set(list.filter((v) => typeof v === 'string'))].sort();
+  return [...new Set((list as unknown[]).filter((v): v is string => typeof v === 'string'))].sort();
 }
 
-function canonicalProvides(provides) {
+function canonicalProvides(provides: any): Record<string, boolean> {
   if (!provides || typeof provides !== 'object') return {};
-  const out = {};
+  const out: Record<string, boolean> = {};
   for (const key of Object.keys(provides).sort()) {
     if (provides[key] === undefined) continue;
     // `provides` is a set of capability booleans in a validated manifest; fold
@@ -102,7 +107,7 @@ function canonicalProvides(provides) {
 
 // Canonical (key-order independent, array-order independent) identity object.
 // Exported so tests and future migrations can reason about what is bound.
-export function manifestIdentity(manifest) {
+export function manifestIdentity(manifest: any): any {
   if (!manifest || typeof manifest !== 'object') return null;
   try {
     return {
@@ -119,7 +124,7 @@ export function manifestIdentity(manifest) {
   }
 }
 
-function toHex(buffer) {
+function toHex(buffer: ArrayBuffer | Uint8Array): string {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let out = '';
   for (const b of bytes) out += b.toString(16).padStart(2, '0');
@@ -128,7 +133,7 @@ function toHex(buffer) {
 
 // SHA-256 hex of the canonical manifest identity, or null when the manifest or
 // Web Crypto/TextEncoder is unavailable. Never throws.
-export async function manifestFingerprint(manifest, cryptoImpl = globalThis.crypto) {
+export async function manifestFingerprint(manifest: any, cryptoImpl: any = globalThis.crypto): Promise<string | null> {
   const identity = manifestIdentity(manifest);
   if (!identity) return null;
   try {
@@ -136,14 +141,14 @@ export async function manifestFingerprint(manifest, cryptoImpl = globalThis.cryp
     if (!subtle || typeof subtle.digest !== 'function') return null;
     if (typeof TextEncoder === 'undefined') return null;
     const data = new TextEncoder().encode(JSON.stringify(identity));
-    const digest = await subtle.digest('SHA-256', data);
+    const digest: ArrayBuffer = await subtle.digest('SHA-256', data);
     return toHex(digest);
   } catch {
     return null;
   }
 }
 
-function decodedPermissions(parsed) {
+function decodedPermissions(parsed: any): string[] {
   return normalizePermissions(Array.isArray(parsed?.granted) ? parsed.granted : []);
 }
 
@@ -157,7 +162,7 @@ function decodedPermissions(parsed) {
 //   manifest. Anything else (missing fingerprint from an alpha blob, mismatch
 //   from a reused id, or unverifiable crypto) discards the grants and forces
 //   `enabled: false`.
-export async function loadPermissions(pluginId, getSetting, identity = null) {
+export async function loadPermissions(pluginId: string, getSetting: any, identity: any = null): Promise<{ enabled: boolean; granted: string[] }> {
   const raw = await getSetting(`plugin_perms_${pluginId}`);
   if (!raw) return { enabled: false, granted: [] };
   let parsed;
@@ -183,8 +188,8 @@ export async function loadPermissions(pluginId, getSetting, identity = null) {
   return { enabled, granted };
 }
 
-export async function persistPermissions(pluginId, perms, setSetting, identity = null) {
-  const payload = {
+export async function persistPermissions(pluginId: string, perms: any, setSetting: any, identity: any = null): Promise<void> {
+  const payload: any = {
     enabled: !!perms.enabled,
     granted: normalizePermissions(perms.granted),
   };
@@ -199,7 +204,7 @@ export async function persistPermissions(pluginId, perms, setSetting, identity =
 
 // Remove the grant blob (uninstall). Other plugin settings (`plugin.<id>.*`,
 // seen flags, …) are deliberately left alone.
-export async function clearPermissions(pluginId, setSetting) {
+export async function clearPermissions(pluginId: string, setSetting: any): Promise<void> {
   await setSetting({ key: `plugin_perms_${pluginId}`, value: '' });
 }
 
@@ -207,7 +212,7 @@ export async function clearPermissions(pluginId, setSetting) {
 
 // A plugin is 'on' when it was enabled (persisted flag) or is running. Used so
 // a grant edit on a running plugin is applied live instead of re-consented.
-export function isPluginEnabled(plugin) {
+export function isPluginEnabled(plugin: any): boolean {
   return !!(
     plugin
     && (plugin.perms?.enabled
@@ -217,7 +222,7 @@ export function isPluginEnabled(plugin) {
 }
 
 // First enable of a plugin: no grant was ever stored for it.
-export function isNeverEnabled(plugin) {
+export function isNeverEnabled(plugin: any): boolean {
   return !plugin?.perms?.enabled && (plugin?.perms?.granted?.length ?? 0) === 0;
 }
 
@@ -227,9 +232,9 @@ export function isNeverEnabled(plugin) {
 // the plugin is for. Providers additionally need metadata:write — the host
 // persists their hook results on their behalf, so the write grant is required
 // for them to function.
-export function consentDefaults(plugin) {
-  const permissions = Array.isArray(plugin?.manifest?.permissions) ? plugin.manifest.permissions : [];
-  const defaults = permissions.filter((p) => p.endsWith(':read'));
+export function consentDefaults(plugin: any): string[] {
+  const permissions: string[] = Array.isArray(plugin?.manifest?.permissions) ? plugin.manifest.permissions : [];
+  const defaults = permissions.filter((p: string) => p.endsWith(':read'));
   const provides = plugin?.manifest?.provides || {};
   if ((provides.lyrics || provides.cover)
     && permissions.includes('metadata:write')
@@ -241,13 +246,13 @@ export function consentDefaults(plugin) {
 
 // Grant-list update for one permission checkbox, including the read/write
 // implications the page used to apply inline.
-export function nextGrantSet(granted, perm, on) {
+export function nextGrantSet(granted: string[], perm: string, on: boolean): string[] {
   const [domain, level] = String(perm).split(':');
   let next = on
     ? [...granted, perm]
-    : granted.filter((x) => x !== perm);
+    : granted.filter((x: string) => x !== perm);
   if (on && level === 'write' && !next.includes(`${domain}:read`)) next = [...next, `${domain}:read`];
-  if (!on && level === 'read') next = next.filter((x) => x !== `${domain}:write`);
+  if (!on && level === 'read') next = next.filter((x: string) => x !== `${domain}:write`);
   return next;
 }
 
@@ -255,8 +260,8 @@ export function nextGrantSet(granted, perm, on) {
 // edit must NEVER persist `enabled: true` on its own: it routes through the
 // normal enable path (consent dialog on first enable, plain re-enable
 // afterwards — exactly what the plugin's Enable switch does).
-export function planGrantChange(plugin, perm, on) {
-  const granted = Array.isArray(plugin?.perms?.granted) ? plugin.perms.granted : [];
+export function planGrantChange(plugin: any, perm: string, on: boolean): { action: string; grants: string[] } {
+  const granted: string[] = Array.isArray(plugin?.perms?.granted) ? plugin.perms.granted : [];
   const grants = nextGrantSet(granted, perm, on);
   if (isPluginEnabled(plugin)) return { action: 'apply', grants };
   if (isNeverEnabled(plugin)) {
@@ -268,9 +273,9 @@ export function planGrantChange(plugin, perm, on) {
 // Transport-agnostic controller for the plugin page. Side effects are injected
 // so the exact flows (and the absence of a silent enable) are unit-testable
 // without a DOM renderer.
-export function createPermissionFlow({ enable, disable, requestConsent }) {
+export function createPermissionFlow({ enable, disable, requestConsent }: { enable: any; disable: any; requestConsent: any }): any {
   return {
-    async toggleEnabled(plugin, enabled) {
+    async toggleEnabled(plugin: any, enabled: boolean) {
       if (!enabled) {
         await disable(plugin.id);
         return;
@@ -283,7 +288,7 @@ export function createPermissionFlow({ enable, disable, requestConsent }) {
       await enable(plugin.id, plugin.perms.granted);
     },
 
-    async toggleGrant(plugin, perm, on) {
+    async toggleGrant(plugin: any, perm: string, on: boolean) {
       const plan = planGrantChange(plugin, perm, on);
       if (plan.action === 'apply' || plan.action === 'enable') {
         await enable(plugin.id, plan.grants);
@@ -294,7 +299,7 @@ export function createPermissionFlow({ enable, disable, requestConsent }) {
       requestConsent(plugin, plan.grants);
     },
 
-    async confirmConsent(plugin, grants) {
+    async confirmConsent(plugin: any, grants: string[]) {
       await enable(plugin.id, grants);
     },
   };

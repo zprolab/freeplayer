@@ -19,7 +19,7 @@ import { useVisualizerQuality } from '@/features/preferences/useVisualizerQualit
 import { audioEngine } from '@/features/playback/audio.js';
 import { getPlaybackEngine } from '@/features/playback/engine.js';
 import { useDynamicVolume } from '@/features/playback/useDynamicVolume.js';
-import { createRegistry } from '@/plugins/registry.js';
+import { createRegistry } from '@/plugins/registry';
 import { createMetadataRegistry } from '@/plugins/metadataRegistry';
 import { BUILTIN_PLUGINS } from '@/plugins/builtin/index';
 import diagnosticsManifest from '@/plugins/builtin/diagnostics/manifest.json';
