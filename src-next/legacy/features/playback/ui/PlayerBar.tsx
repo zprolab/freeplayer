@@ -1,5 +1,6 @@
+import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react';
 import { formatTime } from '@/utils/format';
-import CoverArt from '@/features/playback/ui/CoverArt.jsx';
+import CoverArt from '@/features/playback/ui/CoverArt';
 
 // Keyboard seek step (matches the 5s granularity users expect from a media bar).
 const SEEK_STEP_SECONDS = 5;
@@ -7,18 +8,41 @@ const SEEK_STEP_SECONDS = 5;
 // mm:ss for aria-valuetext. The visible clock uses formatTime() (m:ss), but a
 // screen reader reads the value text verbatim, so it gets the conventional
 // mm:ss form instead of "1:05".
-function formatAriaTime(seconds) {
+function formatAriaTime(seconds: number): string {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
   const minutes = Math.floor(total / 60);
   const secs = total % 60;
   return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+export interface PlayerBarTrack {
+  title: string;
+  artist: string;
+  [key: string]: unknown;
+}
+
+export interface PlayerBarProps {
+  currentTrack: PlayerBarTrack | null;
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+  onTogglePlay: () => void;
+  onNext: () => void;
+  onPrev: () => void;
+  onSeek: (time: number) => void;
+  volume: number;
+  onVolumeChange: (volume: number) => void;
+  playMode: string;
+  onPlayModeChange: (mode: string) => void;
+  eqEnabled: boolean;
+  onOpenEq: () => void;
+}
+
 export default function PlayerBar({
   currentTrack, isPlaying, currentTime, duration,
   onTogglePlay, onNext, onPrev, onSeek, volume, onVolumeChange,
   playMode, onPlayModeChange, eqEnabled, onOpenEq,
-}) {
+}: PlayerBarProps) {
   // The slider contract needs a finite 0..max range even before metadata loads
   // (duration starts at 0 / can arrive as NaN), and aria-valuenow must stay
   // inside it or assistive tech announces an invalid value.
@@ -29,19 +53,19 @@ export default function PlayerBar({
   );
   const progress = seekableDuration > 0 ? (seekPosition / seekableDuration) * 100 : 0;
 
-  const seekTo = (time) => {
+  const seekTo = (time: number): void => {
     onSeek(Math.min(Math.max(time, 0), seekableDuration));
   };
 
-  const handleProgressClick = (e) => {
+  const handleProgressClick = (e: MouseEvent<HTMLDivElement>): void => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width) return; // hidden/zero-width track: no meaningful ratio
     const ratio = (e.clientX - rect.left) / rect.width;
     seekTo(Math.min(Math.max(ratio, 0), 1) * seekableDuration);
   };
 
-  const handleProgressKeyDown = (e) => {
-    let next;
+  const handleProgressKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    let next: number;
     switch (e.key) {
       case 'ArrowLeft': next = seekPosition - SEEK_STEP_SECONDS; break;
       case 'ArrowRight': next = seekPosition + SEEK_STEP_SECONDS; break;
@@ -80,7 +104,7 @@ export default function PlayerBar({
           {currentTrack ? (
             <>
               <div className="player-cover">
-                <CoverArt track={currentTrack} variant="bar" />
+                <CoverArt track={currentTrack} variant="bar" onFetchCover={undefined} fetchingCover={undefined} coverFailReason={undefined} />
               </div>
               <div className="player-meta">
                 <span className="player-title">{currentTrack.title}</span>
@@ -192,7 +216,7 @@ export default function PlayerBar({
               className="volume-slider"
               // Drives the filled portion of the track (see range.css): without
               // it the slider gives no read of the current level.
-              style={{ '--fp-range-fill': `${Math.round(volume * 100)}%` }}
+              style={{ '--fp-range-fill': `${Math.round(volume * 100)}%` } as CSSProperties}
             />
           </div>
         </div>

@@ -10,28 +10,49 @@
 // silently wire the wrong thing (the previous shape had ~20 handlers in one
 // scope) and the signature documents what each area needs.
 
-import { useCallback } from 'react';
-import { VIEWS } from '@/app/PlayerProvider.jsx';
+import { useCallback, type ReactElement } from 'react';
+import { VIEWS } from '@/app/PlayerProvider';
 import { Button } from '@/ui/components/index';
 import { AppWelcome } from '@/app/AppStates';
-import Library from '@/features/library/ui/Library.jsx';
-import NowPlaying from '@/features/playback/ui/NowPlaying.jsx';
-import Stats from '@/features/library/ui/Stats.jsx';
-import Settings from '@/features/preferences/ui/Settings.jsx';
-import PluginPage from '@/features/plugins/ui/PluginPage.jsx';
+// These screens are still JS modules (next migration slices). Their inferred
+// types are too narrow to express the prop groups MainContent forwards, so they
+// are widened here; the JSX structure and props are unchanged.
+type LegacyComponent = (props: Record<string, any>) => ReactElement;
+import LibraryImpl from '@/features/library/ui/Library.jsx';
+import NowPlayingImpl from '@/features/playback/ui/NowPlaying.jsx';
+import StatsImpl from '@/features/library/ui/Stats.jsx';
+import SettingsImpl from '@/features/preferences/ui/Settings.jsx';
+import PluginPageImpl from '@/features/plugins/ui/PluginPage.jsx';
+
+const Library = LibraryImpl as unknown as LegacyComponent;
+const NowPlaying = NowPlayingImpl as unknown as LegacyComponent;
+const Stats = StatsImpl as unknown as LegacyComponent;
+const Settings = SettingsImpl as unknown as LegacyComponent;
+const PluginPage = PluginPageImpl as unknown as LegacyComponent;
 
 /** Header title per view. Playlist views show the playlist's name instead. */
-function titleFor(state) {
+function titleFor(state: any): string {
   switch (state.view) {
     case VIEWS.LIBRARY:
       if (state.activePlaylistId === null) return 'Library';
-      return state.playlists.find((p) => p.id === state.activePlaylistId)?.name || 'Playlist';
+      return state.playlists.find((p: any) => p.id === state.activePlaylistId)?.name || 'Playlist';
     case VIEWS.NOW_PLAYING: return 'Now Playing';
     case VIEWS.STATS: return 'Statistics';
     case VIEWS.PLUGINS: return 'Plugins';
     case VIEWS.SETTINGS: return 'Settings';
     default: return '';
   }
+}
+
+export interface MainContentProps {
+  state: any;
+  dispatch: (action: { type: string; payload?: any }) => void;
+  displayedTracks: any[];
+  player: any;
+  library: any;
+  settings: any;
+  playlists: any;
+  plugins: any;
 }
 
 export default function MainContent({
@@ -43,7 +64,7 @@ export default function MainContent({
   settings,
   playlists,
   plugins,
-}) {
+}: MainContentProps) {
   const openPlugins = useCallback(() => dispatch({ type: 'SET', payload: { view: VIEWS.PLUGINS } }), [dispatch]);
   const openImport = () => dispatch({ type: 'SET', payload: { importModalOpen: true } });
 
@@ -157,12 +178,12 @@ export default function MainContent({
                 audioElement={player.audioElement}
                 loudness={settings.loudness}
                 visualizerMode={state.visualizerMode}
-                onVisualizerModeChange={(m) => dispatch({ type: 'SET', payload: { visualizerMode: m } })}
-                onCoverSaved={(coverPath) => dispatch({
+                onVisualizerModeChange={(m: any) => dispatch({ type: 'SET', payload: { visualizerMode: m } })}
+                onCoverSaved={(coverPath: any) => dispatch({
                   type: 'SET_TRACK_FIELDS',
                   payload: { id: state.currentTrack?.id, fields: { cover_path: coverPath, cover_source: 'plugin' } },
                 })}
-                onTrackReset={(fresh) => {
+                onTrackReset={(fresh: any) => {
                   // "Reset from file" rewrote tags/cover in the DB from the audio
                   // file: mirror the fresh row (sources included) into the current
                   // track and the lists so the badges and cover follow immediately.

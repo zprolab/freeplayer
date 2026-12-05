@@ -1,7 +1,9 @@
 // Shared icon set in SF Symbols style: 24x24 viewBox, 1.8 stroke for line
 // icons (round caps/joins), filled shapes for playback controls (play.fill
 // style). All icons inherit currentColor.
-import React from 'react';
+import type { SVGProps } from 'react';
+
+export type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
 const base = {
   width: 18,
@@ -13,9 +15,9 @@ const base = {
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
   'aria-hidden': true,
-};
+} as const;
 
-export function IconMusicNote({ size = 18, ...props }) {
+export function IconMusicNote({ size = 18, ...props }: IconProps) {
   return (
     <svg {...base} width={size} height={size} {...props}>
       <path d="M9 18V5l12-2v13" />
@@ -25,7 +27,7 @@ export function IconMusicNote({ size = 18, ...props }) {
   );
 }
 
-export function IconPlayCircle({ size = 18, ...props }) {
+export function IconPlayCircle({ size = 18, ...props }: IconProps) {
   return (
     <svg {...base} width={size} height={size} {...props}>
       <circle cx="12" cy="12" r="10" />
@@ -34,7 +36,7 @@ export function IconPlayCircle({ size = 18, ...props }) {
   );
 }
 
-export function IconPuzzle({ size = 18, ...props }) {
+export function IconPuzzle({ size = 18, ...props }: IconProps) {
   return (
     <svg {...base} width={size} height={size} {...props}>
       <rect x="3" y="3" width="18" height="18" rx="2" />
@@ -43,7 +45,7 @@ export function IconPuzzle({ size = 18, ...props }) {
   );
 }
 
-export function IconGear({ size = 18, ...props }) {
+export function IconGear({ size = 18, ...props }: IconProps) {
   return (
     <svg {...base} width={size} height={size} {...props}>
       <circle cx="12" cy="12" r="3" />
@@ -52,7 +54,7 @@ export function IconGear({ size = 18, ...props }) {
   );
 }
 
-export function IconImport({ size = 18, ...props }) {
+export function IconImport({ size = 18, ...props }: IconProps) {
   return (
     <svg {...base} width={size} height={size} {...props}>
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -62,7 +64,7 @@ export function IconImport({ size = 18, ...props }) {
   );
 }
 
-export function IconPlus({ size = 18, ...props }) {
+export function IconPlus({ size = 18, ...props }: IconProps) {
   return (
     <svg {...base} width={size} height={size} {...props}>
       <line x1="12" y1="5" x2="12" y2="19" />
@@ -71,7 +73,7 @@ export function IconPlus({ size = 18, ...props }) {
   );
 }
 
-export function IconTrash({ size = 18, ...props }) {
+export function IconTrash({ size = 18, ...props }: IconProps) {
   return (
     <svg {...base} width={size} height={size} {...props}>
       <polyline points="3 6 5 6 21 6" />
@@ -80,7 +82,7 @@ export function IconTrash({ size = 18, ...props }) {
   );
 }
 
-export function IconEdit({ size = 18, ...props }) {
+export function IconEdit({ size = 18, ...props }: IconProps) {
   return (
     <svg {...base} width={size} height={size} {...props}>
       <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
@@ -89,7 +91,7 @@ export function IconEdit({ size = 18, ...props }) {
   );
 }
 
-export function IconList({ size = 18, ...props }) {
+export function IconList({ size = 18, ...props }: IconProps) {
   return (
     <svg {...base} width={size} height={size} {...props}>
       <line x1="8" y1="6" x2="21" y2="6" />

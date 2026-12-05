@@ -2,16 +2,43 @@ import { useState } from 'react';
 import {
   IconMusicNote, IconPlayCircle, IconPuzzle, IconGear,
   IconImport, IconList, IconPlus, IconEdit, IconTrash,
-} from '@/ui/shell/icons.jsx';
+} from '@/ui/shell/icons';
 import logoUrl from '@assets/logo.svg';
+
+export interface SidebarPlaylist {
+  id: number;
+  name: string;
+}
+
+interface ContextMenuState {
+  x: number;
+  y: number;
+  playlist: SidebarPlaylist;
+}
+
+export interface SidebarProps {
+  currentView: string;
+  onNavigate: (view: string) => void;
+  trackCount: number;
+  onImport: () => void;
+  playlists: SidebarPlaylist[];
+  activePlaylistId: number | null;
+  onSelectPlaylist: (id: number | null) => void;
+  onCreatePlaylist: () => void;
+  onRenamePlaylist: (playlist: SidebarPlaylist) => void;
+  onEditPlaylist: (playlist: SidebarPlaylist) => void;
+  onDeletePlaylist: (id: number) => void;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+}
 
 export default function Sidebar({
   currentView, onNavigate, trackCount, onImport,
   playlists, activePlaylistId, onSelectPlaylist,
   onCreatePlaylist, onRenamePlaylist, onEditPlaylist, onDeletePlaylist,
   collapsed, onToggleCollapse,
-}) {
-  const [playlistContextMenu, setPlaylistContextMenu] = useState(null);
+}: SidebarProps) {
+  const [playlistContextMenu, setPlaylistContextMenu] = useState<ContextMenuState | null>(null);
 
   const navItems = [
     {

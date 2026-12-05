@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { usePlayer } from '@/app/PlayerProvider.jsx';
+import { usePlayer } from '@/app/PlayerProvider';
 import { applyMonoFont } from '@/utils/fonts';
 import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';

@@ -1,7 +1,26 @@
-import { createContext, useContext, useReducer, useRef } from 'react';
-import { getPlaybackEngine } from '@/features/playback/engine.js';
+import { createContext, useContext, useReducer, useRef, type Dispatch, type MutableRefObject, type ReactNode } from 'react';
+import { getPlaybackEngine } from '@/features/playback/engine';
 
-const PlayerContext = createContext(null);
+// The shell's UI state is intentionally loosely typed during the legacy→TS
+// migration: every consumer is still a JS module, and the state shape is being
+// replaced by the backbone stores feature by feature. The reducer/action
+// boundary is typed so new TS call sites get checked.
+export type PlayerState = Record<string, any>;
+
+export interface PlayerAction {
+  type: string;
+  payload?: any;
+}
+
+export interface PlayerContextValue {
+  state: PlayerState;
+  dispatch: Dispatch<PlayerAction>;
+  audioRef: MutableRefObject<HTMLAudioElement | null>;
+  playSessionIdRef: MutableRefObject<number | null>;
+  playStartTimeRef: MutableRefObject<number | null>;
+}
+
+const PlayerContext = createContext<PlayerContextValue | null>(null);
 
 const VIEWS = {
   LIBRARY: 'library',
@@ -11,7 +30,7 @@ const VIEWS = {
   SETTINGS: 'settings',
 };
 
-export const initialState = {
+export const initialState: PlayerState = {
   view: VIEWS.LIBRARY,
   tracks: [],
   currentTrack: null,
@@ -51,7 +70,7 @@ export const initialState = {
   eqEnabled: false,
 };
 
-export function reducer(state, action) {
+export function reducer(state: PlayerState, action: PlayerAction): PlayerState {
   switch (action.type) {
     case 'SET': return { ...state, ...action.payload };
     case 'SET_TRACKS': return { ...state, tracks: action.payload };
@@ -62,7 +81,7 @@ export function reducer(state, action) {
     case 'SET_TRACK_FIELDS': {
       const { id, fields } = action.payload || {};
       if (!id || !fields) return state;
-      const patch = (t) => (t && t.id === id ? { ...t, ...fields } : t);
+      const patch = (t: any) => (t && t.id === id ? { ...t, ...fields } : t);
       return {
         ...state,
         currentTrack: state.currentTrack && state.currentTrack.id === id
@@ -91,19 +110,19 @@ export function reducer(state, action) {
   }
 }
 
-export function PlayerProvider({ children }) {
+export function PlayerProvider({ children }: { children?: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const audioRef = useRef(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   if (!audioRef.current) {
     // The playback engine owns the media element: recovery swaps it for a fresh
     // one (a MediaElementAudioSourceNode can never be re-created for the same
     // element), and the adapter mirrors that replacement into this ref.
-    audioRef.current = getPlaybackEngine().audio || new Audio();
+    audioRef.current = (getPlaybackEngine().audio || new Audio()) as HTMLAudioElement;
   }
-  const playSessionIdRef = useRef(null);
-  const playStartTimeRef = useRef(null);
+  const playSessionIdRef = useRef<number | null>(null);
+  const playStartTimeRef = useRef<number | null>(null);
 
-  const value = { state, dispatch, audioRef, playSessionIdRef, playStartTimeRef };
+  const value: PlayerContextValue = { state, dispatch, audioRef, playSessionIdRef, playStartTimeRef };
   return (
     <PlayerContext.Provider value={value}>
       {children}
@@ -111,7 +130,7 @@ export function PlayerProvider({ children }) {
   );
 }
 
-export function usePlayer() {
+export function usePlayer(): PlayerContextValue {
   const ctx = useContext(PlayerContext);
   if (!ctx) throw new Error('usePlayer must be used within PlayerProvider');
   return ctx;

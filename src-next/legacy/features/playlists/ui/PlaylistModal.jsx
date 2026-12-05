@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { usePlayer } from '@/app/PlayerProvider.jsx';
+import { usePlayer } from '@/app/PlayerProvider';
 import { Button, Modal } from '@/ui/components/index';
 import TrackPicker from '@/features/library/ui/TrackPicker.jsx';
 import * as client from '@/core/client';

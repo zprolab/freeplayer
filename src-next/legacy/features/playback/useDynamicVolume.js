@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { usePlayer } from '@/app/PlayerProvider.jsx';
+import { usePlayer } from '@/app/PlayerProvider';
 import * as client from '@/core/client';
 import { KEYS, asBool, boolToStored } from '@/core/settings';
 import {

@@ -1,7 +1,8 @@
-import { IconMusicNote, IconPlayCircle, IconPuzzle, IconGear } from '@/ui/shell/icons.jsx';
-import { VIEWS } from '@/app/PlayerProvider.jsx';
+import { IconMusicNote, IconPlayCircle, IconPuzzle, IconGear } from '@/ui/shell/icons';
+import type { ReactNode } from 'react';
+import { VIEWS } from '@/app/PlayerProvider';
 
-const TABS = [
+const TABS: Array<{ id: string; label: string; icon: ReactNode }> = [
   { id: VIEWS.LIBRARY, label: 'Library', icon: <IconMusicNote /> },
   { id: VIEWS.NOW_PLAYING, label: 'Now Playing', icon: <IconPlayCircle /> },
   { id: VIEWS.STATS, label: 'Statistics', icon: (
@@ -15,7 +16,12 @@ const TABS = [
   { id: VIEWS.SETTINGS, label: 'Settings', icon: <IconGear /> },
 ];
 
-export default function MobileTabBar({ currentView, onNavigate }) {
+export interface MobileTabBarProps {
+  currentView: string;
+  onNavigate: (view: string) => void;
+}
+
+export default function MobileTabBar({ currentView, onNavigate }: MobileTabBarProps) {
   return (
     <nav className="mobile-tabbar">
       {TABS.map((t) => (

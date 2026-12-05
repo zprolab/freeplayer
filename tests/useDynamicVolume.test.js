@@ -30,7 +30,7 @@ vi.mock('react', async (importOriginal) => {
   };
 });
 
-vi.mock('@/app/PlayerProvider.jsx', () => ({
+vi.mock('@/app/PlayerProvider', () => ({
   usePlayer: () => ({ dispatch, state: playerState }),
 }));
 

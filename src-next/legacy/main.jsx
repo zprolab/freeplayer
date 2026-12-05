@@ -3,7 +3,7 @@ import App from '@/App.jsx';
 import EqWindow from '@/features/playback/ui/EqWindow.jsx';
 import ErrorBoundary from '@/app/ErrorBoundary';
 import OnboardingPage from '@/features/onboarding/ui/OnboardingPage.jsx';
-import { PlayerProvider } from '@/app/PlayerProvider.jsx';
+import { PlayerProvider } from '@/app/PlayerProvider';
 import './styles/index.css';
 import * as client from '@/core/client';
 
