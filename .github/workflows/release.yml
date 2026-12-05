@@ -27,6 +27,31 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      # ── release gates ──
+      # Run BEFORE the builds: an expensive packaging run that ends in a failed
+      # test, or publishes binaries whose tag disagrees with package.json, is
+      # worse than failing fast. Nothing here may be weakened/removed.
+      - name: Assert tag matches package.json version
+        run: |
+          VERSION="v$(node -p "require('./package.json').version")"
+          if [ "$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::release tag $GITHUB_REF_NAME does not match package.json version $VERSION"
+            exit 1
+          fi
+          echo "tag $GITHUB_REF_NAME matches package.json version $VERSION"
+
+      - name: Lint and unit tests
+        run: pnpm lint && pnpm test
+
+      - name: Core unit tests (Release)
+        # release.yml used to be the one workflow that never ran the C++ suite,
+        # even though the macOS app links this exact core.
+        run: |
+          cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DFP_SANITIZERS=OFF -DFP_BUILD_MACOS_APP=OFF
+          cmake --build build/core
+          ./build/core/fp_tests
+
       # ── macOS ──
       # pnpm dist = vite build → bundle.sh (versioned .app) → package.sh
       # (zip + dmg via staging dir so the DMG volume root is FreePlayer.app)
@@ -110,7 +135,19 @@ jobs:
             echo "    iphone: ${IPHONE_IPA:-<none>}" >&2
             exit 1
           }
+          # Checksums for exactly the assets being uploaded (same globs), so a
+          # corrupt/truncated download is detectable by users. A missing file
+          # would fail the shasum call as well as the check above.
+          SHA256SUMS=build/release/SHA256SUMS
+          (
+            cd build/release
+            shasum -a 256 \
+              $(for f in $MAC_ARTIFACTS $IPAD_IPA $IPHONE_IPA; do basename "$f"; done) \
+              > SHA256SUMS
+          )
+          echo "==> SHA256SUMS:"
+          cat "$SHA256SUMS"
           gh release create "$GITHUB_REF_NAME" \
             --title "FreePlayer $GITHUB_REF_NAME" \
             --notes-file /tmp/release-notes.md \
-            $PRERELEASE $MAC_ARTIFACTS $IPAD_IPA $IPHONE_IPA
+            $PRERELEASE $MAC_ARTIFACTS $IPAD_IPA $IPHONE_IPA "$SHA256SUMS"
