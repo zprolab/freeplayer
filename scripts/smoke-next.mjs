@@ -295,6 +295,67 @@ async function main() {
     });
     record('reload: imported track listed');
 
+    // ── Phase 2 shell: search, sort, nav views ──
+    await setRange(cdp, '.library-search', '').catch(() => {});
+    await cdp.eval(`(() => {
+      const el = document.querySelector('.library-search');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, 'tone');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor('search: query filters rows', 5000, async () => {
+      const count = await cdp.eval(`document.querySelectorAll('.track-list__item').length`);
+      return count === 1 ? count : false;
+    });
+    record('search: query filters rows', '1 match for "tone"');
+    await cdp.eval(`(() => {
+      const el = document.querySelector('.library-search');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, 'zzz-no-match');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor('search: empty state for no match', 5000, async () => {
+      return (await cdp.eval(`Boolean(document.querySelector('.empty-state'))`)) === true;
+    });
+    record('search: empty state for no match');
+    await cdp.eval(`(() => {
+      const el = document.querySelector('.library-search');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, '');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor('search: clearing restores rows', 5000, async () => {
+      const count = await cdp.eval(`document.querySelectorAll('.track-list__item').length`);
+      return count === 1 ? count : false;
+    });
+
+    await clickSelector(cdp, '.library-head__sort.col-title');
+    await waitFor('sort: header reports ascending order', 5000, async () => {
+      const value = await cdp.eval(`document.querySelector('.library-head__sort.col-title')?.getAttribute('aria-sort')`);
+      return value === 'ascending' ? value : false;
+    });
+    record('sort: title header toggles aria-sort');
+
+    await clickSelector(cdp, '[data-view="now-playing"]');
+    await waitFor('nav: now-playing view', 5000, async () => {
+      return (await cdp.eval(`Boolean(document.querySelector('.now-playing-view'))`)) === true;
+    });
+    await clickSelector(cdp, '[data-view="settings"]');
+    await waitFor('nav: settings view', 5000, async () => {
+      return (await cdp.eval(`Boolean(document.querySelector('.settings-view'))`)) === true;
+    });
+    const versionVisible = await cdp.eval(
+      `(document.querySelector('.settings-view')?.textContent ?? '').includes(${JSON.stringify('2.0.0-alpha.1')})`,
+    );
+    if (versionVisible !== true) fail('settings: version rendered', 'injected __NEXT_VERSION__ missing');
+    record('nav: now-playing + settings views render');
+    await clickSelector(cdp, '[data-view="library"]');
+    await waitFor('nav: back to library', 5000, async () => {
+      const count = await cdp.eval(`document.querySelectorAll('.track-list__item').length`);
+      return count === 1 ? count : false;
+    });
+    record('nav: back to library');
+
     await clickSelector(cdp, '.track-list__play');
     await waitFor('play: status playing', 15000, async () => {
       const status = await cdp.eval(`document.querySelector('.status-pill')?.textContent ?? ''`);

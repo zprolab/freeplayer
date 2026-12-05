@@ -38,7 +38,7 @@ Dependency direction: `app → features → domain → bridge/contract → share
 Nothing outside `bridge/` may reference `window.freeplayer`; nothing in
 `domain/` may import React.
 
-## Current status (Phase 1 — real playback)
+## Current status (Phase 2 — shell, library, now playing, settings)
 
 - [x] TypeScript strict + Vite + Vitest (jsdom) toolchain, separate configs.
 - [x] `contract/`: 57 RPC methods typed, runtime guards, parity test against
@@ -64,9 +64,16 @@ Nothing outside `bridge/` may reference `window.freeplayer`; nothing in
       - `scripts/smoke-next.mjs` — headless E2E against the real core: import →
         play → position advances → media-key pause/resume → seek → volume →
         no exceptions.
-- [ ] Phase 2: shell + Library (paged/virtualised) + NowPlaying + Settings.
-- [ ] Phase 3: playlists, lyrics, metadata/cover, stats, plugins, EQ.
-- [ ] Phase 4: parity checklist, a11y, perf budget, switch `dist`, delete `src/`.
+- [x] Phase 2: app shell (sidebar + persistent player bar + responsive/mobile
+      layout with iOS safe areas), Library (search, column sort, windowed
+      virtual list; 50k-row friendly), Now Playing (large cover, metadata),
+      Settings (dynamic volume + target, diagnostics toggle/path/clear, plugin
+      dir, about). New pure modules/tests: `shared/virtual.ts`,
+      `features/library/model.ts`, `features/cover/loader.ts`,
+      `features/settings/model.ts` (115 tests total).
+- [ ] Phase 3: playlists, lyrics, metadata/cover fetching, stats, plugins, EQ.
+- [ ] Phase 4: parity checklist, a11y audit, perf budget, switch `dist`, delete
+      legacy `src/`.
 
 ## Commands
 
