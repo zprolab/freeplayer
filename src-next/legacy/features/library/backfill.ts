@@ -8,18 +8,18 @@
 // and a second backfill of the same kind no longer silently no-ops with zero
 // feedback — the caller can pass an AbortSignal (or call cancelBackfill) to
 // stop it, and the resolved result reports what happened.
-const runningKinds = new Map(); // kind -> AbortController
+const runningKinds = new Map<string, AbortController>(); // kind -> AbortController
 
 // Backward-compatible: no argument → any kind running (PluginPage uses this
 // to disable its buttons); a kind → only that kind.
-export function isBackfillRunning(kind) {
+export function isBackfillRunning(kind?: string): boolean {
   if (kind) return runningKinds.has(kind);
   return runningKinds.size > 0;
 }
 
 // Cancel an in-flight backfill of one kind (also clears a stale lock left by
 // a failed run). No-op when nothing is running.
-export function cancelBackfill(kind) {
+export function cancelBackfill(kind: string): void {
   const controller = runningKinds.get(kind);
   if (controller) controller.abort();
   runningKinds.delete(kind);
@@ -29,7 +29,7 @@ export function cancelBackfill(kind) {
 // title/artist/album are missing or still the placeholder "Unknown"
 // values. Used by the batch backfill (PluginPage) and the auto-fetch
 // hook (useAutoMeta) so both judge "missing" identically.
-export function needsMetadataFill(t) {
+export function needsMetadataFill(t: any): boolean {
   return !t.title || !t.artist || !t.album
     || t.title === 'Unknown Title' || t.artist === 'Unknown Artist';
 }
@@ -46,9 +46,27 @@ export function needsMetadataFill(t) {
 //   track; the result reports cancelled: true.
 // Resolves with { ok, fail, noMatch, cancelled } so callers can surface
 // per-bucket results; existing callers that ignore the return keep working.
+export interface BackfillOptions {
+  tracks: any[];
+  kind: string;
+  fetchForTrack: (track: any) => Promise<{ saved?: boolean } | null | undefined>;
+  missingCheck: (track: any) => boolean | Promise<boolean>;
+  onProgress?: (progress: { done: number; total: number; ok: number; fail: number; noMatch: number }) => void;
+  sleepMs?: number;
+  force?: boolean;
+  signal?: AbortSignal;
+}
+
 export async function backfillMissing({
-  tracks, kind, fetchForTrack, missingCheck, onProgress, sleepMs = 1500, force = false, signal,
-}) {
+  tracks,
+  kind,
+  fetchForTrack,
+  missingCheck,
+  onProgress,
+  sleepMs = 1500,
+  force = false,
+  signal,
+}: BackfillOptions): Promise<{ ok: number; fail: number; noMatch: number; cancelled: boolean } | undefined> {
   if (runningKinds.has(kind)) return;
   const total = tracks?.length || 0;
   if (!total) return;
@@ -66,7 +84,7 @@ export async function backfillMissing({
   let noMatch = 0;
   let done = 0;
   onProgress?.({ done: 0, total, ok, fail, noMatch });
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   try {
     for (const t of tracks) {
       if (cancelled) break;

@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ToggleSwitch } from '@/ui/components/index';
 import { Button } from '@/ui/components/index';
-import { sanitizeSvgIcon } from '@/plugins/svgIcon.js';
+import { sanitizeSvgIcon } from '@/plugins/svgIcon';
 import {
   createPermissionFlow, isNeverEnabled, nextGrantSet,
 } from '@/plugins/permissions.js';
 import { orderPlugins } from '@/features/plugins/order.js';
-import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill.js';
+import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill';
 import * as client from '@/core/client';
 import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings';
 

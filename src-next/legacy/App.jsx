@@ -26,7 +26,7 @@ import diagnosticsManifest from '@/plugins/builtin/diagnostics/manifest.json';
 import * as diagnosticsMain from '@/plugins/builtin/diagnostics/main.js';
 import { createLoader } from '@/plugins/loader.js';
 import { createPluginApi, projectPlayerState, projectPlayerTrack } from '@/plugins/api.js';
-import { createEventBus } from '@/plugins/hooks.js';
+import { createEventBus } from '@/plugins/hooks';
 import { IconButton } from '@/ui/components/index';
 import * as client from '@/core/client';
 import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings';

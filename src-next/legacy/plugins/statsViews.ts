@@ -5,14 +5,31 @@ const FORMATS = new Set(['text', 'number', 'duration', 'percent', 'datetime']);
 const VIEW_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const COLUMN_KEY_RE = /^[a-zA-Z0-9_]{1,64}$/;
 
-export function sanitizeViews(raw) {
-  const seen = new Set();
-  return (Array.isArray(raw) ? raw : []).slice(0, 12).map((v) => {
+export interface StatsViewColumn {
+  key: string;
+  label: string;
+  format: 'text' | 'number' | 'duration' | 'percent' | 'datetime';
+  align: 'left' | 'right';
+  sortable: boolean;
+}
+
+export interface StatsView {
+  id: string;
+  label: string;
+  columns: StatsViewColumn[];
+  metric: boolean;
+  searchable: boolean;
+  defaultSort: { by: string; dir: 'asc' | 'desc' } | null;
+}
+
+export function sanitizeViews(raw: unknown): StatsView[] {
+  const seen = new Set<string>();
+  return (Array.isArray(raw) ? raw : []).slice(0, 12).map((v: any) => {
     if (!v || typeof v !== 'object') return null;
     const id = String(v.id || '');
     if (!VIEW_ID_RE.test(id) || seen.has(id)) return null;
     const usedKeys = new Set();
-    const columns = (Array.isArray(v.columns) ? v.columns : []).slice(0, 12).map((c) => {
+    const columns: StatsViewColumn[] = (Array.isArray(v.columns) ? v.columns : []).slice(0, 12).map((c: any) => {
       if (!c || typeof c !== 'object') return null;
       const key = String(c.key || '');
       if (!COLUMN_KEY_RE.test(key) || key.startsWith('__') || usedKeys.has(key)) return null;
@@ -24,11 +41,11 @@ export function sanitizeViews(raw) {
         align: c.align === 'right' ? 'right' : 'left',
         sortable: c.sortable === true,
       };
-    }).filter(Boolean);
+    }).filter((c: StatsViewColumn | null): c is StatsViewColumn => c !== null);
     if (!columns.length) return null;
     const ds = v.defaultSort && typeof v.defaultSort === 'object'
-      && columns.some((c) => c.key === v.defaultSort.by)
-      ? { by: v.defaultSort.by, dir: v.defaultSort.dir === 'asc' ? 'asc' : 'desc' }
+      && columns.some((c: StatsViewColumn) => c.key === v.defaultSort.by)
+      ? { by: String(v.defaultSort.by), dir: (v.defaultSort.dir === 'asc' ? 'asc' : 'desc') as 'asc' | 'desc' }
       : null;
     seen.add(id);
     return {
@@ -39,5 +56,5 @@ export function sanitizeViews(raw) {
       searchable: !!v.searchable,
       defaultSort: ds,
     };
-  }).filter(Boolean);
+  }).filter((v: StatsView | null): v is StatsView => v !== null);
 }

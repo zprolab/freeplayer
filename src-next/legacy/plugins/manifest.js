@@ -1,4 +1,4 @@
-import { sanitizeSvgIcon } from '@/plugins/svgIcon.js';
+import { sanitizeSvgIcon } from '@/plugins/svgIcon';
 
 export const API_VERSION = 1;
 

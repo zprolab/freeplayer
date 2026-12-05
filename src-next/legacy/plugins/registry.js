@@ -1,7 +1,7 @@
 import { validateManifest, normalizePermissions, PERMISSIONS, API_VERSION } from '@/plugins/manifest.js';
-import { sanitizeSvgIcon } from '@/plugins/svgIcon.js';
+import { sanitizeSvgIcon } from '@/plugins/svgIcon';
 import { loadPermissions, persistPermissions, clearPermissions } from '@/plugins/permissions.js';
-import { createEventBus, EVENT_CHANNELS, hookTimeout } from '@/plugins/hooks.js';
+import { createEventBus, EVENT_CHANNELS, hookTimeout } from '@/plugins/hooks';
 
 const AUDIT_LIMIT = 200;
 const EVENT_TO_HOOK = {

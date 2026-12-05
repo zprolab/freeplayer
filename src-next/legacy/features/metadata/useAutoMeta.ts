@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { needsMetadataFill } from '@/features/library/backfill.js';
+import { needsMetadataFill } from '@/features/library/backfill';
 import * as client from '@/core/client';
 import { invalidateCachedCover } from '@/features/lyrics/coverCache';
 
