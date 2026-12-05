@@ -4,12 +4,12 @@ set -euo pipefail
 MODE="${1:-run}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="FreePlayer"
-APP_BUNDLE="$ROOT_DIR/shell/build/FreePlayer.app"
+APP_BUNDLE="$ROOT_DIR/build/macos/FreePlayer.app"
 
 pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 (cd "$ROOT_DIR" && pnpm build >/dev/null)
-(cd "$ROOT_DIR" && cmake -S shell -B shell/build -G Ninja -DCMAKE_BUILD_TYPE=Debug >/dev/null)
-(cd "$ROOT_DIR" && cmake --build shell/build >/dev/null)
+(cd "$ROOT_DIR" && cmake -S core -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Debug >/dev/null)
+(cd "$ROOT_DIR" && cmake --build build/macos >/dev/null)
 (cd "$ROOT_DIR" && bash scripts/bundle.sh >/dev/null)
 
 case "$MODE" in

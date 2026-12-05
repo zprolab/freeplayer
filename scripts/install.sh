@@ -9,7 +9,7 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="${1:-/Applications}"
-APP="$ROOT/shell/build/FreePlayer.app"
+APP="$ROOT/build/macos/FreePlayer.app"
 
 echo "[install] bundling FreePlayer.app..."
 bash "$ROOT/scripts/bundle.sh"

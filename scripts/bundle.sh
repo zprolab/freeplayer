@@ -1,13 +1,13 @@
 #!/bin/bash
-# FreePlayer — build FreePlayer.app in shell/build/.
+# FreePlayer — build FreePlayer.app in build/macos/.
 # Rebuilds the web bundle and the shell binary on every run, then packs the
 # .app. The rebuild is cheap (vite is fast; ninja only recompiles changed Swift
 # files), and skipping it is how a release shipped a stale frontend after an
 # edit. Shared by `npm run bundle` and the CMake `bundle` target.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SHELL="$ROOT/shell"
-BUILD="$SHELL/build"
+CORE="$ROOT/core"
+BUILD="${BUILD:-$ROOT/build/macos}"
 DIST="$ROOT/dist"
 BIN="${BIN:-$BUILD/FreePlayerShell}"
 BUNDLE="$BUILD/FreePlayer.app"
@@ -24,7 +24,7 @@ if [ ! -d "$BUILD" ] || [ ! -f "$BUILD/build.ninja" ]; then
   # library ("unable to load standard library for target 'arm64-apple-macosx…")
   # — export SDKROOT so the CMake compiler probe succeeds (CI + local).
   SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)}" \
-    cmake -S "$SHELL" -B "$BUILD" -G Ninja
+    cmake -S "$CORE" -B "$BUILD" -G Ninja
 fi
 # Always build: a binary left over from an earlier source tree is
 # indistinguishable from a fresh one once it is inside the .app.
@@ -46,18 +46,18 @@ cp "$BIN" "$BUNDLE/Contents/MacOS/FreePlayer"
 # (Swift's reflection metadata lives in __swift5_* sections, not in the symbol
 # table), and it is a third of the executable: 662 KB -> 436 KB. Must run BEFORE
 # codesign — modifying the Mach-O afterwards invalidates the signature.
-# The build tree keeps its unstripped copy for debugging (shell/build/).
+# The build tree keeps its unstripped copy for debugging (build/macos/).
 strip -x "$BUNDLE/Contents/MacOS/FreePlayer"
 echo "[bundle] stripped binary: $(du -h "$BUNDLE/Contents/MacOS/FreePlayer" | cut -f1)"
 cp -R "$DIST"/. "$BUNDLE/Contents/Resources/web/"
-cp "$SHELL/FreePlayer.icns" "$BUNDLE/Contents/Resources/FreePlayer.icns"
+cp "$CORE/src/platform/apple/assets/FreePlayer.icns" "$BUNDLE/Contents/Resources/FreePlayer.icns"
 # GPLv3 and the MIT notice must accompany every copy of the binary; the same
 # texts are embedded in the web bundle for the in-app About dialog, but shipping
 # the files keeps the .app compliant on its own (and matches SOURCE-DISTRIBUTION).
 cp "$ROOT/LICENSE" "$BUNDLE/Contents/Resources/LICENSE"
 cp "$ROOT/THIRD-PARTY-NOTICES.txt" "$BUNDLE/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 cp "$ROOT/SOURCE-DISTRIBUTION.md" "$BUNDLE/Contents/Resources/SOURCE-DISTRIBUTION.md"
-cp "$SHELL/Info.plist" "$BUNDLE/Contents/Info.plist"
+cp "$CORE/src/platform/apple/macos/Info.plist" "$BUNDLE/Contents/Info.plist"
 
 # ── 5. build version: <pkg.version> on tag builds, else <version>-<git-hash> ──
 # (mirrors build-ios.sh so macOS and iPad carry the same version string)
