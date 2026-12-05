@@ -45,7 +45,7 @@ export function mediaBase() {
 // The encoded path is appended after the base, so both forms carry the whole
 // path percent-encoded: encodeURI leaves '#' and '?' unescaped, which the
 // browser reads as fragment/query and truncates.
-export function mediaSrcFor(filePath) {
+export function mediaSrcFor(filePath: string): string {
   return `${mediaBase()}${encodeURIComponent(filePath)}`;
 }
 
@@ -69,8 +69,47 @@ const HEALTH_STALLS = 2;
 const REBUILD_COOLDOWN_MS = 10_000;
 const MAX_REBUILDS = 6;
 
+interface HealthState {
+  lastElementTime: number;
+  lastContextTime: number;
+  stalls: number;
+  rebuilds: number;
+  lastRebuildAt: number;
+  lostReported: boolean;
+}
+
+export interface NormalizationSettings {
+  enabled: boolean;
+  targetDb: number;
+}
+
 export class PlaybackEngine {
-  constructor({ audio, bridge, createElement } = {}) {
+  _createElement: () => HTMLAudioElement | null;
+  audio: HTMLAudioElement | null;
+  bridge: any;
+  _listeners: Set<(type: string, payload: any) => void>;
+  _bound: boolean;
+  _boundElement: HTMLAudioElement | null;
+  _lastSecond: number;
+  _sessionId: any;
+  _playedMs: number;
+  _segmentStart: number | null;
+  _maxPosition: number;
+  _lastKnownPosition: number;
+  _trackId: any;
+  _trackTitle: string | null;
+  _track: any;
+  _normalization: NormalizationSettings;
+  _volume: number;
+  _healthTimer: any;
+  _recoveryTimer: any;
+  _rebuilding: boolean;
+  _disposed: boolean;
+  _health: HealthState;
+  _handlers: any;
+  _mediaStateEvents: string[] | null;
+
+  constructor({ audio, bridge, createElement }: { audio?: HTMLAudioElement; bridge?: any; createElement?: () => HTMLAudioElement | null } = {}) {
     this._createElement = typeof createElement === 'function' ? createElement : createAudioElement;
     this.audio = audio || this._createElement();
     this.bridge = bridge || (typeof window !== 'undefined' ? window.freeplayer : null);
@@ -78,6 +117,7 @@ export class PlaybackEngine {
     this._bound = false;
     this._boundElement = null;
     this._lastSecond = -1;
+    this._mediaStateEvents = null;
 
     // Session + accounting state
     this._sessionId = null;
@@ -118,12 +158,12 @@ export class PlaybackEngine {
 
   // ── events ──
 
-  subscribe(listener) {
+  subscribe(listener: (type: string, payload: any) => void): () => void {
     this._listeners.add(listener);
     return () => this._listeners.delete(listener);
   }
 
-  _emit(type, payload) {
+  _emit(type: string, payload: any): void {
     for (const listener of this._listeners) {
       try {
         listener(type, payload);
@@ -138,16 +178,16 @@ export class PlaybackEngine {
   // Idempotent: binds the element's media events once. Safe to call after a
   // remount — the engine outlives the UI layer. The same routine re-attaches
   // after a pipeline rebuild swaps in a replacement element.
-  bind() {
+  bind(): void {
     if (!this.audio || this._boundElement === this.audio) return;
     this._attach(this.audio);
   }
 
-  unbind() {
+  unbind(): void {
     if (this._boundElement) this._detach(this._boundElement);
   }
 
-  _attach(audio) {
+  _attach(audio: HTMLAudioElement): void {
     if (!audio || this._boundElement === audio) return;
     if (this._boundElement) this._detach(this._boundElement);
 
@@ -186,7 +226,7 @@ export class PlaybackEngine {
         const err = audio.error;
         this._emit('error', {
           code: err?.code,
-          name: MEDIA_ERROR_CODES[err?.code] || 'UNKNOWN',
+          name: MEDIA_ERROR_CODES[(err?.code ?? 0) as keyof typeof MEDIA_ERROR_CODES] || 'UNKNOWN',
           message: err?.message || '',
           src: audio.src,
           trackId: this._trackId,
@@ -202,7 +242,7 @@ export class PlaybackEngine {
     audio.addEventListener('pause', this._handlers.pause);
     audio.addEventListener('error', this._handlers.error);
     this._mediaStateEvents = ['loadedmetadata', 'canplay', 'playing', 'stalled', 'waiting', 'abort', 'emptied', 'suspend'];
-    this._handlers.mediaState = (event) => this._emit('mediastate', {
+    this._handlers.mediaState = (event: Event) => this._emit('mediastate', {
       type: event.type,
       src: audio.src,
       readyState: audio.readyState,
@@ -219,7 +259,7 @@ export class PlaybackEngine {
     if (!audio.paused) this._startHealthMonitor();
   }
 
-  _detach(audio) {
+  _detach(audio: HTMLAudioElement): void {
     if (!audio || !this._handlers || this._boundElement !== audio) return;
     for (const name of ['timeupdate', 'durationchange', 'ended', 'play', 'pause', 'error']) {
       audio.removeEventListener(name, this._handlers[name]);
@@ -243,7 +283,7 @@ export class PlaybackEngine {
   // the context's clock. A context that is not 'running' counts as stalled
   // immediately (resume() is already retrying it).
 
-  _startHealthMonitor() {
+  _startHealthMonitor(): void {
     if (this._healthTimer != null || this._disposed) return;
     if (typeof setInterval !== 'function') return;
     this._health.lastElementTime = Number(this.audio?.currentTime) || 0;
@@ -252,14 +292,14 @@ export class PlaybackEngine {
     this._healthTimer = setInterval(() => this._healthTick(), HEALTH_INTERVAL_MS);
   }
 
-  _stopHealthMonitor() {
+  _stopHealthMonitor(): void {
     if (this._healthTimer != null) {
       clearInterval(this._healthTimer);
       this._healthTimer = null;
     }
   }
 
-  _healthTick() {
+  _healthTick(): void {
     if (this._disposed || this._rebuilding) return;
     const audio = this.audio;
     if (!audio) {
@@ -313,7 +353,7 @@ export class PlaybackEngine {
   // still report 'running' while its audio unit points at a device that no
   // longer exists — the exact silent-but-"playing" state — so the graph is
   // rebuilt on the new device instead of trusting the state flag.
-  requestRecovery(reason = 'external', { force = false } = {}) {
+  requestRecovery(reason = 'external', { force = false }: { force?: boolean } = {}): void {
     if (this._disposed || !this.audio) return;
     audioEngine.resume();
     this._health.stalls = 0;
@@ -322,7 +362,7 @@ export class PlaybackEngine {
     this._scheduleRecovery(reason, 1200, force);
   }
 
-  _requestRecovery(reason) {
+  _requestRecovery(reason: string): void {
     audioEngine.resume();
     if (this._rebuilding) return;
     if (this._health.rebuilds >= MAX_REBUILDS) {
@@ -342,7 +382,7 @@ export class PlaybackEngine {
     this._scheduleRecovery(reason, 0, true);
   }
 
-  _scheduleRecovery(reason, delay, force = false) {
+  _scheduleRecovery(reason: string, delay: number, force = false): void {
     if (this._disposed || this._rebuilding) return;
     if (this._recoveryTimer != null) return;
     const run = () => {
@@ -367,7 +407,7 @@ export class PlaybackEngine {
   // only recovery path — and it is deliberately observable: the adapter swaps
   // its audioRef on 'audioelement', and 'outputRecovered'/'outputLost' reach the
   // diagnostics log.
-  async _rebuildPipeline(reason) {
+  async _rebuildPipeline(reason: string): Promise<boolean> {
     if (this._disposed || this._rebuilding) return false;
     const old = this.audio;
     if (!old) return false;
@@ -406,7 +446,7 @@ export class PlaybackEngine {
       if (wasPlaying) {
         try {
           await next.play();
-        } catch (err) {
+        } catch (err: any) {
           this._emit('error', {
             name: 'PLAY_REJECTED',
             message: String(err?.message || err),
@@ -418,7 +458,7 @@ export class PlaybackEngine {
       }
       this._emit('outputRecovered', { reason });
       return true;
-    } catch (err) {
+    } catch (err: any) {
       console.warn('Audio pipeline rebuild failed:', err);
       this._emit('outputLost', { reason });
       return false;
@@ -437,7 +477,7 @@ export class PlaybackEngine {
   // and the session exists; rejects with the underlying play() error otherwise
   // (the caller decides whether that is fatal — a session is never opened for a
   // track that failed to start).
-  async play(track) {
+  async play(track: any): Promise<any> {
     if (!this.audio || !track) return false;
 
     const id = track.id ?? null;
@@ -456,6 +496,7 @@ export class PlaybackEngine {
     this._trackTitle = track.title ?? null;
     this._track = track;
     this._lastSecond = -1;
+    this._mediaStateEvents = null;
     this._maxPosition = 0;
     this._lastKnownPosition = 0;
     this._health.stalls = 0;
@@ -480,11 +521,11 @@ export class PlaybackEngine {
     return true;
   }
 
-  pause() {
+  pause(): void {
     this.audio?.pause();
   }
 
-  resume() {
+  resume(): void {
     if (!this.audio) return;
     audioEngine.resume();
     this.audio.play().catch((err) => this._emit('error', {
@@ -495,20 +536,20 @@ export class PlaybackEngine {
     }));
   }
 
-  seek(time) {
+  seek(time: number): void {
     if (!this.audio) return;
     const t = Math.max(0, Number(time) || 0);
     this.audio.currentTime = t;
     this._notePosition(t);
   }
 
-  setVolume(v) {
+  setVolume(v: number): void {
     if (Number.isFinite(v)) this._volume = Math.min(Math.max(v, 0), 1);
     if (this.audio) this.audio.volume = v;
     audioEngine.setVolume(v);
   }
 
-  setReplayGain(db) {
+  setReplayGain(db: number): void {
     audioEngine.setGain(db || 0);
   }
 
@@ -520,7 +561,7 @@ export class PlaybackEngine {
    * caller has the freshest track row (the engine's copy is from play time and
    * may predate a measurement that just landed).
    */
-  setNormalization({ enabled = false, targetDb = DEFAULT_TARGET_DB } = {}) {
+  setNormalization({ enabled = false, targetDb = DEFAULT_TARGET_DB }: Partial<NormalizationSettings> = {}): void {
     this._normalization = {
       enabled: !!enabled,
       targetDb: Number.isFinite(Number(targetDb)) ? Number(targetDb) : DEFAULT_TARGET_DB,
@@ -528,7 +569,7 @@ export class PlaybackEngine {
   }
 
   /** The gain this track should play at under the current settings. */
-  gainForTrack(track) {
+  gainForTrack(track: any): any {
     return gainForTrack(track, this._normalization).gainDb;
   }
 
@@ -538,7 +579,7 @@ export class PlaybackEngine {
    * Passing the row explicitly keeps a just-measured track from being missed;
    * the engine's stored copy is only a fallback for callers without one.
    */
-  refreshGain(track) {
+  refreshGain(track: any): void {
     const row = track || this._track;
     if (!row) return;
     audioEngine.setGain(this.gainForTrack(row));
@@ -558,21 +599,21 @@ export class PlaybackEngine {
 
   // ── sessions & accounting ──
 
-  _notePosition(t) {
+  _notePosition(t: number): void {
     if (t > this._maxPosition) this._maxPosition = t;
     this._lastKnownPosition = t;
   }
 
   // Fold the elapsed wall clock of the current play segment into playedMs.
   // Called on every transition that stops playback.
-  _closeSegment() {
+  _closeSegment(): void {
     if (this._segmentStart == null) return;
     this._playedMs += Date.now() - this._segmentStart;
     this._segmentStart = null;
     this._notePosition(this.audio?.currentTime || this._lastKnownPosition);
   }
 
-  async openSession(trackId) {
+  async openSession(trackId: any): Promise<any> {
     if (!this.bridge?.playStart) return null;
     this._closeSegment();
     this._playedMs = 0;
@@ -584,7 +625,7 @@ export class PlaybackEngine {
 
   // What the session should be recorded as, derived from played position rather
   // than wall clock. Returns null when there is nothing to close.
-  sessionSnapshot() {
+  sessionSnapshot(): any {
     const startedAt = this._segmentStart;
     const playedMs = this._playedMs + (startedAt != null ? Date.now() - startedAt : 0);
     const duration = this.duration;
@@ -597,7 +638,7 @@ export class PlaybackEngine {
   }
 
   // Ends the open session (if any) and clears the accounting state.
-  async closeSession() {
+  async closeSession(): Promise<any> {
     const snapshot = this.sessionSnapshot();
     this._sessionId = null;
     this._playedMs = 0;
@@ -611,7 +652,7 @@ export class PlaybackEngine {
 
   // Drop session + accounting state WITHOUT reporting it. Used when switching to
   // a different track: the previous session is closed by closeSession() first.
-  resetSession() {
+  resetSession(): void {
     this._closeSegment();
     this._sessionId = null;
     this._playedMs = 0;
@@ -624,11 +665,11 @@ export class PlaybackEngine {
     return this._trackId;
   }
 
-  setTrackId(id) {
+  setTrackId(id: any): void {
     this._trackId = id;
   }
 
-  dispose() {
+  dispose(): void {
     this._disposed = true;
     this._stopHealthMonitor();
     if (this._recoveryTimer != null) {
@@ -642,7 +683,7 @@ export class PlaybackEngine {
   // Called when the UI layer unmounts. Reports the open session so an ended
   // session is never lost, but leaves the engine (and the audio graph) intact:
   // it is a process-lifetime singleton and a remount must not lose playback.
-  async closeSessionOnUnmount() {
+  async closeSessionOnUnmount(): Promise<any> {
     this._closeSegment();
     if (this._sessionId == null) return null;
     const snapshot = this.sessionSnapshot();
@@ -658,13 +699,13 @@ export class PlaybackEngine {
 // The app runs one engine for the lifetime of the process; the UI layer may
 // unmount and remount around it (StrictMode, HMR, window switches) without
 // losing the audio element or an in-flight session.
-let shared = null;
+let shared: PlaybackEngine | null = null;
 
-export function getPlaybackEngine() {
+export function getPlaybackEngine(): PlaybackEngine {
   if (!shared) shared = new PlaybackEngine();
   return shared;
 }
 
-export function __setPlaybackEngineForTests(engine) {
+export function __setPlaybackEngineForTests(engine: PlaybackEngine): void {
   shared = engine;
 }

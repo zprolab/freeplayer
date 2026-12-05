@@ -19,7 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { PlaybackEngine, mediaSrcFor } from '@/features/playback/engine.js';
+import { PlaybackEngine, mediaSrcFor } from '@/features/playback/engine';
 import { AudioEngine } from '@/features/playback/audio';
 
 const root = join(__dirname, '..', 'src-next', 'legacy');
@@ -98,7 +98,7 @@ describe('PlaybackEngine contract', () => {
     const handled = new Set([...body.matchAll(/case '([a-z]+)':/g)].map((m) => m[1]));
     expect(handled.size, 'the adapter must switch on at least one event').toBeGreaterThan(0);
 
-    const engineSrc = readFileSync(join(root, 'features/playback/engine.js'), 'utf8');
+    const engineSrc = readFileSync(join(root, 'features/playback/engine.ts'), 'utf8');
     const emitted = new Set([...engineSrc.matchAll(/_emit\('([a-z]+)'/g)].map((m) => m[1]));
     const unhandled = [...handled].filter((e) => !emitted.has(e));
     expect(unhandled, `adapter handles ${unhandled.join(', ')} which the engine never emits`).toEqual([]);
