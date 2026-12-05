@@ -42,14 +42,14 @@ const Settings = memo(function Settings({
   // object is memoized by App, so this section re-renders only when one of its
   // values changes — not on every playback timer tick.
   loudness,
-}) {
+}: any) {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const qualityDetail = qualityTier?.detail;
   const [monoFont, setMonoFont] = useState('');
   const [uiMode, setUiMode] = useState('unified');
   const [platform, setPlatform] = useState('macos');
-  const [legalModal, setLegalModal] = useState(null); // 'license' | 'notices' | null
-  const [legalText, setLegalText] = useState('');
+  const [legalModal, setLegalModal] = useState<'license' | 'notices' | null>(null);
+  const [legalText, setLegalText] = useState<string>('');
   const {
     settingsLoaded,
     trayEnabled,
@@ -100,19 +100,19 @@ const Settings = memo(function Settings({
     return () => { cancelled = true; };
   }, []);
 
-  const handleMonoFontChange = async (value) => {
+  const handleMonoFontChange = async (value: string): Promise<void> => {
     setMonoFont(value);
     applyMonoFont(value);
     await client.settings.set(KEYS.monoFont, value);
   };
 
-  const openLegal = (which) => {
+  const openLegal = (which: 'license' | 'notices'): void => {
     setLegalModal(which);
     setLegalText(which === 'license' ? licenseText : noticesText);
   };
 
   const handleChangeLibraryDir = async () => {
-    const result = await client.library.selectDirectory();
+    const result: any = await client.library.selectDirectory();
     if (!result.canceled) {
       await client.settings.set(KEYS.libraryDir, result.path);
       onLibraryDirChange(result.path);
@@ -245,7 +245,7 @@ const Settings = memo(function Settings({
             </span>
           </div>
           <SegmentedControl
-            options={qualityTiers.map((t) => ({ value: t.id, label: t.label, title: t.hint }))}
+            options={qualityTiers.map((t: any) => ({ value: t.id, label: t.label, title: t.hint }))}
             value={qualityTier?.id}
             onChange={onQualityChange}
             disabled={settingsLoaded === false}
@@ -402,7 +402,7 @@ const Settings = memo(function Settings({
             value={monoFont}
             onChange={(e) => handleMonoFontChange(e.target.value)}
           >
-            {MONO_FONTS.map((f) => (
+            {MONO_FONTS.map((f: any) => (
               <option key={f.value || 'default'} value={f.value}>{f.label}</option>
             ))}
           </select>

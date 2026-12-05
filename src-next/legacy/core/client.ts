@@ -192,4 +192,5 @@ export const plugins = {
   },
   uninstall: (id: string): Promise<unknown> => call('uninstallPlugin', id),
   openDir: (): Promise<unknown> => call('openPluginsDir'),
+  openDirectory: (): Promise<unknown> => call('openPluginsDir'),
 };
