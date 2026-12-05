@@ -5,15 +5,15 @@
 // the card under the cursor. The order here is intentionally independent of
 // every field a toggle changes. Only genuinely broken plugins are grouped at
 // the top; within a group the id is the stable key.
-const PROBLEM_BUCKET = { incompatible: 0, error: 1 };
+const PROBLEM_BUCKET: Record<string, number> = { incompatible: 0, error: 1 };
 const NORMAL_BUCKET = 2;
 
-function bucket(plugin) {
+function bucket(plugin: any): number {
   return PROBLEM_BUCKET[plugin?.status] ?? NORMAL_BUCKET;
 }
 
 /** Sort a copy; never mutates the registry's array. */
-export function orderPlugins(plugins) {
+export function orderPlugins(plugins: any[]): any[] {
   return [...plugins].sort((a, b) => (
     bucket(a) - bucket(b) || String(a.id).localeCompare(String(b.id))
   ));

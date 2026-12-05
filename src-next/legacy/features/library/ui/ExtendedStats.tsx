@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Button, SegmentedControl, Select, TextField } from '@/ui/components/index';
 import { formatDateTime, formatDuration, formatNumber } from '@/features/library/statsFormat';
-import { sanitizeViews } from '@/plugins/statsViews';
+import { sanitizeViews, type StatsView } from '@/plugins/statsViews';
 
 const PAGE_SIZE = 50;
 const RANK_OPTIONS = [
@@ -9,7 +9,7 @@ const RANK_OPTIONS = [
   { value: 'time', label: 'Play Time' },
 ];
 
-function formatCell(column, value) {
+function formatCell(column: any, value: any) {
   if (value === null || value === undefined || value === '') return '—';
   switch (column.format) {
     case 'duration': return formatDuration(value);
@@ -20,30 +20,30 @@ function formatCell(column, value) {
   }
 }
 
-export default function ExtendedStats({ registry, initialView = 'top_tracks', onOpenPlugins }) {
+export default function ExtendedStats({ registry, initialView = 'top_tracks', onOpenPlugins }: any) {
   const plugin = registry?.getPlugin?.('extended-stats');
   const ready = !!(plugin
     && (plugin.status === 'enabled' || plugin.status === 'active')
     && plugin.perms?.granted?.includes('stats:read'));
 
-  const [views, setViews] = useState(null);
-  const [viewId, setViewId] = useState(initialView);
-  const [metric, setMetric] = useState('plays');
-  const [search, setSearch] = useState('');
-  const [querySearch, setQuerySearch] = useState('');
-  const [sort, setSort] = useState({ view: '', by: '', dir: 'desc' });
-  const [page, setPage] = useState(0);
-  const [rows, setRows] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [reload, setReload] = useState(0);
+  const [views, setViews] = useState<StatsView[] | null>(null);
+  const [viewId, setViewId] = useState<string>(initialView);
+  const [metric, setMetric] = useState<string>('plays');
+  const [search, setSearch] = useState<string>('');
+  const [querySearch, setQuerySearch] = useState<string>('');
+  const [sort, setSort] = useState<{ view: string; by: string; dir: 'asc' | 'desc' }>({ view: '', by: '', dir: 'desc' });
+  const [page, setPage] = useState<number>(0);
+  const [rows, setRows] = useState<any[]>([]);
+  const [total, setTotal] = useState<number>(0);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState<number>(0);
 
-  const view = views?.find((v) => v.id === viewId) || null;
+  const view = views?.find((v: any) => v.id === viewId) || null;
   const defaultBy = view?.defaultSort?.by || '';
   const defaultDir = view?.defaultSort?.dir || 'desc';
   const sortBy = view && sort.view === viewId
-    && view.columns.some((c) => c.key === sort.by) ? sort.by : defaultBy;
+    && view.columns.some((c: any) => c.key === sort.by) ? sort.by : defaultBy;
   const sortDir = sortBy === sort.by && sort.view === viewId ? sort.dir : defaultDir;
 
   const beginLoad = () => {
@@ -54,13 +54,13 @@ export default function ExtendedStats({ registry, initialView = 'top_tracks', on
   useEffect(() => {
     if (!ready || !registry) return undefined;
     let cancelled = false;
-    registry.invokeHook('extended-stats', 'getViews', {}).then((raw) => {
+    registry.invokeHook('extended-stats', 'getViews', {}).then((raw: any) => {
       if (cancelled) return;
       const clean = sanitizeViews(raw);
       if (!clean.length) throw new Error('Extended Stats returned no views');
       setViews(clean);
-      setViewId((current) => clean.some((v) => v.id === current) ? current : clean[0].id);
-    }).catch((err) => {
+      setViewId((current: string) => (clean.some((v: any) => v.id === current) ? current : clean[0]!.id));
+    }).catch((err: any) => {
       if (!cancelled) setError(err.message || 'Could not load Extended Stats');
     });
     return () => { cancelled = true; };
@@ -85,7 +85,7 @@ export default function ExtendedStats({ registry, initialView = 'top_tracks', on
       sortDir,
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
-    }).then((res) => {
+    }).then((res: any) => {
       if (cancelled) return;
       if (res === null) throw new Error('Extended Stats is not available');
       setRows(Array.isArray(res?.rows) ? res.rows : []);
@@ -95,7 +95,7 @@ export default function ExtendedStats({ registry, initialView = 'top_tracks', on
       // view change; correct it from the response, not from an effect.
       const maxPage = Math.max(0, Math.ceil(nextTotal / PAGE_SIZE) - 1);
       if (page > maxPage) setPage(maxPage);
-    }).catch((err) => {
+    }).catch((err: any) => {
       if (!cancelled) setError(err.message || 'Query failed');
     }).finally(() => {
       if (!cancelled) setLoading(false);
@@ -106,7 +106,7 @@ export default function ExtendedStats({ registry, initialView = 'top_tracks', on
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageStart = page * PAGE_SIZE;
 
-  const changeView = useCallback((id) => {
+  const changeView = useCallback((id: string): void => {
     beginLoad();
     setViewId(id);
     setSearch('');
@@ -114,10 +114,10 @@ export default function ExtendedStats({ registry, initialView = 'top_tracks', on
     setPage(0);
   }, []);
 
-  const changeSort = (column) => {
+  const changeSort = (column: any): void => {
     if (!column.sortable) return;
     beginLoad();
-    setSort((current) => {
+    setSort((current: { view: string; by: string; dir: 'asc' | 'desc' }) => {
       const same = current.view === viewId && current.by === column.key;
       return {
         view: viewId,

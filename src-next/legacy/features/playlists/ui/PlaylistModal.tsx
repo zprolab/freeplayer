@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { usePlayer } from '@/app/PlayerProvider';
 import { Button, Modal } from '@/ui/components/index';
-import TrackPicker from '@/features/library/ui/TrackPicker.jsx';
+import TrackPicker from '@/features/library/ui/TrackPicker';
 import * as client from '@/core/client';
 
 export interface PlaylistModalProps {

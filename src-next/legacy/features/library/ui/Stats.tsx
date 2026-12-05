@@ -1,6 +1,6 @@
 import { useState, useEffect, memo } from 'react';
 import { SegmentedControl } from '@/ui/components/index';
-import ExtendedStats from '@/features/library/ui/ExtendedStats.jsx';
+import ExtendedStats from '@/features/library/ui/ExtendedStats';
 import { formatDuration, formatNumber } from '@/features/library/statsFormat';
 import * as client from '@/core/client';
 
@@ -9,22 +9,31 @@ const RANK_OPTIONS = [
   { value: 'time', label: 'Play Time' },
 ];
 
-const Stats = memo(function Stats({ registry, onOpenPlugins }) {
-  const [stats, setStats] = useState(null);
-  const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+interface StatsData {
+  totalTime: number;
+  totalPlays: number;
+  uniqueTracksPlayed: number;
+  topTracks: any[];
+  topArtists: any[];
+  dailyStats: any[];
+}
+
+const Stats = memo(function Stats({ registry, onOpenPlugins }: any) {
+  const [stats, setStats] = useState<StatsData | null>(null);
+  const [history, setHistory] = useState<any[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
   // The host orders the top lists (LIMIT 20) by the selected metric, so the
   // ranking is correct rather than "sort the top-20-by-plays locally".
-  const [rankBy, setRankBy] = useState('plays');
-  const [tab, setTab] = useState('overview');
-  const [extendedView, setExtendedView] = useState('top_tracks');
+  const [rankBy, setRankBy] = useState<string>('plays');
+  const [tab, setTab] = useState<string>('overview');
+  const [extendedView, setExtendedView] = useState<string>('top_tracks');
   const extendedPlugin = registry?.getPlugin?.('extended-stats');
   const hasExtended = !!extendedPlugin;
   const extendedReady = !!(extendedPlugin
     && (extendedPlugin.status === 'enabled' || extendedPlugin.status === 'active')
     && extendedPlugin.perms?.granted?.includes('stats:read'));
-  const openExtended = (viewId) => {
+  const openExtended = (viewId: string): void => {
     setExtendedView(viewId);
     setTab('extended');
   };
@@ -33,7 +42,7 @@ const Stats = memo(function Stats({ registry, onOpenPlugins }) {
     let cancelled = false;
     async function load() {
       try {
-        const [s, h] = await Promise.all([
+        const [s, h]: any[] = await Promise.all([
           client.library.stats(rankBy),
           client.library.history(30),
         ]);
@@ -50,7 +59,7 @@ const Stats = memo(function Stats({ registry, onOpenPlugins }) {
         });
         setHistory(Array.isArray(h) ? h : []);
         setError(null);
-      } catch (err) {
+      } catch (err: any) {
         if (!cancelled) setError(err.message || 'Failed to load statistics');
       } finally {
         if (!cancelled) setLoading(false);

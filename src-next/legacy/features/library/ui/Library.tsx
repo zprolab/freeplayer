@@ -17,16 +17,16 @@ const Library = memo(function Library({
   tracks, onPlay, currentTrack, isPlaying, sortBy, sortDir, onSort, onTracksChanged,
   activePlaylistId, playlists, onAddToPlaylist, onRemoveFromPlaylist, onCreatePlaylistForTrack,
   onSelectPlaylist,
-}) {
-  const [contextMenu, setContextMenu] = useState(null);
-  const [editTrack, setEditTrack] = useState(null);
-  const [playlistSubmenu, setPlaylistSubmenu] = useState(null);
+}: any) {
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; track: any } | null>(null);
+  const [editTrack, setEditTrack] = useState<any | null>(null);
+  const [playlistSubmenu, setPlaylistSubmenu] = useState<{ x: number; y: number; track: any } | null>(null);
 
   // M1: incremental rendering — large libraries mount in 200-row pages via a
   // scroll sentinel instead of building the whole tbody at once
   const PAGE = 200;
-  const [visibleCount, setVisibleCount] = useState(PAGE);
-  const sentinelRef = useRef(null);
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE);
+  const sentinelRef = useRef<HTMLTableRowElement | null>(null);
 
   // Reset paging when the QUERY changes (sort/filter/playlist), not on every
   // tracks identity change: SET_TRACK_FIELDS produces a fresh tracks array on
@@ -40,7 +40,7 @@ const Library = memo(function Library({
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
     const obs = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) {
+      if (entries[0]?.isIntersecting) {
         setVisibleCount((n) => Math.min(n + PAGE, tracks.length));
       }
     }, { rootMargin: '400px' });
@@ -50,11 +50,11 @@ const Library = memo(function Library({
 
   const visibleTracks = tracks.slice(0, visibleCount);
 
-  const handleRowClick = (track) => {
+  const handleRowClick = (track: any): void => {
     onPlay(track, tracks);
   };
 
-  const handleContextMenu = (e, track) => {
+  const handleContextMenu = (e: any, track: any): void => {
     e.preventDefault();
     setContextMenu({ x: e.clientX, y: e.clientY, track });
   };
@@ -108,7 +108,7 @@ const Library = memo(function Library({
       >
         All Tracks
       </button>
-      {playlists.map((pl) => (
+      {playlists.map((pl: any) => (
         <button
           key={pl.id}
           className={`playlist-chip ${activePlaylistId === pl.id ? 'playlist-chip--active' : ''}`}
@@ -166,7 +166,7 @@ const Library = memo(function Library({
             </tr>
           </thead>
           <tbody>
-            {visibleTracks.map((track, idx) => {
+            {visibleTracks.map((track: any, idx: number) => {
               const isActive = currentTrack && currentTrack.id === track.id;
               return (
                 <tr

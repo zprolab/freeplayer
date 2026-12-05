@@ -5,7 +5,7 @@ import { sanitizeSvgIcon } from '@/plugins/svgIcon';
 import {
   createPermissionFlow, isNeverEnabled, nextGrantSet,
 } from '@/plugins/permissions';
-import { orderPlugins } from '@/features/plugins/order.js';
+import { orderPlugins } from '@/features/plugins/order';
 import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill';
 import * as client from '@/core/client';
 import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings';

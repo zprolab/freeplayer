@@ -2,19 +2,19 @@ import { useState, useCallback } from 'react';
 import licenseText from '@root/LICENSE?raw';
 import logoUrl from '@assets/logo.svg';
 import { Button } from '@/ui/components/index';
-import { canAdvance, nextStep, prevStep, ONBOARDING_STEPS } from '@/core/onboardingSteps';
+import { canAdvance, nextStep, prevStep, ONBOARDING_STEPS, type OnboardingStep } from '@/core/onboardingSteps';
 import * as client from '@/core/client';
 
-const STEP_LABELS = {
+const STEP_LABELS: Record<string, string> = {
   welcome: 'Welcome', license: 'License', privacy: 'Privacy', library: 'Library',
 };
 
-export default function OnboardingPage({ onDone }) {
-  const [step, setStep] = useState('welcome');
-  const [licenseAgreed, setLicenseAgreed] = useState(false);
-  const [libraryPath, setLibraryPath] = useState('');
-  const [choosing, setChoosing] = useState(false);
-  const [error, setError] = useState('');
+export default function OnboardingPage({ onDone }: { onDone?: () => void }) {
+  const [step, setStep] = useState<OnboardingStep>('welcome');
+  const [licenseAgreed, setLicenseAgreed] = useState<boolean>(false);
+  const [libraryPath, setLibraryPath] = useState<string>('');
+  const [choosing, setChoosing] = useState<boolean>(false);
+  const [error, setError] = useState<string>('');
 
   // Persistence note: setSetting() rejects library_dir from the renderer
   // (bridge.mm — it is the trust anchor for the file-read boundary), so the
@@ -27,9 +27,9 @@ export default function OnboardingPage({ onDone }) {
     setChoosing(true);
     setError('');
     try {
-      const res = await client.library.selectDirectory();
+      const res: any = await client.library.selectDirectory();
       if (res && !res.canceled && res.libraryDir) setLibraryPath(res.libraryDir);
-    } catch (err) {
+    } catch (err: any) {
       setError(err.message || 'Failed to select directory');
     } finally {
       setChoosing(false);
@@ -134,14 +134,14 @@ export default function OnboardingPage({ onDone }) {
 
       <div className="onboarding-footer">
         {stepIndex > 0 && (
-          <Button variant="secondary" onClick={() => setStep(prevStep(step))}>Back</Button>
+          <Button variant="secondary" onClick={() => setStep(prevStep(step) ?? step)}>Back</Button>
         )}
         {step === 'library' ? (
           <Button variant="primary" disabled={!canAdvance(step, state)} onClick={handleFinish}>
             Finish
           </Button>
         ) : (
-          <Button variant="primary" disabled={!canAdvance(step, state)} onClick={() => setStep(nextStep(step))}>
+          <Button variant="primary" disabled={!canAdvance(step, state)} onClick={() => setStep(nextStep(step) ?? step)}>
             Continue
           </Button>
         )}
