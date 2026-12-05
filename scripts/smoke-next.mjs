@@ -259,6 +259,7 @@ async function main() {
       '--no-first-run',
       '--no-default-browser-check',
       '--autoplay-policy=no-user-gesture-required',
+      '--window-size=1280,800',
       `--user-data-dir=${profileDir}`,
       `--remote-debugging-port=${cdpPort}`,
       'about:blank',
@@ -405,6 +406,18 @@ async function main() {
       fail('runtime: no console errors', cdp.consoleErrors[0]);
     }
     record('runtime: no uncaught exceptions / console errors');
+
+    // Keep a screenshot of the shipped shell for review (build/ is gitignored).
+    try {
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      const outDir = path.join(REPO_ROOT, 'build');
+      await mkdir(outDir, { recursive: true });
+      const shotPath = path.join(outDir, 'next-ui.png');
+      await writeFile(shotPath, Buffer.from(shot.data, 'base64'));
+      console.log(`screenshot: ${shotPath}`);
+    } catch {
+      // Screenshot capture is diagnostic only; never fail the smoke for it.
+    }
 
     console.log(`\nALL PASSED  ${results.length} checks  (temp: ${tempDir})`);
   } finally {
