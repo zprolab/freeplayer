@@ -23,7 +23,8 @@
     "build:iphone:ipa": "bash scripts/build-ios.sh --iphone --no-simulator --ipa",
     "test:simulator": "bash scripts/test-simulator.sh",
     "test:simulator:unit": "bash scripts/test-simulator.sh unit",
-    "test:simulator:ui": "bash scripts/test-simulator.sh ui"
+    "test:simulator:ui": "bash scripts/test-simulator.sh ui",
+    "smoke:headless": "node scripts/smoke-headless.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
