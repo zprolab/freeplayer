@@ -5,6 +5,9 @@
 export const SETTING_KEYS = {
   libraryDir: 'library_dir',
   importMode: 'import_mode',
+  trayEnabled: 'tray_enabled',
+  trayNotify: 'tray_notify',
+  startHidden: 'start_hidden',
   volume: 'volume',
   defaultVolume: 'default_volume',
   defaultVisualizer: 'default_visualizer',
@@ -14,10 +17,10 @@ export const SETTING_KEYS = {
   monoFont: 'mono_font',
   uiMode: 'ui_mode',
   sidebarCollapsed: 'sidebar_collapsed',
-  trayEnabled: 'tray_enabled',
-  trayNotify: 'tray_notify',
-  startHidden: 'start_hidden',
   playMode: 'play_mode',
+  lyricsBackend: 'meta.lyricsBackend',
+  coverBackend: 'meta.coverBackend',
+  metadataBackend: 'meta.metadataBackend',
 } as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
@@ -30,6 +33,9 @@ export const SETTING_DEFAULTS: Partial<Record<SettingKey, string>> = {
   [SETTING_KEYS.visualizerQuality]: 'balanced',
   [SETTING_KEYS.dynamicVolumeTarget]: '-18',
   [SETTING_KEYS.uiMode]: 'unified',
+  [SETTING_KEYS.lyricsBackend]: 'lrclib-lyrics',
+  [SETTING_KEYS.coverBackend]: 'itunes-cover',
+  [SETTING_KEYS.metadataBackend]: 'musicbrainz-meta',
 };
 
 export function parseBoolSetting(value: unknown): boolean {

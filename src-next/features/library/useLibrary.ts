@@ -1,0 +1,154 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { usePlayer } from '@/shell/PlayerProvider';
+import { applyMonoFont } from '@/utils/fonts';
+import * as client from '@/core/client';
+import { KEYS } from '@/core/settings';
+import { fetchTracks } from '@/features/library/store';
+
+export interface UseLibraryResult {
+  loadTracks: () => Promise<void>;
+  handleImportComplete: (result: any) => Promise<void>;
+  handleImportModeChange: (mode: string) => Promise<void>;
+  handleDefaultVolumeChange: (volume: number) => Promise<void>;
+  handleDefaultVisualizerChange: (mode: string) => Promise<void>;
+  handleSidebarCollapsedChange: (collapsed: boolean) => Promise<void>;
+  handleResetDatabase: () => Promise<void>;
+}
+
+export function useLibrary(): UseLibraryResult {
+  const { state, dispatch } = usePlayer();
+
+  // Monotonic id per loadTracks call: a slow stale response must never
+  // overwrite a newer one (debounced search racing a sort change).
+  const loadSeqRef = useRef(0);
+
+  const loadTracks = useCallback(async (): Promise<void> => {
+    const seq = ++loadSeqRef.current;
+    try {
+      const data = await fetchTracks({
+        search: state.searchQuery,
+        sortBy: state.sortBy,
+        sortDir: state.sortDir,
+      });
+      if (seq !== loadSeqRef.current) return; // stale response — drop it
+      dispatch({ type: 'SET_TRACKS', payload: data });
+    } catch (err) {
+      console.error('Failed to load tracks:', err);
+    }
+  }, [state.searchQuery, state.sortBy, state.sortDir, dispatch]);
+
+  const checkSetup = useCallback(async (isCancelled?: () => boolean): Promise<void> => {
+    const cancelled = isCancelled || (() => false);
+    try {
+      const result = (await client.library.isSetup()) as { setup: boolean; libraryDir?: string | null };
+      if (cancelled()) return;
+      dispatch({ type: 'SET', payload: { isSetup: result.setup, libraryDir: result.libraryDir || '' } });
+      const impMode = await client.settings.get(KEYS.importMode);
+      if (impMode && !cancelled()) dispatch({ type: 'SET', payload: { importMode: impMode } });
+      // Global persistent volume: restore last-used value; fall back to
+      // default_volume (first run), then 0.8 — no jumps on restart.
+      const savedVol = await client.settings.get(KEYS.volume);
+      const defVol = savedVol != null
+        ? savedVol
+        : await client.settings.get(KEYS.defaultVolume);
+      if (defVol != null && !cancelled()) {
+        const vol = parseFloat(String(defVol));
+        if (isFinite(vol)) {
+          dispatch({ type: 'SET', payload: { defaultVolume: vol, volume: vol } });
+        }
+      }
+      const defVis = await client.settings.get(KEYS.defaultVisualizer);
+      if (defVis && !cancelled()) {
+        dispatch({ type: 'SET', payload: { defaultVisualizer: defVis, visualizerMode: defVis } });
+      }
+      // Mono font preference (local fonts only — never fetched from a CDN)
+      const monoFont = await client.settings.get(KEYS.monoFont);
+      if (monoFont && !cancelled()) applyMonoFont(monoFont);
+      // Sidebar collapse state (1 = collapsed)
+      const collapsed = await client.settings.get(KEYS.sidebarCollapsed);
+      if (collapsed === '1' && !cancelled()) {
+        dispatch({ type: 'SET', payload: { sidebarCollapsed: true } });
+      }
+      if (result.setup && !cancelled()) {
+        await loadTracks();
+      }
+    } catch (err) {
+      console.error('Setup check failed:', err);
+    } finally {
+      if (!cancelled()) dispatch({ type: 'SET', payload: { isLoading: false } });
+    }
+  }, [dispatch, loadTracks]);
+
+  const debounceRef = useRef<number | null>(null);
+
+  // Debounced search
+  useEffect(() => {
+    if (!state.isSetup) return;
+    if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+    debounceRef.current = window.setTimeout(() => {
+      loadTracks();
+    }, 250);
+    return () => { if (debounceRef.current !== null) window.clearTimeout(debounceRef.current); };
+  }, [state.searchQuery, state.isSetup]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Initial load and sort changes fire immediately (no debounce)
+  useEffect(() => {
+    let cancelled = false;
+    checkSetup(() => cancelled);
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (state.isSetup) loadTracks();
+  }, [state.isSetup, state.sortBy, state.sortDir]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleImportComplete = useCallback(async (result: any): Promise<void> => {
+    dispatch({ type: 'SET', payload: { importModalOpen: false } });
+    if (result && !result.canceled) {
+      await loadTracks();
+      const setupResult = (await client.library.isSetup()) as { setup: boolean; libraryDir?: string | null };
+      dispatch({ type: 'SET', payload: { isSetup: setupResult.setup, libraryDir: setupResult.libraryDir || '' } });
+    }
+  }, [dispatch, loadTracks]);
+
+  const handleImportModeChange = useCallback(async (mode: string): Promise<void> => {
+    dispatch({ type: 'SET', payload: { importMode: mode } });
+    await client.settings.set(KEYS.importMode, mode);
+  }, [dispatch]);
+
+  const handleDefaultVolumeChange = useCallback(async (vol: number): Promise<void> => {
+    dispatch({ type: 'SET', payload: { defaultVolume: vol } });
+    await client.settings.set(KEYS.defaultVolume, String(vol));
+  }, [dispatch]);
+
+  const handleDefaultVisualizerChange = useCallback(async (mode: string): Promise<void> => {
+    dispatch({ type: 'SET', payload: { defaultVisualizer: mode } });
+    await client.settings.set(KEYS.defaultVisualizer, mode);
+  }, [dispatch]);
+
+  const handleSidebarCollapsedChange = useCallback(async (collapsed: boolean): Promise<void> => {
+    dispatch({ type: 'SET', payload: { sidebarCollapsed: collapsed } });
+    await client.settings.set(KEYS.sidebarCollapsed, collapsed ? '1' : '0');
+  }, [dispatch]);
+
+  const handleResetDatabase = useCallback(async (): Promise<void> => {
+    dispatch({ type: 'SET', payload: {
+      tracks: [], currentTrack: null, isPlaying: false, queue: [], queueIndex: -1,
+      shuffledQueue: [], playMode: 'sequential', volume: 0.8, currentTime: 0, duration: 0,
+      eqEnabled: false, visualizerMode: 'waveform',
+      libraryDir: '', isSetup: false, importMode: 'copy', defaultVolume: 0.8,
+      defaultVisualizer: 'waveform', autoFetchMeta: false,
+      playlists: [], activePlaylistId: null, playlistTracks: [],
+    }});
+  }, [dispatch]);
+
+  return {
+    loadTracks,
+    handleImportComplete,
+    handleImportModeChange,
+    handleDefaultVolumeChange,
+    handleDefaultVisualizerChange,
+    handleSidebarCollapsedChange,
+    handleResetDatabase,
+  };
+}

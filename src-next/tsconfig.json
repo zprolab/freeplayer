@@ -18,7 +18,12 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "types": ["vite/client", "node"],
-    "paths": { "@next/*": ["./*"] }
+    "paths": {
+      "@next/*": ["./*"],
+      "@/*": ["./*"],
+      "@assets/*": ["../assets/*"],
+      "@root/*": ["../*"]
+    }
   },
   "include": ["**/*.ts", "**/*.tsx"],
   "exclude": ["node_modules"]

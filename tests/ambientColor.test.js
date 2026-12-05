@@ -7,7 +7,7 @@
 // on near-white — enforcing a rule nobody had asked for, and destroying the
 // colour in the process.
 import { describe, it, expect } from 'vitest';
-import { rgbToHsl, hslToRgb, accentFor, cssRgb, relativeLuminance } from '@/features/playback/ambientColor.js';
+import { rgbToHsl, hslToRgb, accentFor, cssRgb, relativeLuminance } from '@/features/playback/ambientColor';
 
 // Ed Sheeran / Celestial: teal artwork, so the 8x8 average is teal.
 const TEAL = { r: 18, g: 79, b: 81 };

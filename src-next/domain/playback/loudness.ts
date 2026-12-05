@@ -36,13 +36,13 @@ export type GainSource = 'dynamic' | 'tag' | 'none';
 export type LoudnessTrack = Pick<Track, 'loudness_lufs' | 'loudness_peak' | 'replaygain_gain'>;
 
 /** Resolved gain and its provenance. */
-interface GainResult {
+export interface GainResult {
   gainDb: number;
   source: GainSource;
 }
 
 /** Dynamic Volume settings that affect the resolved gain. */
-interface GainSettings {
+export interface GainSettings {
   enabled?: boolean;
   targetDb?: number;
 }

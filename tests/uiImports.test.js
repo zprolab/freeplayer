@@ -6,13 +6,13 @@ import { join, relative, dirname } from 'node:path';
 // whose identifier was never imported compiles fine and throws at runtime. That
 // happened during the design-system migration (Button used in two screens with
 // no import), so it is guarded here.
-const root = join(__dirname, '..', 'src-next', 'legacy');
+const root = join(__dirname, '..', 'src-next');
 
 function walk(dir) {
   return readdirSync(dir).flatMap((entry) => {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) return walk(full);
-    return full.endsWith('.jsx') || full.endsWith('.js') ? [full] : [];
+    return /\.(jsx?|tsx?)$/.test(full) ? [full] : [];
   });
 }
 
@@ -41,9 +41,12 @@ describe('component references resolve', () => {
   it('every JSX element name is imported or defined in its module', () => {
     const problems = [];
     for (const file of walk(root)) {
+      // Only JSX-bearing modules: .ts modules contain generics (`Promise<T>`),
+      // which the element-name regex would misread as components.
+      if (!/\.(jsx|tsx)$/.test(file)) continue;
       const src = readFileSync(file, 'utf8');
       const available = new Set([...importedNames(src), ...definedNames(src)]);
-      for (const m of src.matchAll(/<([A-Z][A-Za-z0-9_]*)/g)) {
+      for (const m of src.matchAll(/(?<![A-Za-z0-9_$>])<([A-Z][A-Za-z0-9_]*)/g)) {
         const name = m[1];
         if (available.has(name)) continue;
         const line = src.slice(0, m.index).split('\n').length;
@@ -54,7 +57,7 @@ describe('component references resolve', () => {
   });
 
   it('the design-system entry point exports what screens import', async () => {
-    const ui = await import('../src-next/legacy/ui/components/index.js');
+    const ui = await import('../src-next/ui/components/index.ts');
     for (const name of ['Button', 'IconButton', 'SegmentedControl', 'ToggleSwitch']) {
       expect(typeof ui[name], `${name} missing from src/ui/components`).toBe('function');
     }
@@ -75,7 +78,7 @@ describe('component references resolve', () => {
         // it is a loader directive, not part of the path on disk.
         const spec = m[1].split('?')[0];
         const base = join(dirname(file), spec);
-        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}/index.js`, `${base}/index.jsx`]
+        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}.ts`, `${base}.tsx`, `${base}/index.js`, `${base}/index.jsx`, `${base}/index.ts`, `${base}/index.tsx`, `${base}.d.ts`]
           .some((candidate) => existsSync(candidate));
         if (hit) continue;
         const line = src.slice(0, m.index).split('\n').length;
@@ -91,8 +94,9 @@ describe('component references resolve', () => {
   it('every aliased import resolves to a file that exists', () => {
     const aliases = {
       '@/': `${root}/`,
-      '@assets/': join(root, '..', '..', 'assets') + '/',
-      '@root/': join(root, '..', '..') + '/',
+      '@assets/': join(root, '..', 'assets') + '/',
+      '@root/': join(root, '..') + '/',
+      '@next/': `${root}/`,
     };
     const problems = [];
     for (const file of walk(root)) {
@@ -102,7 +106,7 @@ describe('component references resolve', () => {
         const [, prefix, rest] = m;
         const base = aliases[prefix] ? join(aliases[prefix], rest.split('?')[0]) : null;
         if (!base) { problems.push(`unknown alias '${prefix}'`); continue; }
-        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}/index.js`, `${base}/index.jsx`]
+        const hit = [base, `${base}.js`, `${base}.jsx`, `${base}.ts`, `${base}.tsx`, `${base}/index.js`, `${base}/index.jsx`, `${base}/index.ts`, `${base}/index.tsx`]
           .some((candidate) => existsSync(candidate));
         if (hit) continue;
         const line = src.slice(0, m.index).split('\n').length;

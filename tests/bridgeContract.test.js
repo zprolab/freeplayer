@@ -25,11 +25,11 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const root = join(__dirname, '..', 'src-next', 'legacy');
+const root = join(__dirname, '..', 'src-next');
 const repo = join(__dirname, '..');
 
 const bridge = readFileSync(join(repo, 'core/bridge/fp-shim.js'), 'utf8');
-const client = readFileSync(join(root, 'core/client.js'), 'utf8');
+const client = readFileSync(join(root, 'core/client.ts'), 'utf8');
 
 /** method -> { wraps, arity } for each bridge wrapper. */
 function bridgeWrappers() {
@@ -45,7 +45,7 @@ function bridgeWrappers() {
 /** client methods as { exporter, name, params, bridgeMethod, argsPassed }. */
 function clientCalls() {
   const calls = [];
-  for (const m of client.matchAll(/(\w+):\s*\(([^)]*)\)\s*=>\s*call\('(\w+)'([^)]*)\)/g)) {
+  for (const m of client.matchAll(/(\w+):\s*\(([^)]*)\)(?:\s*:\s*[^=]+?)?\s*=>\s*call\('(\w+)'([^)]*)\)/g)) {
     const [, name, params, method, rest] = m;
     // Count the values handed to call(): params that are actually forwarded.
     const forwarded = params
@@ -87,13 +87,13 @@ describe('client <-> bridge argument convention', () => {
   // The two concrete regressions, asserted by name so a future refactor cannot
   // quietly reintroduce them while the generic rule above stays green.
   it('sendState hands over the boolean itself', () => {
-    const m = client.match(/sendState:\s*\(([^)]*)\)\s*=>\s*call\('sendPlaybackState',\s*([^)]+)\)/);
+    const m = client.match(/sendState:\s*\(([^)]*)\)(?:\s*:\s*[^=]+?)?\s*=>\s*call\('sendPlaybackState',\s*([^)]+)\)/);
     expect(m, 'sendState must call sendPlaybackState').not.toBeNull();
     expect(m[2].trim(), 'must forward the parameter, not { isPlaying }').not.toContain('{');
   });
 
   it('setAppearance hands over the boolean itself', () => {
-    const m = client.match(/setAppearance:\s*\(([^)]*)\)\s*=>\s*call\('setAppearance',\s*([^)]+)\)/);
+    const m = client.match(/setAppearance:\s*\(([^)]*)\)(?:\s*:\s*[^=]+?)?\s*=>\s*call\('setAppearance',\s*([^)]+)\)/);
     expect(m, 'setAppearance must call setAppearance').not.toBeNull();
     expect(m[2].trim(), 'must forward the parameter, not { dark }').not.toContain('{');
   });

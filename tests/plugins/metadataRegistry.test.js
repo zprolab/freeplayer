@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createMetadataRegistry } from '../../src-next/legacy/plugins/metadataRegistry';
+import { createMetadataRegistry } from '../../src-next/plugins/metadataRegistry';
 
 function makeRegistry(plugins) {
   return {

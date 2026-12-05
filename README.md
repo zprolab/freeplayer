@@ -18,11 +18,14 @@
 只有一个实现树：平台中立的 C++ 核心 + 各平台宿主（平台代码只允许出现在 `core/src/platform/`）。
 
 ```
-src-next/                Web 层（净室重写；UI 为旧实现 1:1 复制，bridge/contract/domain 为新实现）
-├── legacy/              旧 UI/特性代码原样复制（DOM/CSS/类名不变）
-├── bridge/ contract/    typed C-ABI 桥客户端 + 60 方法契约/运行时 guard
-├── domain/ app/         backbone：player/audio graph、队列、库/歌单/设置/导入/统计/EQ store
-└── styles/              设计 token 与样式（copy 自旧实现）
+src-next/                Web 层（全部 TypeScript；UI 1:1 沿袭旧设计，DOM/CSS/类名不变）
+├── App.tsx main.tsx     应用入口与编排（shell 在 shell/）
+├── bridge/ contract/    typed C-ABI 桥客户端 + 60 方法契约/运行时 guard（生产唯一桥实现）
+├── domain/ app/         typed backbone：播放/音频图/队列、库/歌单/设置/导入/统计/EQ store
+├── shell/ features/     React 外壳与功能视图（原 UI 逐文件 TSX 化）
+├── core/ ui/ plugins/   兼容数据门面、设计系统、插件运行时/内建插件
+├── utils/ shared/     纯工具函数
+└── styles/             设计 token 与样式（原样保留）
 core/                    唯一实现树 / 唯一 CMake 入口
 ├── include/fp/          平台中立公共头 + C ABI（fp/core.h）
 ├── src/                 平台中立实现：数据库/元数据/响度/导入/路径策略/网络策略/桥注册/URL scheme 服务/诊断

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { reducer, initialState } from '@/app/PlayerProvider';
+import { reducer, initialState } from '@/shell/PlayerProvider';
 
 function baseState(overrides = {}) {
   return {

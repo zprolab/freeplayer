@@ -5,7 +5,7 @@ import { join } from 'node:path';
 // "Nothing may be too faint to read" is a property of the token layer, so it is
 // asserted here rather than eyeballed per screen. Every text token is checked
 // against every surface it can legitimately land on, at WCAG AA.
-const root = join(__dirname, '..', 'src-next', 'legacy');
+const root = join(__dirname, '..', 'src-next');
 
 function readTokens(file) {
   const css = readFileSync(join(root, 'ui', 'tokens', file), 'utf8');
@@ -230,7 +230,7 @@ describe('readability (WCAG AA) of the token layer', () => {
   // token and the logo from drifting apart: if the logo is ever recoloured, the
   // token must follow in the same change.
   it('the brand-mark token is the logo\'s own colour', () => {
-    const logo = readFileSync(join(root, '..', '..', 'assets', 'logo.svg'), 'utf8');
+    const logo = readFileSync(join(root, '..', 'assets', 'logo.svg'), 'utf8');
     const logoFills = new Set(
       [...logo.matchAll(/fill="(#[0-9a-fA-F]{6})"/g)].map((m) => m[1].toLowerCase()),
     );

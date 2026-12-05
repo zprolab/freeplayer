@@ -20,7 +20,7 @@ export default [
   js.configs.recommended,
 
   {
-    files: ['src-next/legacy/**/*.{js,jsx}', 'tests/**/*.{js,jsx}'],
+    files: ['tests/**/*.{js,jsx}'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',

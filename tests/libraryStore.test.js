@@ -9,11 +9,11 @@ import { join } from 'node:path';
 
 const tracksMock = vi.fn();
 
-vi.mock('@/core/client.js', () => ({
+vi.mock('@/core/client', () => ({
   library: { tracks: (...args) => tracksMock(...args) },
 }));
 
-const { fetchTracks, compareTracks, sortTracks, SORTABLE_KEYS } = await import('@/features/library/store.js');
+const { fetchTracks, compareTracks, sortTracks, SORTABLE_KEYS } = await import('@/features/library/store');
 
 const T = (over = {}) => ({
   id: 1, title: 'Alpha', artist: 'Beta', album: 'Gamma', genre: 'Delta',

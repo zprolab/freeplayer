@@ -19,16 +19,26 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { PlaybackEngine, mediaSrcFor } from '@/features/playback/engine.js';
-import { AudioEngine } from '@/features/playback/audio.js';
+import { PlaybackEngine, mediaSrcFor } from '@/features/playback/engine';
+import { AudioEngine } from '@/features/playback/audio';
 
-const root = join(__dirname, '..', 'src-next', 'legacy');
+const root = join(__dirname, '..', 'src-next');
+
+// The clean-room backbone has its own PlaybackEngine (domain/playback/engine.ts)
+// and its own bridge layer; this contract describes the legacy playback seam the
+// UI still uses, so those trees are out of scope.
+function outOfScope(file) {
+  return /(?:^|\/)domain\//.test(file)
+    || /(?:^|\/)bridge\//.test(file)
+    || /(?:^|\/)contract\//.test(file)
+    || /(?:^|\/)app\/backbone/.test(file);
+}
 
 function walk(dir) {
   return readdirSync(dir).flatMap((entry) => {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) return walk(full);
-    return /\.(js|jsx)$/.test(full) ? [full] : [];
+    return /\.(js|jsx|ts|tsx)$/.test(full) ? [full] : [];
   });
 }
 
@@ -36,6 +46,7 @@ function walk(dir) {
 function membersUsedOn(receiver, { exclude = [] } = {}) {
   const used = new Set();
   for (const file of walk(root)) {
+    if (outOfScope(file)) continue;
     if (exclude.some((e) => file.endsWith(e))) continue;
     const src = readFileSync(file, 'utf8');
     for (const m of src.matchAll(new RegExp(`\\b${receiver}\\.([A-Za-z_][A-Za-z0-9_]*)`, 'g'))) {
@@ -53,13 +64,14 @@ describe('PlaybackEngine contract', () => {
   // assertion, not at module load: a snapshot taken at import time would not
   // reflect the file as it is when the test runs, which is the whole point.
   // (engine.js defines the members, so its own `this.x` is not a consumer use.)
-  const exclude = ['playback/engine.js'];
+  const exclude = ['playback/engine.ts'];
 
   it('is the only place the engine is constructed from', () => {
     // A second `new PlaybackEngine()` elsewhere would mean two transports over
     // one audio element — the exact class of bug the singleton prevents.
     const constructions = walk(root)
-      .filter((f) => !f.endsWith('features/playback/engine.js'))
+      .filter((f) => !outOfScope(f))
+      .filter((f) => !f.endsWith('features/playback/engine.ts'))
       .filter((f) => /new PlaybackEngine\(/.test(readFileSync(f, 'utf8')))
       .map((f) => f.replace(`${root}/`, ''));
     expect(constructions).toEqual([]);
@@ -89,7 +101,7 @@ describe('PlaybackEngine contract', () => {
   });
 
   it('emits exactly the events the adapter subscribes to', () => {
-    const adapter = readFileSync(join(root, 'features/playback/usePlayback.js'), 'utf8');
+    const adapter = readFileSync(join(root, 'features/playback/usePlayback.ts'), 'utf8');
     // Only the switch INSIDE engine.subscribe(...) — the same file also switches
     // on native bridge actions (playpause/next/previous), which are push
     // messages from the tray and media keys, not engine events.
@@ -98,7 +110,7 @@ describe('PlaybackEngine contract', () => {
     const handled = new Set([...body.matchAll(/case '([a-z]+)':/g)].map((m) => m[1]));
     expect(handled.size, 'the adapter must switch on at least one event').toBeGreaterThan(0);
 
-    const engineSrc = readFileSync(join(root, 'features/playback/engine.js'), 'utf8');
+    const engineSrc = readFileSync(join(root, 'features/playback/engine.ts'), 'utf8');
     const emitted = new Set([...engineSrc.matchAll(/_emit\('([a-z]+)'/g)].map((m) => m[1]));
     const unhandled = [...handled].filter((e) => !emitted.has(e));
     expect(unhandled, `adapter handles ${unhandled.join(', ')} which the engine never emits`).toEqual([]);

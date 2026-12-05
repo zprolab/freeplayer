@@ -58,8 +58,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src-next/legacy', import.meta.url)),
-      // Repo-root files reachable from src/: the logo and the licence texts the
+      '@': fileURLToPath(new URL('./src-next', import.meta.url)),
+      // Repo-root files reachable from src-next/: the logo and the licence texts the
       // About and onboarding screens render. Aliased because a relative
       // '../../assets/logo.svg' silently broke the moment a component moved one
       // level deeper during the restructure — twice, in different files.
