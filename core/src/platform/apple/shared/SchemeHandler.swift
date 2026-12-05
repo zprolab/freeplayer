@@ -192,6 +192,10 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
         }
 
         switch opened {
+        case -3:
+            // Policy denial: outside the library or not an audio type.
+            DebugLog.file("MEDIA_REJECT path=\(path) reason=outside-library-or-unsupported-format")
+            fail(task, 403, "media denied")
         case -2:
             // Unsatisfiable Range → 416 with Content-Range: bytes */size.
             let response = HTTPURLResponse(url: url, statusCode: 416, httpVersion: "HTTP/1.1", headerFields: [
@@ -219,9 +223,11 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
                         mime: String(cString: mime), total: total,
                         offset: offset, length: length, partial: partial)
         default:
-            // 0: denied by the library/audio policy, or unreadable.
-            DebugLog.file("MEDIA_REJECT path=\(path) reason=denied-or-unreadable")
-            fail(task, 403, "media unavailable")
+            // 0: file missing/unreadable (host 404). Any unexpected status is
+            // also treated as "not found": the core only reports a policy
+            // denial with -3, so a 403 here would blame the wrong cause.
+            DebugLog.file("MEDIA_OPEN_FAILED path=\(path) status=\(opened)")
+            fail(task, Int32(ENOENT), "media unavailable")
         }
     }
 
