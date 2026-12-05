@@ -6,7 +6,9 @@ import { BridgeClient } from '@next/bridge';
 import type { Track } from '@next/contract/models';
 import { PlaybackController } from '@next/domain/playback/controller';
 import { PlaybackEngine } from '@next/domain/playback/engine';
+import { clampTargetDb } from '@next/domain/playback/loudness';
 import { computeNextIndex, computePrevIndex, type PlayMode } from '@next/domain/playback/queue';
+import { boolToStored } from '@next/features/settings/model';
 import { playerReducer, type PlayerEvent } from '@next/domain/player/machine';
 import { initialPlayerState, type PlayerState } from '@next/domain/player/state';
 import { createStore, type Store } from '@next/domain/player/store';
@@ -138,6 +140,51 @@ export class PlaybackRuntime {
 
   setMuted(muted: boolean): void {
     this.controller.setMuted(muted);
+  }
+
+  // ── settings (Phase 2) ──
+
+  getDynamicVolume(): { enabled: boolean; targetDb: number } {
+    return this.engine.normalizationSettings;
+  }
+
+  setDynamicVolume(enabled: boolean): void {
+    const { targetDb } = this.engine.normalizationSettings;
+    this.engine.setNormalization({ enabled, targetDb });
+    void this.client
+      .invoke('setSetting', { key: 'dynamic_volume', value: boolToStored(enabled) })
+      .catch(() => {});
+  }
+
+  setDynamicVolumeTarget(targetDb: number): void {
+    const { enabled } = this.engine.normalizationSettings;
+    const target = clampTargetDb(targetDb);
+    this.engine.setNormalization({ enabled, targetDb: target });
+    this.engine.refreshGain();
+    void this.client
+      .invoke('setSetting', { key: 'dynamic_volume_target', value: String(target) })
+      .catch(() => {});
+  }
+
+  async getDiagnostics(): Promise<{ enabled: boolean; path: string | null }> {
+    const [enabledRaw, path] = await Promise.all([
+      this.client.invoke('getSetting', 'diagnostics_enabled').catch(() => null),
+      this.client.invoke('getDiagnosticsPath').catch(() => null),
+    ]);
+    return { enabled: parseStoredBool(enabledRaw), path: typeof path === 'string' ? path : null };
+  }
+
+  async setDiagnosticsEnabled(enabled: boolean): Promise<void> {
+    await this.client.invoke('setDiagnosticsEnabled', enabled);
+    await this.client.invoke('setSetting', { key: 'diagnostics_enabled', value: boolToStored(enabled) }).catch(() => {});
+  }
+
+  async clearDiagnostics(): Promise<void> {
+    await this.client.invoke('clearDiagnostics');
+  }
+
+  async openPluginsDir(): Promise<void> {
+    await this.client.invoke('openPluginsDir');
   }
 
   subscribe = (listener: () => void): (() => void) => this.store.subscribe(listener);

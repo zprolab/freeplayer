@@ -2,11 +2,14 @@
 // using vite.config.js; nothing here is loaded by it.
 import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 const root = fileURLToPath(new URL('./src-next', import.meta.url));
+const version = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version as string;
 
 export default defineConfig({
+  define: { __NEXT_VERSION__: JSON.stringify(version) },
   root,
   // Relative asset paths: the host serves the bundle from app:// or
   // fpapp:// and the path depth is not guaranteed.

@@ -340,6 +340,10 @@ export class PlaybackEngine {
     };
   }
 
+  get normalizationSettings(): NormalizationSettings {
+    return { ...this.normalization };
+  }
+
   gainForTrack(track: AudioTrack): { gainDb: number; source: GainSource } {
     return loudnessGainForTrack(track, this.normalization);
   }
