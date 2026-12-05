@@ -5,7 +5,7 @@ import PlaybackErrorNotice from '@/features/playback/ui/PlaybackErrorNotice';
 import MobileTabBar from '@/ui/shell/MobileTabBar';
 import ImportModal from '@/features/metadata/ui/ImportModal';
 import PlaylistModal from '@/features/playlists/ui/PlaylistModal';
-import EqWindow from '@/features/playback/ui/EqWindow.jsx';
+import EqWindow from '@/features/playback/ui/EqWindow';
 import { AppLoading } from '@/app/AppStates';
 import MainContent from '@/app/MainContent';
 import { usePlayer, VIEWS } from '@/app/PlayerProvider';

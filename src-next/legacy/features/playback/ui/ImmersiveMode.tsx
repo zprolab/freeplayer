@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { useEffect, useRef, useState, useMemo, useCallback, type CSSProperties } from 'react';
 import { parseLRC } from '@/features/lyrics/lrc';
 import { formatTime } from '@/utils/format';
 import { useActiveLineScroll } from '@/features/lyrics/useActiveLineScroll';
@@ -7,13 +7,33 @@ import { accentFor, cssRgb } from '@/features/playback/ambientColor';
 // Zoom ladder. Module scope because it is a constant, not state.
 const ZOOM_STEPS = [-2, -1, 0, 1, 2, 3, 4];
 
+export interface ImmersiveModeTrack {
+  title: string;
+  artist: string;
+  [key: string]: unknown;
+}
+
+export interface ImmersiveModeProps {
+  track: ImmersiveModeTrack | null;
+  lrcContent?: string | null;
+  currentTime: number;
+  duration: number;
+  coverUrl?: string | null;
+  isPlaying: boolean;
+  onSeek: (time: number) => void;
+  onTogglePlay: () => void;
+  onNext: () => void;
+  onPrev: () => void;
+  onClose: () => void;
+}
+
 export default function ImmersiveMode({
   track, lrcContent, currentTime, duration, coverUrl,
   isPlaying, onSeek, onTogglePlay, onNext, onPrev, onClose,
-}) {
+}: ImmersiveModeProps) {
   const lyrics = useMemo(() => parseLRC(lrcContent), [lrcContent]);
-  const listRef = useRef(null);
-  const [zoom, setZoom] = useState(0); // 0=normal, each ±1 = step
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const [zoom, setZoom] = useState<number>(0); // 0=normal, each ±1 = step
   const baseSize = 22;
   const fontSize = baseSize + zoom * 4;
 
@@ -22,7 +42,7 @@ export default function ImmersiveMode({
     if (!lyrics.length) return -1;
     let idx = -1;
     for (let i = 0; i < lyrics.length; i++) {
-      if (lyrics[i].time <= currentTime) idx = i;
+      if (lyrics[i]!.time <= currentTime) idx = i;
       else break;
     }
     return idx;
@@ -33,7 +53,7 @@ export default function ImmersiveMode({
 
   // Esc to close
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -41,20 +61,20 @@ export default function ImmersiveMode({
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
   const zoomIn = useCallback(() => {
-    setZoom((z) => {
+    setZoom((z: number) => {
       const idx = ZOOM_STEPS.indexOf(z);
-      return idx < ZOOM_STEPS.length - 1 ? ZOOM_STEPS[idx + 1] : z;
+      return idx < ZOOM_STEPS.length - 1 ? ZOOM_STEPS[idx + 1]! : z;
     });
   }, []);
   const zoomOut = useCallback(() => {
     setZoom((z) => {
       const idx = ZOOM_STEPS.indexOf(z);
-      return idx > 0 ? ZOOM_STEPS[idx - 1] : z;
+      return idx > 0 ? ZOOM_STEPS[idx - 1]! : z;
     });
   }, []);
 
   // Extract the dominant color from the cover art for the ambient glow
-  const [bgColor, setBgColor] = useState(null);
+  const [bgColor, setBgColor] = useState<{ r: number; g: number; b: number } | null>(null);
   // Accent derived from the same average colour as the background, so the
   // highlight belongs to the artwork instead of fighting it. Null until the
   // cover resolves, in which case the CSS falls back to the brand accent.
@@ -76,6 +96,7 @@ export default function ImmersiveMode({
         canvas.width = 24;
         canvas.height = 24;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return;
         ctx.drawImage(img, 0, 0, 24, 24);
         const d = ctx.getImageData(0, 0, 24, 24).data;
         // Weight each pixel by its saturation, so the artwork's CHROMA decides
@@ -83,7 +104,7 @@ export default function ImmersiveMode({
         // mean lets a large muted background swamp a smaller vivid figure.
         let r = 0, g = 0, b = 0, w = 0;
         for (let i = 0; i < d.length; i += 4) {
-          const [pr, pg, pb] = [d[i], d[i + 1], d[i + 2]];
+          const [pr, pg, pb] = [d[i]!, d[i + 1]!, d[i + 2]!];
           const max = Math.max(pr, pg, pb);
           const min = Math.min(pr, pg, pb);
           // Saturation 0..1, then squared so near-grey pixels barely count.
@@ -94,7 +115,7 @@ export default function ImmersiveMode({
         // Fully grey artwork has no chroma to weight by — fall back to the mean.
         if (w === 0) {
           let sr = 0, sg = 0, sb = 0;
-          for (let i = 0; i < d.length; i += 4) { sr += d[i]; sg += d[i + 1]; sb += d[i + 2]; }
+          for (let i = 0; i < d.length; i += 4) { sr += d[i]!; sg += d[i + 1]!; sb += d[i + 2]!; }
           const n = d.length / 4;
           setBgColor({ r: Math.round(sr / n), g: Math.round(sg / n), b: Math.round(sb / n) });
           return;
@@ -121,7 +142,7 @@ export default function ImmersiveMode({
       // view flashed red for a moment on open and then settled into the cover's
       // colour. The accent also transitions, so the change reads as a settle
       // rather than a jump.
-      style={accent ? { '--immersive-accent': cssRgb(accent) } : undefined}
+      style={accent ? ({ '--immersive-accent': cssRgb(accent) } as CSSProperties) : undefined}
     >
       {/* Ambient background: blurred cover + dark tint + dominant-color glow */}
       <div className="immersive-bg">
@@ -165,11 +186,11 @@ export default function ImmersiveMode({
 
         {/* Zoom controls */}
         <div className="immersive-zoom">
-          <button className="immersive-zoom-btn" onClick={zoomOut} disabled={zoom <= ZOOM_STEPS[0]}>
+          <button className="immersive-zoom-btn" onClick={zoomOut} disabled={zoom <= ZOOM_STEPS[0]!}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
           </button>
           <span className="immersive-zoom-label mono">{fontSize}px</span>
-          <button className="immersive-zoom-btn" onClick={zoomIn} disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}>
+          <button className="immersive-zoom-btn" onClick={zoomIn} disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]!}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           </button>
         </div>

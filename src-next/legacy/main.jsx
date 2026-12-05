@@ -1,6 +1,6 @@
 import ReactDOM from 'react-dom/client';
 import App from '@/App.jsx';
-import EqWindow from '@/features/playback/ui/EqWindow.jsx';
+import EqWindow from '@/features/playback/ui/EqWindow';
 import ErrorBoundary from '@/app/ErrorBoundary';
 import OnboardingPage from '@/features/onboarding/ui/OnboardingPage.jsx';
 import { PlayerProvider } from '@/app/PlayerProvider';

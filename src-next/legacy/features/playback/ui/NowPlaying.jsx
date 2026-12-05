@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
 import WaveformVisualizer from '@/features/playback/ui/WaveformVisualizer.jsx';
 import LyricsDisplay from '@/features/lyrics/ui/LyricsDisplay';
-import ImmersiveMode from '@/features/playback/ui/ImmersiveMode.jsx';
+import ImmersiveMode from '@/features/playback/ui/ImmersiveMode';
 import CoverArt from '@/features/playback/ui/CoverArt';
 import { formatTime } from '@/utils/format';
 import { useCoverArt } from '@/features/lyrics/useCoverArt';
