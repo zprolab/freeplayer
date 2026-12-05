@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Track } from '@next/contract/models';
 import { playerReducer } from '@next/domain/player/machine';
 import type { PlayerEvent } from '@next/domain/player/machine';
 import { initialPlayerState, type PlayerState, type TrackRef } from '@next/domain/player/state';
