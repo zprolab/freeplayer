@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { usePlayer } from '@/shell/PlayerProvider';
-import { getPlaybackEngine } from '@/app/playback-engine';
-import { getQueueStore } from '@/app/queue';
+import { getBackbone } from '@/app/instance';
 import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';
 
@@ -14,8 +13,9 @@ import { KEYS } from '@/core/settings';
 // no longer depend on React — see that file for the reasoning.
 export function usePlayback() {
   const { state, dispatch, audioRef } = usePlayer();
-  const engine = getPlaybackEngine();
-  const queueStore = getQueueStore();
+  const backbone = getBackbone();
+  const { engine, controller } = backbone;
+  const queueStore = backbone.queue;
 
   // The reducer's playMode is UI state; the queue store is the navigation
   // authority, so keep it in sync (entering shuffle seeds the order there).
@@ -76,7 +76,7 @@ export function usePlayback() {
         // republishes the new one.
         dispatch({ type: 'SET_CURRENT_TRACK', payload: track });
         try {
-          await engine.play(track);
+          await controller.play(track as Parameters<typeof controller.play>[0]);
         } catch (err: any) {
           console.error('Playback failed:', err);
           // The engine could not start this track at all (rejected play, missing
@@ -102,12 +102,12 @@ export function usePlayback() {
     } catch (err) {
       console.error('Playback transition failed:', err);
     }
-  }, [engine, dispatch]);
+  }, [controller, dispatch]);
 
   const togglePlayPause = useCallback(() => {
     if (!engine.audio) return;
     if (!engine.paused) {
-      engine.pause();
+      controller.pause();
       return;
     }
     if (!engine.audio?.src) {
@@ -127,8 +127,8 @@ export function usePlayback() {
       playTrack(track);
       return;
     }
-    engine.resume();
-  }, [engine, state.tracks, state.currentTrack, state.playMode, dispatch, playTrack]);
+    controller.resume();
+  }, [engine, controller, state.tracks, state.currentTrack, state.playMode, dispatch, playTrack]);
 
   const handleNext = useCallback(() => {
     const { queue: uiQueue, playMode, currentTrack } = state;
@@ -171,20 +171,20 @@ export function usePlayback() {
   }, [state, dispatch, engine, playTrack]);
 
   const handleSeek = useCallback((time: number): void => {
-    engine.seek(time);
+    controller.seek(time);
     dispatch({ type: 'SET', payload: { currentTime: time } });
-  }, [engine, dispatch]);
+  }, [controller, dispatch]);
 
   const handleVolumeChange = useCallback((vol: number): void => {
     // Reject junk input before it reaches the engine gain node or the DB
     // (NaN would persist String(NaN) and poison the graph gain).
     if (!Number.isFinite(vol)) return;
     const v = Math.min(Math.max(vol, 0), 1);
-    engine.setVolume(v);
+    controller.setVolume(v);
     dispatch({ type: 'SET_VOLUME', payload: v });
     client.settings.set(KEYS.volume, String(v))
       .catch(() => {});
-  }, [engine, dispatch]);
+  }, [controller, dispatch]);
 
   const playTrackFromList = useCallback(async (track: any, trackList: any[]): Promise<void> => {
     queueStore.setMode(state.playMode);
@@ -203,43 +203,24 @@ export function usePlayback() {
   const playHandlersRef = useRef({ togglePlayPause, handleNext, handlePrev });
   playHandlersRef.current = { togglePlayPause, handleNext, handlePrev };
 
-  // Engine → reducer bridge.
+  // Transport state → reducer bridge. The Backbone player store is the
+  // authority (PlaybackController translates engine events into it); the
+  // reducer is the mirror the legacy UI still reads. Engine events that are not
+  // transport state keep direct handlers.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   useEffect(() => {
     engine.bind();
-    const unsubscribe = engine.subscribe((event) => {
+    const unsubscribeEngine = engine.subscribe((event) => {
       switch (event.type) {
-        case 'time':
-          dispatch({ type: 'SET', payload: { currentTime: event.position } });
-          break;
-        case 'duration':
-          dispatch({ type: 'SET', payload: { duration: event.duration } });
-          break;
-        case 'playing':
-          dispatch({ type: 'SET_IS_PLAYING', payload: event.value });
-          break;
         case 'ended':
           playHandlersRef.current.handleNext();
           break;
-        case 'failed': {
-          const failure = event.failure;
-          console.error('Audio error:', failure.code, failure.message || '', 'src:', failure.src);
-          client.diagnostics.log('playback', 'error', `Audio error: ${JSON.stringify(failure)}`);
-          // Decode failures / missing files used to stop at the console: the
-          // reducer stayed in "playing" and the progress bar kept moving. Now
-          // the error reaches the UI and playback state stops.
-          dispatch({
-            type: 'SET_PLAYBACK_ERROR',
-            payload: {
-              name: failure.code || 'PLAYBACK_ERROR',
-              message: failure.message || '',
-              src: failure.src || '',
-              trackId: failure.trackId ?? null,
-              trackTitle: failure.trackTitle ?? null,
-            },
-          });
-          dispatch({ type: 'SET_IS_PLAYING', payload: false });
+        case 'failed':
+          console.error('Audio error:', event.failure.code, event.failure.message || '', 'src:', event.failure.src);
+          client.diagnostics.log('playback', 'error', `Audio error: ${JSON.stringify(event.failure)}`);
           break;
-        }
         case 'element':
           // The engine replaced the element while recovering the output path.
           // Both the ref and the reducer carry it: the visualiser receives it as
@@ -259,13 +240,41 @@ export function usePlayback() {
           break;
       }
     });
-    return unsubscribe;
-  }, [engine, dispatch]);
+
+    const unsubscribePlayer = backbone.player.subscribe((player) => {
+      dispatch({ type: 'SET_IS_PLAYING', payload: player.status === 'playing' });
+      dispatch({ type: 'SET', payload: { currentTime: player.position, duration: player.duration } });
+      if (player.track !== null) {
+        // The store keeps a TrackRef (small); the UI shows the full row.
+        const full = stateRef.current.tracks.find((track: { id: number }) => track.id === player.track?.id) ?? player.track;
+        dispatch({ type: 'SET_CURRENT_TRACK', payload: full });
+      }
+      if (player.error !== null) {
+        dispatch({
+          type: 'SET_PLAYBACK_ERROR',
+          payload: {
+            name: player.error.code,
+            message: player.error.message,
+            src: '',
+            trackId: player.error.trackId,
+            trackTitle: player.track?.title ?? null,
+          },
+        });
+      } else {
+        dispatch({ type: 'SET_PLAYBACK_ERROR', payload: null });
+      }
+    });
+
+    return () => {
+      unsubscribeEngine();
+      unsubscribePlayer();
+    };
+  }, [backbone, engine, dispatch, audioRef]);
 
   // Volume is applied by the engine (element volume + graph gain node).
   useEffect(() => {
-    engine.setVolume(state.volume);
-  }, [state.volume, engine]);
+    controller.setVolume(state.volume);
+  }, [state.volume, controller]);
 
   // Unmount: report the open session, then let go of the listeners. The engine
   // itself survives a remount (StrictMode/HMR), so playback is not interrupted

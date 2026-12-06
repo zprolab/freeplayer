@@ -28,6 +28,15 @@ export interface BackboneOptions {
   client: BridgeClient;
   /** Injectable for tests; production uses the default Web Audio engine. */
   engine?: PlaybackEngine;
+  /** Injectable queue; production shares the UI's process-lifetime QueueStore. */
+  queue?: QueueStore;
+  /**
+   * UI-owned push channels: when false the facade does not subscribe to the
+   * native bridge (the UI still owns media keys/Now Playing during migration).
+   */
+  ownPushSubscription?: boolean;
+  /** Auto-advance on engine 'ended'; the UI owns transport during migration. */
+  autoAdvance?: boolean;
 }
 
 export interface BackboneSnapshot {
@@ -53,7 +62,7 @@ export class Backbone {
   readonly client: BridgeClient;
   readonly engine: PlaybackEngine;
   readonly player: Store<PlayerState, PlayerEvent>;
-  readonly queue = new QueueStore();
+  readonly queue: QueueStore;
   readonly settings: SettingsStore;
   readonly library: LibraryStore;
   readonly playlists: PlaylistStore;
@@ -61,7 +70,7 @@ export class Backbone {
   readonly stats: StatsService;
   readonly eq: EqStore;
 
-  private readonly controller: PlaybackController;
+  readonly controller: PlaybackController;
   private readonly pushHandlers: BridgeEventHandlers;
   private readonly unsubscribePush: () => void;
   private readonly unsubscribeEnded: () => void;
@@ -71,6 +80,7 @@ export class Backbone {
   constructor(options: BackboneOptions) {
     this.client = options.client;
     this.engine = options.engine ?? new PlaybackEngine();
+    this.queue = options.queue ?? new QueueStore();
     this.player = createStore(playerReducer, initialPlayerState);
     this.settings = new SettingsStore(this.client);
     this.library = new LibraryStore(this.client);
@@ -87,10 +97,12 @@ export class Backbone {
     this.controller = new PlaybackController({
       engine: this.engine,
       store: this.player,
-      subscribePush: (handlers) => {
-        Object.assign(this.pushHandlers, handlers);
-        return () => {};
-      },
+      subscribePush: options.ownPushSubscription === false
+        ? undefined
+        : (handlers) => {
+            Object.assign(this.pushHandlers, handlers);
+            return () => {};
+          },
       reportPlaybackState: async (isPlaying) => {
         await this.client.invoke('sendPlaybackState', isPlaying);
       },
@@ -100,15 +112,17 @@ export class Backbone {
         console.warn(`[backbone] audio output ${kind}: ${reason}`);
       },
     });
-    this.unsubscribePush = this.client.subscribe(this.pushHandlers);
+    this.unsubscribePush = options.ownPushSubscription === false ? () => {} : this.client.subscribe(this.pushHandlers);
     this.unsubscribeEq = this.eq.subscribe(() => {
       const snapshot = this.eq.snapshot;
       this.engine.applyEq(snapshot.gains, snapshot.enabled);
     });
     // Auto-advance lives in the backbone: the queue owns "what is next".
-    this.unsubscribeEnded = this.engine.subscribe((event) => {
-      if (event.type === 'ended') this.next();
-    });
+    this.unsubscribeEnded = options.autoAdvance === false
+      ? () => {}
+      : this.engine.subscribe((event) => {
+          if (event.type === 'ended') this.next();
+        });
   }
 
   async start(): Promise<BackboneSnapshot> {

@@ -51,6 +51,10 @@ normalisation.
       (every RPC), queue/loudness/EQ math, settings keys/defaults, media URL
       construction and the audio graph (the UI `AudioEngine` is now an adapter
       over `domain/playback/graph.ts`). The UI keeps its 1:1 DOM.
+- [x] The Backbone facade is the production transport: `app/instance.ts` creates the
+      process-lifetime `Backbone` (shared engine + QueueStore), `usePlayback`
+      commands go through its `PlaybackController`, and the legacy reducer
+      mirrors `Backbone.player` state.
 - [x] Playback queue: navigation (next/prev/shuffle/repeat) is the backbone
       `domain/playback/queue-store.ts`; `usePlayback` mirrors its snapshot into
       the UI reducer instead of computing indices itself.

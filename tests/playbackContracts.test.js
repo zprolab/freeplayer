@@ -76,9 +76,9 @@ describe('production playback engine', () => {
 
   it('emits exactly the events the UI adapter subscribes to', () => {
     const adapter = readFileSync(join(root, 'features/playback/usePlayback.ts'), 'utf8');
-    const subscribeBlock = adapter.slice(adapter.indexOf('engine.subscribe('));
-    const body = subscribeBlock.slice(0, subscribeBlock.indexOf('return unsubscribe'));
-    const handled = new Set([...body.matchAll(/case '([a-z]+)':/g)].map((m) => m[1]));
+    const startIdx = adapter.indexOf('engine.subscribe(');
+    const subscribeBlock = adapter.slice(startIdx, adapter.indexOf('const unsubscribePlayer', startIdx));
+    const handled = new Set([...subscribeBlock.matchAll(/case '([a-z]+)':/g)].map((m) => m[1]));
     expect(handled.size, 'the adapter must switch on at least one event').toBeGreaterThan(0);
 
     // The event union in the domain engine is the source of truth for what can

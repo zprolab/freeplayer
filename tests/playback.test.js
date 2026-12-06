@@ -180,8 +180,8 @@ import { audioEngine } from '@/features/playback/audio';
 import { usePlayback } from '@/features/playback/usePlayback';
 import { PlaybackEngine } from '@/domain/playback/engine';
 import { createFakeAudioElement, createFakeGraph } from '@/domain/playback/test-doubles';
-import { __setPlaybackEngineForTests } from '@/app/playback-engine';
-import { __setQueueStoreForTests } from '@/app/queue';
+import { Backbone } from '@/app/backbone';
+import { __setBackboneForTests } from '@/app/instance';
 import { QueueStore } from '@/domain/playback/queue-store';
 
 function reset() {
@@ -228,8 +228,14 @@ function mount(overrides = {}) {
     playEnd: async (snapshot) => (window.freeplayer?.playEnd ? window.freeplayer.playEnd(snapshot) : null),
   };
   engine = new PlaybackEngine({ createElement: () => audio, bridge, graph: graph.graph });
-  __setPlaybackEngineForTests(engine);
-  __setQueueStoreForTests(new QueueStore());
+  const backbone = new Backbone({
+    client: { invoke: vi.fn(async () => null), subscribe: vi.fn(() => () => {}), available: false },
+    engine,
+    queue: new QueueStore(),
+    ownPushSubscription: false,
+    autoAdvance: false,
+  });
+  __setBackboneForTests(backbone);
   handlers = usePlayback();
   return { audio, dispatch: player.dispatch, player, engine, graph };
 }
