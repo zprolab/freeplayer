@@ -7,9 +7,9 @@ the same injected `window.freeplayer` bridge contract as before.
 The tree began as a clean-room rewrite and then absorbed the legacy UI **1:1**:
 the DOM, class names and stylesheets are the accumulated design, intentionally
 unchanged. What changed underneath is the language and the seams: all
-application code is TypeScript (`tsc --strict`, no `.js`/`.jsx` under
-`web/`), the bridge has one typed owner, and the pure playback/domain logic
-has a typed backbone with its own tests.
+application code is TypeScript (`tsc --strict`, no `.js`/`.jsx` under `web/`
+and no explicit `any`), the bridge has one typed owner, and the playback,
+stores and app bootstrap run through the typed backbone.
 
 ## Layout
 
@@ -22,8 +22,10 @@ core/                data seam used by the UI: typed bridge facade (client.ts),
                      settings keys/defaults + plugin-settings codec, onboarding steps
 bridge/ contract/    typed C-ABI client (timeouts/errors/push events/FakeBridge) and
                      the 60-method contract + runtime guards (parity-tested vs fp-shim.js)
-domain/ app/         typed backbone: playback engine/controller/queue, EQ/loudness,
-                     library/playlists/settings/import/stats stores, Backbone facade
+domain/ app/         typed backbone: player store/controller, playback engine/queue,
+                     EQ/loudness, library/playlists/settings/import/stats stores;
+                     app/ = composition root (Backbone facade, process singleton,
+                     playback engine + queue wiring)
 ui/                  design-system components, shell icons, tokens
 plugins/             plugin runtime (manifest/permissions/registry/loader/sandbox/api),
                      built-in plugins, metadata registry
@@ -31,10 +33,10 @@ utils/ shared/       pure helpers (formatting, waveform/spectrogram, etc.)
 styles/              design tokens + stylesheets (byte-for-byte from the legacy UI)
 ```
 
-Dependency direction: `features/shell → core/domain → bridge/contract → shared`.
-Only `core/client.ts` (and the typed `bridge/` client it wraps) touches
-`window.freeplayer`; only `bridge/` owns transport timeouts and error
-normalisation.
+Dependency direction: `features/shell → app/backbone (domain stores + playback)
+→ bridge/contract → shared`; `core/client.ts` is the remaining compatibility
+seam for a few edge calls and owns the shared settings cache. Only that seam
+(and the `bridge/` client it wraps) touches `window.freeplayer`.
 
 ## Status
 
@@ -65,21 +67,31 @@ normalisation.
       `domain/playback/engine.ts` through `app/playback-engine.ts`, shares one
       audio graph with the visualiser/EQ seam, and the behaviour suite now
       exercises that production path.
-- [ ] Remaining backbone wiring (next phase, no UI change): library/playlist/
-      import/stats stores are still driven by the UI-side hooks;
-      `domain/*/store.ts` is in place and tested. Then split the god modules
-      (App/WaveformVisualizer/PluginPage/Settings).
+- [x] Stores control transfer: settings go through `SettingsStore` (per-key
+      cache, raw-value writes preserved); playlists use `PlaylistStore`;
+      library loads through `LibraryStore` with the host query params; import
+      and stats use `ImportService`/`StatsService`.
+- [x] `Backbone.start()` is the startup load: settings/library/playlists/EQ
+      load once, persisted volume/play mode apply, the queue seeds, and the
+      reducer mirrors the snapshot.
+- [x] Reducer is UI-only: dead transport actions removed; `PlayerProvider`
+      derives transport from `Backbone.player` and errors clear via the
+      controller.
+- [x] God modules split: App 712→239, WaveformVisualizer 864→54 (+ focused
+      `ui/waveform/*`), PluginPage 590→290 (+ per-dialog/card components),
+      Settings 583→181 (+ `ui/settings/*` sections).
 
 ## Verification
 
 ```bash
-pnpm typecheck:web   # strict TS over web/
-pnpm test             # behaviour suite (601 tests)
-pnpm test:web        # backbone/domain tests
-pnpm lint
+pnpm typecheck        # strict TS over web/ AND tests/
+pnpm test             # behaviour suite (601 tests, TypeScript)
+pnpm test:web         # backbone/domain tests (141)
+pnpm lint             # eslint + oxlint (no explicit any) + zero-any budget
 pnpm build            # dist/
-pnpm smoke:headless   # real core + Chrome, screenshots build/smoke-headless.png
+pnpm smoke:headless   # real core + Chrome, screenshot build/smoke-headless.png
 ```
 
-The smoke image hash is the parity gate: the migrated UI produces the same
-pixels as the pre-migration build (`14455632…d217235` for the standard fixture).
+The smoke screenshot is the parity gate: layout/colour are unchanged from the
+pre-migration build. The only pixel delta observed since is the date text the
+page renders (system date), not styling or structure.
