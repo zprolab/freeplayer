@@ -141,11 +141,19 @@ function validatorsSource() {
     if (expr.endsWith('[]')) {
       const item = expr.slice(0, -2);
       validators.push(`  ${method}: (value, method = '${method}') => readArray(value, method, 'result').map((entry) => parse${item}(entry, method)),`);
+    } else if (expr === 'string | null') {
+      validators.push(`  ${method}: (value, method = '${method}') => readStringOrNull(value, method, 'result'),`);
+    } else if (expr === 'number | null') {
+      validators.push(`  ${method}: (value, method = '${method}') => readNumberOrNull(value, method, 'result'),`);
     } else if (expr.endsWith('| null')) {
       const item = expr.slice(0, -'| null'.length).trim();
       validators.push(`  ${method}: (value, method = '${method}') => (value === null ? null : parse${item}(value, method)),`);
     } else if (expr === 'number') {
       validators.push(`  ${method}: (value, method = '${method}') => readNumber(value, method, 'result'),`);
+    } else if (expr === 'boolean') {
+      validators.push(`  ${method}: (value, method = '${method}') => readBoolean(value, method, 'result'),`);
+    } else if (expr === 'string') {
+      validators.push(`  ${method}: (value, method = '${method}') => readString(value, method, 'result'),`);
     } else {
       validators.push(`  ${method}: (value, method = '${method}') => parse${expr}(value, method),`);
     }

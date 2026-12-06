@@ -12,16 +12,12 @@ import type {
   EqState,
   ImportRequest,
   LoginItemSettings,
-  LoudnessStatus,
   PlayEndInput,
-  PlatformId,
   PlaylistId,
   PluginManifest,
   QueryStatsInput,
   SettingWrite,
-  SetupState,
   StatsMetric,
-  Track,
   TrackId,
   TrackUpdate,
 } from './models';
@@ -158,7 +154,7 @@ export interface MethodResults {
   scanDirectory: GeneratedMethodResults['scanDirectory'];
   importFiles: GeneratedMethodResults['importFiles'];
   getTracks: GeneratedMethodResults['getTracks'];
-  getTrack: Track | null;
+  getTrack: GeneratedMethodResults['getTrack'];
   updateTrack: boolean;
   deleteTrack: boolean;
   getTrackCount: GeneratedMethodResults['getTrackCount'];
@@ -167,16 +163,16 @@ export interface MethodResults {
   httpGetBase64: string | null;
   playStart: number | boolean;
   playEnd: boolean;
-  getPlayHistory: unknown[];
+  getPlayHistory: GeneratedMethodResults['getPlayHistory'];
   getStats: GeneratedMethodResults['getStats'];
   queryStats: unknown;
-  loudnessStatus: LoudnessStatus;
+  loudnessStatus: GeneratedMethodResults['loudnessStatus'];
   analyzeLoudness: unknown;
-  getCover: string | null;
+  getCover: GeneratedMethodResults['getCover'];
   getSetting: GeneratedMethodResults['getSetting'];
-  setSetting: boolean;
-  getPlatform: PlatformId;
-  isSetup: SetupState;
+  setSetting: GeneratedMethodResults['setSetting'];
+  getPlatform: GeneratedMethodResults['getPlatform'];
+  isSetup: GeneratedMethodResults['isSetup'];
   selectLibraryDir: string | null;
   resetDatabase: boolean;
   createPlaylist: number;

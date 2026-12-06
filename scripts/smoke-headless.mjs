@@ -753,17 +753,26 @@ async function main() {
         const fp = window.freeplayer;
         const playlists = await fp.getPlaylists();
         const playlistId = playlists.length > 0 ? playlists[0].id : null;
+        const tracks = await fp.getTracks({ search: '', sortBy: 'imported_at', sortDir: 'DESC' });
+        const first = tracks[0] ?? null;
         return {
           getStats: await fp.getStats('plays'),
           getSetting: await fp.getSetting('volume'),
+          setSetting: await fp.setSetting({ key: 'volume', value: '0.42' }),
           getTrackCount: await fp.getTrackCount(),
           getTotalDuration: await fp.getTotalDuration(),
-          getTracks: await fp.getTracks({ search: '', sortBy: 'imported_at', sortDir: 'DESC' }),
+          getTracks: tracks,
+          getTrack: first === null ? null : await fp.getTrack(first.id),
           getPlaylists: playlists,
           getPlaylistTracks: playlistId === null ? [] : await fp.getPlaylistTracks(playlistId),
           getEqState: await fp.getEqState(),
           scanDirectory: await fp.scanDirectory(${JSON.stringify(sourceDir)}),
           importFiles: await fp.importFiles({ files: [] }),
+          isSetup: await fp.isSetup(),
+          getPlatform: await fp.getPlatform(),
+          getPlayHistory: await fp.getPlayHistory(30),
+          loudnessStatus: await fp.loudnessStatus(),
+          getCover: await fp.getCover(first === null ? '' : (first.cover_path ?? '')),
         };
       })()`);
       for (const [method, expr] of Object.entries(contract.methods)) {

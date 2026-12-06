@@ -120,6 +120,38 @@
         "gains": "number[]",
         "preset": "string|null?"
       }
+    },
+    "SetupState": {
+      "type": "object",
+      "properties": {
+        "setup": "boolean",
+        "libraryDir": "string|null"
+      }
+    },
+    "HistoryRow": {
+      "type": "object",
+      "properties": {
+        "id": "number",
+        "track_id": "number",
+        "started_at": "string",
+        "ended_at": "string|null",
+        "duration_seconds": "number",
+        "play_percentage": "number",
+        "title": "string",
+        "artist": "string",
+        "album": "string",
+        "file_path": "string",
+        "cover_path": "string|null"
+      }
+    },
+    "LoudnessStatus": {
+      "type": "object",
+      "properties": {
+        "total": "number",
+        "measured": "number",
+        "pending": "number",
+        "failed": "number"
+      }
     }
   },
   "methods": {
@@ -132,6 +164,13 @@
     "getEqState": "EqState | null",
     "getSetting": "SettingValue",
     "getTrackCount": "number",
-    "getTotalDuration": "number"
+    "getTotalDuration": "number",
+    "getTrack": "Track | null",
+    "isSetup": "SetupState",
+    "getPlatform": "string",
+    "getPlayHistory": "HistoryRow[]",
+    "loudnessStatus": "LoudnessStatus",
+    "getCover": "string | null",
+    "setSetting": "boolean"
   }
 }

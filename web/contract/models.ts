@@ -101,6 +101,22 @@ export interface ScanResult {
 
 export type StatsMetric = 'tracks' | 'playlists' | 'history' | 'duration' | (string & {});
 
+/** One play_history row joined with the track columns the history view renders
+ *  (core/src/library/history_stats.cpp getPlayHistory). */
+export interface HistoryRow {
+  id: number;
+  track_id: number;
+  started_at: string;
+  ended_at: string | null;
+  duration_seconds: number;
+  play_percentage: number;
+  title: string;
+  artist: string;
+  album: string;
+  file_path: string;
+  cover_path: string | null;
+}
+
 /** Rows of the host's built-in stats query (core/src/library/history_stats.cpp). */
 export interface StatsTrackRow {
   id: number;

@@ -2,7 +2,10 @@
   "version": 1,
   "description": "Single source of truth for the web/native wire shapes. Change this file and run `pnpm contract:generate`; CI runs `--check` so generated code can never drift.",
   "schemas": {
-    "SettingValue": { "type": "scalar", "scalar": "SettingValue" },
+    "SettingValue": {
+      "type": "scalar",
+      "scalar": "SettingValue"
+    },
     "ScanResult": {
       "type": "object",
       "properties": {
@@ -12,7 +15,10 @@
     },
     "ImportFailure": {
       "type": "object",
-      "properties": { "file": "string", "error": "string" }
+      "properties": {
+        "file": "string",
+        "error": "string"
+      }
     },
     "ImportResult": {
       "type": "object",
@@ -43,7 +49,11 @@
     },
     "StatsDailyRow": {
       "type": "object",
-      "properties": { "date": "string", "total_time": "number", "plays": "number" }
+      "properties": {
+        "date": "string",
+        "total_time": "number",
+        "plays": "number"
+      }
     },
     "StatsSummary": {
       "type": "object",
@@ -106,7 +116,43 @@
     },
     "EqState": {
       "type": "object",
-      "properties": { "enabled": "boolean", "gains": "number[]", "preset": "string|null?" }
+      "properties": {
+        "enabled": "boolean",
+        "gains": "number[]",
+        "preset": "string|null?"
+      }
+    },
+    "SetupState": {
+      "type": "object",
+      "properties": {
+        "setup": "boolean",
+        "libraryDir": "string|null"
+      }
+    },
+    "HistoryRow": {
+      "type": "object",
+      "properties": {
+        "id": "number",
+        "track_id": "number",
+        "started_at": "string",
+        "ended_at": "string|null",
+        "duration_seconds": "number",
+        "play_percentage": "number",
+        "title": "string",
+        "artist": "string",
+        "album": "string",
+        "file_path": "string",
+        "cover_path": "string|null"
+      }
+    },
+    "LoudnessStatus": {
+      "type": "object",
+      "properties": {
+        "total": "number",
+        "measured": "number",
+        "pending": "number",
+        "failed": "number"
+      }
     }
   },
   "methods": {
@@ -119,6 +165,13 @@
     "getEqState": "EqState | null",
     "getSetting": "SettingValue",
     "getTrackCount": "number",
-    "getTotalDuration": "number"
+    "getTotalDuration": "number",
+    "getTrack": "Track | null",
+    "isSetup": "SetupState",
+    "getPlatform": "string",
+    "getPlayHistory": "HistoryRow[]",
+    "loudnessStatus": "LoudnessStatus",
+    "getCover": "string | null",
+    "setSetting": "boolean"
   }
 }

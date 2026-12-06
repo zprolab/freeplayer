@@ -32,13 +32,19 @@ describe('contract manifest generation', () => {
         ? ['/src']
         : method === 'importFiles'
           ? [{ files: ['/src/a.wav'] }]
-          : method === 'getSetting'
-            ? ['volume']
-            : method === 'getPlaylistTracks' || method === 'getTrack'
-              ? [1]
-              : method === 'getStats'
-                ? ['plays']
-                : [];
+          : method === 'setSetting'
+            ? [{ key: 'volume', value: '0.42' }]
+            : method === 'getSetting'
+              ? ['volume']
+              : method === 'getPlaylistTracks' || method === 'getTrack'
+                ? [1]
+                : method === 'getStats'
+                  ? ['plays']
+                  : method === 'getPlayHistory'
+                    ? [30]
+                    : method === 'getCover'
+                      ? ['']
+                      : [];
       type Invoke = (this: BridgeClient, name: string, ...callArgs: unknown[]) => Promise<unknown>;
       const reply = await (client.invoke as unknown as Invoke).call(client, method, ...args);
       expect(() => validate(reply, method), method).not.toThrow();
