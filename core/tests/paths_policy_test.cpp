@@ -353,18 +353,26 @@ FP_TEST(paths_canonicalize_posix_resolves_symlinks) {
 
 FP_TEST(paths_canonicalize_posix_missing_tail_stays_lexical) {
   TempDir root("canon_missing");
+  // The existing prefix (the temp root) may itself be reached through a
+  // symlink: macOS keeps temp dirs under /var -> /private/var, and POSIX CI
+  // containers sometimes export a symlinked TMPDIR. canonicalize() resolves the
+  // longest existing prefix with realpath() and re-appends the lexical tail, so
+  // the expectation must start from the canonical root, not the spelling the
+  // fixture was created with.
   const std::string canonicalRoot = fp::paths::canonicalizePosix(root.path);
   const std::string missing = join(root.path, "new/deeper/file.mp3");
-  // A non-existent tail is normalised lexically by std::filesystem, whose
-  // output spelling is platform-native.
-  const std::string expectedMissing =
-      (fs::path(root.path) / "new/deeper/file.mp3").lexically_normal().string();
-  FP_CHECK_EQ(fp::paths::canonicalizePosix(missing), expectedMissing);
+  fs::path expectedMissing(canonicalRoot);
+  expectedMissing /= "new/deeper/file.mp3";
+  expectedMissing.make_preferred();
+  FP_CHECK_EQ(fp::paths::canonicalizePosix(missing),
+              expectedMissing.lexically_normal().string());
   // Nothing exists under a unique name: the lexical normal form is returned.
   const std::string nothing = join(root.path, "fp-definitely-missing/a/../b");
-  const std::string expected =
-      fs::path(nothing).lexically_normal().string();
-  FP_CHECK_EQ(fp::paths::canonicalizePosix(nothing), expected);
+  fs::path expectedNothing(canonicalRoot);
+  expectedNothing /= "fp-definitely-missing/a/../b";
+  expectedNothing.make_preferred();
+  FP_CHECK_EQ(fp::paths::canonicalizePosix(nothing),
+              expectedNothing.lexically_normal().string());
 }
 
 FP_TEST(paths_policy_windows_style_with_injected_canonicalizer) {
