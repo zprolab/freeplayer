@@ -18,7 +18,7 @@ import { usePlaylists } from '@/features/playlists/usePlaylists';
 import { useAutoMeta } from '@/features/metadata/useAutoMeta';
 import { useVisualizerQuality } from '@/features/preferences/useVisualizerQuality';
 import { audioEngine } from '@/features/playback/audio';
-import { getPlaybackEngine } from '@/features/playback/engine';
+import { getPlaybackEngine } from '@/app/playback-engine';
 import { useDynamicVolume } from '@/features/playback/useDynamicVolume';
 import { createRegistry } from '@/plugins/registry';
 import { createMetadataRegistry } from '@/plugins/metadataRegistry';

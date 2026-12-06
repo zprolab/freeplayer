@@ -13,6 +13,11 @@ import { ANALYSIS_FFT_SIZE, FFT_SIZES, type FftSize } from '@/domain/playback/gr
 type StateListener = (state: string) => void;
 
 export class AudioEngine {
+  // The underlying graph instance exists from construction (no AudioContext is
+  // created until connect(), so this stays within the "no eager context" rule).
+  // The playback engine receives this same graph, so the visualiser and the
+  // transport observe one analyser/EQ chain instead of two parallel graphs.
+  private readonly graphInstance: AudioGraph;
   private graph: AudioGraph | null = null;
   private pendingFftSize: number = ANALYSIS_FFT_SIZE;
   private readonly fftListeners = new Set<(size: number) => void>();
@@ -27,6 +32,16 @@ export class AudioEngine {
   private pendingEqEnabled = true;
 
   constructor() {
+    this.graphInstance = new AudioGraph({
+      fftSize: this.pendingFftSize,
+      createContext: () => {
+        const ctor =
+          (window as unknown as { AudioContext?: new () => AudioContext }).AudioContext ??
+          (window as unknown as { webkitAudioContext?: new () => AudioContext }).webkitAudioContext;
+        if (ctor === undefined) throw new Error('Web Audio API unavailable in this environment');
+        return new ctor() as unknown as never;
+      },
+    });
     if (typeof document !== 'undefined') {
       document.addEventListener('pointerdown', this._unlock);
       document.addEventListener('keydown', this._unlock);
@@ -39,18 +54,7 @@ export class AudioEngine {
 
   private ensureGraph(): AudioGraph {
     if (this.graph === null) {
-      this.graph = new AudioGraph({
-        fftSize: this.pendingFftSize,
-        // The legacy engine constructed the context from the window's
-        // constructor; keep that (jsdom/old-WebKit hosts expose it on window).
-        createContext: () => {
-          const ctor =
-            (window as unknown as { AudioContext?: new () => AudioContext }).AudioContext ??
-            (window as unknown as { webkitAudioContext?: new () => AudioContext }).webkitAudioContext;
-          if (ctor === undefined) throw new Error('Web Audio API unavailable in this environment');
-          return new ctor() as unknown as never;
-        },
-      });
+      this.graph = this.graphInstance;
       this.attachStateWatcher();
       if (this.pendingVolume !== 1) this.graph.setVolume(this.pendingVolume);
       if (this.pendingGainDb !== 0) this.graph.setGainDb(this.pendingGainDb);
@@ -74,6 +78,11 @@ export class AudioEngine {
   }
 
   // ── graph surface (read-only for the UI) ────────────────────────────────
+  /** The graph shared with the playback engine (analyser/EQ authority). */
+  get graphRef(): AudioGraph {
+    return this.graphInstance;
+  }
+
   get ctx(): AudioContext | null {
     return (this.graph?.context ?? null) as AudioContext | null;
   }

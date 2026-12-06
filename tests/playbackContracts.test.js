@@ -19,7 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { PlaybackEngine, mediaSrcFor } from '@/features/playback/engine';
+import { mediaSrcFor } from '@/domain/playback/engine';
 import { AudioEngine } from '@/features/playback/audio';
 
 const root = join(__dirname, '..', 'web');
@@ -59,68 +59,35 @@ function membersUsedOn(receiver, { exclude = [] } = {}) {
   return used;
 }
 
-describe('PlaybackEngine contract', () => {
-  // Derived from EVERY production file that touches `engine`. Computed inside the
-  // assertion, not at module load: a snapshot taken at import time would not
-  // reflect the file as it is when the test runs, which is the whole point.
-  // (engine.js defines the members, so its own `this.x` is not a consumer use.)
-  const exclude = ['playback/engine.ts'];
-
-  it('is the only place the engine is constructed from', () => {
-    // A second `new PlaybackEngine()` elsewhere would mean two transports over
-    // one audio element — the exact class of bug the singleton prevents.
+describe('production playback engine', () => {
+  // The shipping engine is the typed backbone implementation
+  // (domain/playback/engine.ts), created once in app/playback-engine.ts. A
+  // second construction site anywhere else would mean two transports over one
+  // media element — the exact class of bug the process-lifetime singleton
+  // prevents. The old UI-side engine (features/playback/engine.ts) is gone.
+  it('is constructed in exactly one place', () => {
     const constructions = walk(root)
       .filter((f) => !outOfScope(f))
-      .filter((f) => !f.endsWith('features/playback/engine.ts'))
+      .filter((f) => !f.endsWith('.test.ts') && !f.endsWith('.test.tsx'))
       .filter((f) => /new PlaybackEngine\(/.test(readFileSync(f, 'utf8')))
       .map((f) => f.replace(`${root}/`, ''));
-    expect(constructions).toEqual([]);
+    expect(constructions).toEqual(['app/playback-engine.ts']);
   });
 
-  it('exposes every member the adapter actually uses', () => {
-    const used = membersUsedOn('engine', { exclude });
-    expect(used.size, 'no consumer found — the scan is broken').toBeGreaterThan(0);
-    const real = new PlaybackEngine({ audio: null, bridge: null });
-    const missing = [...used].filter((name) => {
-      // Methods live on the prototype; state is assigned in the constructor.
-      return !(name in real) && typeof real[name] === 'undefined';
-    });
-    expect(missing, `consumers use ${missing.join(', ')} but the engine lacks them`).toEqual([]);
-  });
-
-  it('treats audio and bridge as assignable — the adapter injects them', () => {
-    // `engine.audio = audioRef.current` and `engine.bridge = window.freeplayer`
-    // run on every mount, so a replacement must accept both as assignable
-    // properties rather than constructor-only options.
-    const real = new PlaybackEngine({ audio: null, bridge: null });
-    const el = { play: () => {}, pause: () => {} };
-    real.audio = el;
-    real.bridge = { logDiagnostic: () => {} };
-    expect(real.audio).toBe(el);
-    expect(real.bridge).toBeTruthy();
-  });
-
-  it('emits exactly the events the adapter subscribes to', () => {
+  it('emits exactly the events the UI adapter subscribes to', () => {
     const adapter = readFileSync(join(root, 'features/playback/usePlayback.ts'), 'utf8');
-    // Only the switch INSIDE engine.subscribe(...) — the same file also switches
-    // on native bridge actions (playpause/next/previous), which are push
-    // messages from the tray and media keys, not engine events.
     const subscribeBlock = adapter.slice(adapter.indexOf('engine.subscribe('));
     const body = subscribeBlock.slice(0, subscribeBlock.indexOf('return unsubscribe'));
     const handled = new Set([...body.matchAll(/case '([a-z]+)':/g)].map((m) => m[1]));
     expect(handled.size, 'the adapter must switch on at least one event').toBeGreaterThan(0);
 
-    const engineSrc = readFileSync(join(root, 'features/playback/engine.ts'), 'utf8');
-    const emitted = new Set([...engineSrc.matchAll(/_emit\('([a-z]+)'/g)].map((m) => m[1]));
+    // The event union in the domain engine is the source of truth for what can
+    // ever be emitted; a handled-but-never-emitted event is dead adapter code.
+    const engineSrc = readFileSync(join(root, 'domain/playback/engine.ts'), 'utf8');
+    const union = engineSrc.slice(engineSrc.indexOf('export type PlaybackEvent'), engineSrc.indexOf('export interface PlaySessionSnapshot'));
+    const emitted = new Set([...union.matchAll(/type: '([a-z]+)'/g)].map((m) => m[1]));
     const unhandled = [...handled].filter((e) => !emitted.has(e));
     expect(unhandled, `adapter handles ${unhandled.join(', ')} which the engine never emits`).toEqual([]);
-  });
-
-  it('reports transport state the adapter reads directly', () => {
-    const real = new PlaybackEngine({ audio: null, bridge: null });
-    // Read as `engine.paused` and `engine.currentTime` in the adapter.
-    expect(typeof real.paused).toBe('boolean');
-    expect(typeof real.currentTime).toBe('number');
   });
 });
 

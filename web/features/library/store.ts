@@ -1,6 +1,6 @@
 // Library data logic — the non-React half of the library feature.
 //
-// Same split as features/playback/engine.js: the module that owns fetching and
+// Same split as the playback engine: the module that owns fetching and
 // ordering knows nothing about React, and the hook on top of it is a thin
 // adapter. What lives here is the part that was previously spread across
 // src/App.jsx (a client-side reimplementation of the database's sort) and

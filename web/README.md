@@ -51,16 +51,20 @@ normalisation.
       (every RPC), queue/loudness/EQ math, settings keys/defaults, media URL
       construction and the audio graph (the UI `AudioEngine` is now an adapter
       over `domain/playback/graph.ts`). The UI keeps its 1:1 DOM.
-- [ ] Remaining backbone wiring (next phase, no UI change): the playback engine
-      and the library/playlist/import/stats stores are still driven by the
-      UI-side hooks; `domain/playback/engine.ts` (and controller) and
-      `domain/library/store.ts` are in place and tested.
+- [x] Playback transport: the legacy 700-line UI engine is gone. The UI drives
+      `domain/playback/engine.ts` through `app/playback-engine.ts`, shares one
+      audio graph with the visualiser/EQ seam, and the behaviour suite now
+      exercises that production path.
+- [ ] Remaining backbone wiring (next phase, no UI change): library/playlist/
+      import/stats stores are still driven by the UI-side hooks;
+      `domain/*/store.ts` is in place and tested. Then split the god modules
+      (App/WaveformVisualizer/PluginPage/Settings).
 
 ## Verification
 
 ```bash
 pnpm typecheck:web   # strict TS over web/
-pnpm test             # legacy behaviour suite (610 tests)
+pnpm test             # behaviour suite (601 tests)
 pnpm test:web        # backbone/domain tests
 pnpm lint
 pnpm build            # dist/

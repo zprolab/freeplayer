@@ -1,5 +1,5 @@
 import { createContext, useContext, useReducer, useRef, type Dispatch, type MutableRefObject, type ReactNode } from 'react';
-import { getPlaybackEngine } from '@/features/playback/engine';
+import { getPlaybackEngine } from '@/app/playback-engine';
 
 // The shell's UI state is intentionally loosely typed during the legacy→TS
 // migration: every consumer is still a JS module, and the state shape is being

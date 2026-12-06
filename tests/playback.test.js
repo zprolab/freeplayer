@@ -178,7 +178,9 @@ vi.mock('@/features/playback/audio', () => ({
 import { usePlayer } from '@/shell/PlayerProvider';
 import { audioEngine } from '@/features/playback/audio';
 import { usePlayback } from '@/features/playback/usePlayback';
-import { PlaybackEngine, __setPlaybackEngineForTests } from '@/features/playback/engine';
+import { PlaybackEngine } from '@/domain/playback/engine';
+import { createFakeAudioElement, createFakeGraph } from '@/domain/playback/test-doubles';
+import { __setPlaybackEngineForTests } from '@/app/playback-engine';
 
 function reset() {
   hookState.effects = [];
@@ -194,13 +196,11 @@ function reset() {
 }
 
 function makeAudio() {
-  const audio = {
-    src: '', volume: 1, currentTime: 0, duration: 100, paused: true, error: null,
-    play: vi.fn(async () => {}),
-    pause: vi.fn(() => { audio.paused = true; }),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  };
+  const handle = createFakeAudioElement();
+  const audio = handle.element;
+  audio.duration = 100;
+  const play = audio.play.bind(audio);
+  audio.play = vi.fn(() => play());
   return audio;
 }
 
@@ -220,10 +220,15 @@ function mount(overrides = {}) {
   usePlayer.mockReturnValue(player);
   // A fresh engine per mount: the real one is a process-lifetime singleton, so
   // sharing it across tests would leak session and event-listener state.
-  engine = new PlaybackEngine({ audio });
+  const graph = createFakeGraph();
+  const bridge = {
+    playStart: async (id) => (window.freeplayer?.playStart ? window.freeplayer.playStart(id) : null),
+    playEnd: async (snapshot) => (window.freeplayer?.playEnd ? window.freeplayer.playEnd(snapshot) : null),
+  };
+  engine = new PlaybackEngine({ createElement: () => audio, bridge, graph: graph.graph });
   __setPlaybackEngineForTests(engine);
   handlers = usePlayback();
-  return { audio, dispatch: player.dispatch, player, engine };
+  return { audio, dispatch: player.dispatch, player, engine, graph };
 }
 
 async function flush(times = 3) {
@@ -238,16 +243,16 @@ beforeEach(() => {
 describe('usePlayback session lifecycle', () => {
   it('wires the audio graph before play() so the EQ is in every play path', async () => {
     const calls = [];
-    audioEngine.connect.mockImplementation(() => calls.push('connect'));
     const audio = makeAudio();
+    const mounted = mount({ audio });
+    const connect = mounted.graph.graph.connect.bind(mounted.graph.graph);
+    mounted.graph.graph.connect = (element) => { calls.push('connect'); connect(element); };
     audio.play.mockImplementation(async () => calls.push('play'));
-    mount({ audio });
     await handlers.playTrack(tracks[0]);
     // connect must precede play: routing a playing element into the graph
     // mid-flight audibly hiccups (and the EQ would otherwise be bypassed
     // in views without a mounted visualizer).
     expect(calls).toEqual(['connect', 'play']);
-    expect(audioEngine.resume).toHaveBeenCalled();
   });
 
   it('playTrack ends the previous session before starting a new one', async () => {
@@ -312,7 +317,7 @@ describe('usePlayback session lifecycle', () => {
 
     // The engine really does hold the attempted track (it is assigned before
     // audio.play() is awaited), so that is what the UI must mirror.
-    expect(engine._track).toBe(tracks[2]);
+    expect(engine.currentTrack).toEqual(expect.objectContaining({ id: tracks[2].id }));
 
     // Fold the real reducer over what the hook dispatched: the final state has
     // the attempted track selected AND the error banner still present.
@@ -378,14 +383,14 @@ describe('usePlayback empty transport', () => {
 
 describe('usePlayback volume', () => {
   it('clamps out-of-range input and rejects non-finite input', async () => {
-    const { dispatch } = mount();
+    const { dispatch, engine } = mount();
     handlers.handleVolumeChange(1.7);
-    expect(audioEngine.setVolume).toHaveBeenLastCalledWith(1);
+    expect(engine.currentVolume).toBe(1);
     expect(dispatch).toHaveBeenCalledWith({ type: 'SET_VOLUME', payload: 1 });
     handlers.handleVolumeChange(-0.5);
-    expect(audioEngine.setVolume).toHaveBeenLastCalledWith(0);
+    expect(engine.currentVolume).toBe(0);
     handlers.handleVolumeChange(NaN);
-    expect(audioEngine.setVolume).toHaveBeenCalledTimes(2); // NaN rejected
+    expect(engine.currentVolume).toBe(0); // NaN rejected, previous value kept
     expect(dispatch).toHaveBeenCalledTimes(2);
   });
 });
@@ -438,32 +443,42 @@ describe('usePlayback next/prev wiring (real logic from playQueue)', () => {
   });
 });
 
-// ── PlaybackEngine listening accounting ──
-// These used to be derived from Date.now() - playStartTimeRef, so a paused or
-// backgrounded player kept accruing listening time and reported a "listened
-// position" that seeking could inflate.
+// ── domain PlaybackEngine listening accounting ──
+// The engine now ships as the backbone implementation; these cases drive it
+// through the real media events (play/pause/timeupdate) with an injected clock
+// instead of poking private fields, so they check the production path.
 describe('PlaybackEngine listening accounting', () => {
   function engineWithAudio(duration = 180) {
-    const audio = makeAudio();
-    audio.duration = duration;
-    const bridge = { playStart: vi.fn(async () => 77), playEnd: vi.fn(async () => {}) };
-    return { engine: new PlaybackEngine({ audio, bridge }), audio, bridge };
+    const handle = createFakeAudioElement();
+    handle.setDuration(duration);
+    let clock = 0;
+    const graph = createFakeGraph();
+    const bridge = {
+      playStart: vi.fn(async () => 77),
+      playEnd: vi.fn(async () => {}),
+    };
+    const engine = new PlaybackEngine({
+      createElement: () => handle.element,
+      bridge,
+      graph: graph.graph,
+      now: () => clock,
+    });
+    return { engine, handle, bridge, advance: (ms) => { clock += ms; } };
   }
 
   it('does not count paused time as listening time', async () => {
-    const { engine, audio } = engineWithAudio(180);
-    engine.bind();
-    engine._trackId = 1;
-    await engine.openSession(1);
+    const { engine, handle, advance } = engineWithAudio(180);
+    await engine.play({ id: 1, file_path: '/x/a.flac' });
 
-    // Play for 90s, then pause for 300s, then a second 90s segment.
-    engine._segmentStart = Date.now() - 90_000;
-    audio.currentTime = 90;
-    engine._closeSegment();
-    await new Promise((r) => setTimeout(r, 5)); // wall clock passes while paused
-    engine._segmentStart = Date.now() - 90_000;
-    audio.currentTime = 180;
-    engine._notePosition(180);
+    advance(90_000);
+    handle.element.currentTime = 90;
+    handle.dispatch('timeupdate');
+    engine.pause(); // pause closes the segment
+    advance(300_000); // wall clock passes while paused
+    engine.resume();
+    advance(90_000);
+    handle.element.currentTime = 180;
+    handle.dispatch('timeupdate');
 
     const snap = engine.sessionSnapshot();
     expect(snap.durationSeconds).toBeGreaterThanOrEqual(179);
@@ -472,40 +487,32 @@ describe('PlaybackEngine listening accounting', () => {
   });
 
   it('reports the furthest position reached, so a skip scores low', async () => {
-    const { engine, audio } = engineWithAudio(180);
-    engine.bind();
-    engine._trackId = 1;
-    await engine.openSession(1);
-    engine._segmentStart = Date.now() - 600_000; // 10 minutes of wall clock
-    audio.currentTime = 8;                        // ...but only 8s in
-    engine._notePosition(8);
+    const { engine, handle, advance } = engineWithAudio(180);
+    await engine.play({ id: 1, file_path: '/x/a.flac' });
+    advance(600_000); // 10 minutes of wall clock
+    handle.element.currentTime = 8; // ...but only 8s in
+    handle.dispatch('timeupdate');
 
     const snap = engine.sessionSnapshot();
-    expect(snap.playPercentage).toBe(4);          // 8/180
+    expect(snap.playPercentage).toBe(4); // 8/180
     expect(snap.durationSeconds).toBeLessThan(700); // not the whole wall clock
   });
 
   it('does not lower the percentage when the listener seeks backwards', async () => {
-    const { engine, audio } = engineWithAudio(180);
-    engine.bind();
-    engine._trackId = 1;
-    await engine.openSession(1);
-    engine._notePosition(120);
-    audio.currentTime = 10; // seeked back to the start
-    engine._notePosition(10);
+    const { engine, handle } = engineWithAudio(180);
+    await engine.play({ id: 1, file_path: '/x/a.flac' });
+    handle.element.currentTime = 120;
+    handle.dispatch('timeupdate');
+    engine.seek(10);
 
     expect(engine.sessionSnapshot().playPercentage).toBe(Math.round((120 / 180) * 100));
   });
 
   it('closes the previous session when the same track is replayed', async () => {
     const { engine, bridge } = engineWithAudio(180);
-    engine.bind();
-    window.freeplayer = { ...window.freeplayer, ...bridge };
-    engine.bridge = bridge;
-    engine._sessionId = 11;
-    engine._segmentStart = Date.now() - 181_000;
     await engine.play({ id: 1, file_path: '/x/a.flac' });
-    expect(bridge.playEnd).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 11 }));
-    expect(bridge.playStart).toHaveBeenCalledWith(1);
+    await engine.play({ id: 1, file_path: '/x/a.flac' });
+    expect(bridge.playEnd).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 77 }));
+    expect(bridge.playStart).toHaveBeenCalledTimes(2);
   });
 });

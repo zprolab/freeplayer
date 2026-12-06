@@ -14,7 +14,6 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AudioEngine, audioEngine } from '@/features/playback/audio';
-import { PlaybackEngine, mediaSrcFor } from '@/features/playback/engine';
 
 function makeElement() {
   const listeners = new Map();
@@ -39,7 +38,6 @@ function makeElement() {
   return el;
 }
 
-const track = { id: 9, title: 'Song', file_path: '/lib/song.flac', loudness_lufs: null };
 
 beforeEach(() => {
   // The graph singleton is shared across cases in this file: start each one
@@ -126,134 +124,6 @@ describe('AudioEngine contexts that are not running', () => {
     expect(result).toBe(live);
     expect(engine.isElementBurnt(elA)).toBe(true);
     expect(engine.isConnectedTo(elB)).toBe(true);
-    engine.dispose();
-  });
-});
-
-describe('PlaybackEngine output recovery', () => {
-  function makeEngine() {
-    const first = makeElement();
-    const created = [makeElement(), makeElement()];
-    const createElement = vi.fn(() => created.shift() || makeElement());
-    const bridge = { playStart: vi.fn(async () => 5), playEnd: vi.fn(async () => {}) };
-    const engine = new PlaybackEngine({ audio: first, bridge, createElement });
-    return { engine, first, createElement };
-  }
-
-  it('rebuilds element + context when the element advances but the context clock does not', async () => {
-    const { engine, first, createElement } = makeEngine();
-    engine.bind();
-    const events = [];
-    engine.subscribe((type, payload) => events.push({ type, payload }));
-
-    await engine.play(track);
-    engine._health.lastElementTime = 0;
-    engine._health.lastContextTime = 0;
-    first.currentTime = 10;
-    first.paused = false;
-    // The context is officially 'running' yet its clock is frozen: exactly the
-    // WebKit signature of an output path that is no longer rendering.
-    audioEngine.ctx.currentTime = 0;
-    engine._healthTick();
-    expect(engine.audio).toBe(first);
-
-    first.currentTime = 11;
-    engine._healthTick(); // second consecutive bad sample
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(createElement).toHaveBeenCalledTimes(1);
-    const replacement = engine.audio;
-    expect(replacement).not.toBe(first);
-    expect(replacement.src).toBe(mediaSrcFor(track.file_path));
-    expect(replacement.currentTime).toBe(11);
-    expect(replacement.play).toHaveBeenCalled();
-    expect(events.some((e) => e.type === 'audioelement' && e.payload === replacement)).toBe(true);
-    expect(events.some((e) => e.type === 'outputRecovered')).toBe(true);
-    expect(audioEngine.isConnectedTo(replacement)).toBe(true);
-    engine.dispose();
-  });
-
-  it('does not rebuild while paused', async () => {
-    const { engine, first } = makeEngine();
-    engine.bind();
-    await engine.play(track);
-    engine.audio.paused = true;
-    engine._health.stalls = 1;
-    engine._healthTick();
-    expect(engine.audio).toBe(first);
-    expect(engine._healthTimer).toBeNull();
-    engine.dispose();
-  });
-
-  it('stops after the rebuild budget and reports the loss instead of looping', () => {
-    const { engine, first } = makeEngine();
-    engine.audio.paused = false;
-    engine._health.rebuilds = 1_000;
-    engine._health.lastRebuildAt = 0;
-    const events = [];
-    engine.subscribe((type, payload) => events.push({ type, payload }));
-
-    engine._requestRecovery('context-interrupted');
-
-    expect(engine.audio).toBe(first);
-    expect(events.map((e) => e.type)).toContain('outputLost');
-    engine.dispose();
-  });
-
-  it('a non-forced native request is a no-op while the context is healthy', async () => {
-    const { engine, first } = makeEngine();
-    engine.bind();
-    await engine.play(track);
-    engine.requestRecovery('interruption-ended');
-    expect(engine._recoveryTimer).toBeNull();
-    expect(engine.audio).toBe(first);
-    engine.dispose();
-  });
-
-  it('a forced route-change request rebuilds even when the context reports running', async () => {
-    // The bug's signature: WebKit says 'running', the clock even advances, and
-    // the audio unit is bound to a device that is no longer audible (another
-    // app took exclusive access, or the default output changed). The state flag
-    // cannot be trusted after an output-route event, so the shell asks for a
-    // forced rebuild.
-    vi.useFakeTimers();
-    const { engine, first } = makeEngine();
-    engine.bind();
-    await engine.play(track);
-    engine.audio.paused = false;
-    expect(audioEngine.state).toBe('running');
-
-    engine.requestRecovery('output-device', { force: true });
-    expect(engine.audio).toBe(first);
-
-    vi.advanceTimersByTime(1300);
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(engine.audio).not.toBe(first);
-    engine.dispose();
-  });
-
-  it('a native interruption hook resumes first and rebuilds only if resume failed', async () => {
-    vi.useFakeTimers();
-    const { engine, first } = makeEngine();
-    engine.bind();
-    await engine.play(track);
-    engine.audio.paused = false;
-    audioEngine.ctx.state = 'interrupted';
-
-    engine.requestRecovery('session');
-    expect(engine.audio).toBe(first); // not immediate: a resume may suffice
-
-    vi.advanceTimersByTime(1300);
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(engine.audio).not.toBe(first);
     engine.dispose();
   });
 });

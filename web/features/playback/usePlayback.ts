@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { usePlayer } from '@/shell/PlayerProvider';
 import { computeNextIndex, computePrevIndex, buildShuffleOrder } from '@/features/playback/queue';
-import { getPlaybackEngine } from '@/features/playback/engine';
+import { getPlaybackEngine } from '@/app/playback-engine';
 import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';
 
@@ -22,7 +22,6 @@ export function usePlayback() {
   // that event writes the replacement back into this ref — never overwrite the
   // engine's live element with a stale ref value.
   if (audioRef.current) engine.audio = audioRef.current;
-  engine.bridge = typeof window !== 'undefined' ? window.freeplayer : engine.bridge;
 
   // Serialises session transitions: every playTrack queues behind the one
   // before it, so rapid calls each end the session the previous one left.
@@ -179,55 +178,54 @@ export function usePlayback() {
   // Engine → reducer bridge.
   useEffect(() => {
     engine.bind();
-    const unsubscribe = engine.subscribe((type, payload) => {
-      switch (type) {
-        case 'timeupdate':
-          dispatch({ type: 'SET', payload: { currentTime: payload } });
+    const unsubscribe = engine.subscribe((event) => {
+      switch (event.type) {
+        case 'time':
+          dispatch({ type: 'SET', payload: { currentTime: event.position } });
           break;
-        case 'durationchange':
-          dispatch({ type: 'SET', payload: { duration: payload } });
+        case 'duration':
+          dispatch({ type: 'SET', payload: { duration: event.duration } });
           break;
         case 'playing':
-          dispatch({ type: 'SET_IS_PLAYING', payload: payload });
+          dispatch({ type: 'SET_IS_PLAYING', payload: event.value });
           break;
         case 'ended':
           playHandlersRef.current.handleNext();
           break;
-        case 'error':
-          console.error('Audio error:', payload.name, payload.message || '', 'src:', payload.src);
-          client.diagnostics.log('playback', 'error', `Audio error: ${JSON.stringify(payload)}`);
+        case 'failed': {
+          const failure = event.failure;
+          console.error('Audio error:', failure.code, failure.message || '', 'src:', failure.src);
+          client.diagnostics.log('playback', 'error', `Audio error: ${JSON.stringify(failure)}`);
           // Decode failures / missing files used to stop at the console: the
           // reducer stayed in "playing" and the progress bar kept moving. Now
           // the error reaches the UI and playback state stops.
           dispatch({
             type: 'SET_PLAYBACK_ERROR',
             payload: {
-              name: payload.name || 'PLAYBACK_ERROR',
-              message: payload.message || '',
-              src: payload.src || '',
-              trackId: payload.trackId ?? null,
-              trackTitle: payload.trackTitle ?? null,
+              name: failure.code || 'PLAYBACK_ERROR',
+              message: failure.message || '',
+              src: failure.src || '',
+              trackId: failure.trackId ?? null,
+              trackTitle: failure.trackTitle ?? null,
             },
           });
           dispatch({ type: 'SET_IS_PLAYING', payload: false });
           break;
-        case 'mediastate':
-          client.diagnostics.log('playback', 'info', `Media event ${payload.type}: ${JSON.stringify(payload)}`);
-          break;
-        case 'audioelement':
+        }
+        case 'element':
           // The engine replaced the element while recovering the output path.
           // Both the ref and the reducer carry it: the visualiser receives it as
           // a prop and must stop observing the dead element.
-          audioRef.current = payload;
-          dispatch({ type: 'SET_AUDIO_ELEMENT', payload });
+          audioRef.current = event.element;
+          dispatch({ type: 'SET_AUDIO_ELEMENT', payload: event.element });
           break;
         case 'outputRecovered':
           client.diagnostics.log('playback', 'warn',
-            `Audio output recovered (${payload?.reason || 'unknown'})`);
+            `Audio output recovered (${event.reason || 'unknown'})`);
           break;
         case 'outputLost':
           client.diagnostics.log('playback', 'error',
-            `Audio output lost after repeated recovery attempts (${payload?.reason || 'unknown'})`);
+            `Audio output lost after repeated recovery attempts (${event.reason || 'unknown'})`);
           break;
         default:
           break;
