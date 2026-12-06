@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BridgeClient, FakeBridge } from '@web/bridge';
 import {
   chunkFiles,
+  ImportCanceledError,
   ImportService,
   mergeImportResults,
   parseScanResult,
@@ -58,3 +59,25 @@ describe('import service', () => {
     });
   });
 });
+
+  it('stops between batches when aborted and reports the imported rows', async () => {
+    let calls = 0;
+    const fake = new FakeBridge();
+    const original = fake.api.importFiles;
+    fake.api.importFiles = async (payload: { files: string[] }) => {
+      calls += 1;
+      return { imported: payload.files.length, skipped: 0, errors: [], error: null };
+    };
+    const service = new ImportService(new BridgeClient({ api: fake.api }));
+    const files = Array.from({ length: 1203 }, (_, i) => `/f/${i}.wav`);
+    const controller = new AbortController();
+    const progress: number[] = [];
+    await expect(service.importFiles(files, {
+      signal: controller.signal,
+      onProgress: ({ done }) => progress.push(done),
+      onBatch: () => controller.abort(),
+    })).rejects.toBeInstanceOf(ImportCanceledError);
+    expect(calls).toBe(1);
+    expect(progress).toEqual([500]);
+    fake.api.importFiles = original;
+  });

@@ -5,6 +5,7 @@ import { reportError } from '@/platform/error-bus';
 import { library } from '@/platform/library';
 import { getBackbone } from '@/app/instance';
 import {
+  ImportCanceledError,
   type ImportFailure,
   type ImportSummary,
 } from '@/domain/import/service';
@@ -72,6 +73,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
   // Files already submitted during a batched import — drives the progress line.
   const [progress, setProgress] = useState<{ processed: number; total: number }>({ processed: 0, total: 0 });
   const startedRef = useRef<boolean>(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const handleSelectSource = useCallback(async () => {
     try {
@@ -96,6 +98,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
       setStep('confirm');
     } catch (err) {
       console.error('Import scan error:', err);
+      reportError(err, 'Scan import folder', { method: 'scanDirectory' });
       setError(messageOf(err) || 'Failed to scan directory');
       setStep('error');
     }
@@ -109,9 +112,12 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
     // The service owns batching (native cap: 1000 files/call) and merges the
     // native replies, including per-file { file, error } rows.
     setProgress({ processed: 0, total: files.length });
+    const controller = new AbortController();
+    abortRef.current = controller;
     let lastMerged: ImportSummary = { imported: 0, skipped: 0, errors: [], error: null };
     try {
       const merged = await getBackbone().imports.importFiles(files, {
+        signal: controller.signal,
         onProgress: ({ done, total }) => setProgress({ processed: done, total }),
         onBatch: (summary) => {
           lastMerged = summary;
@@ -136,6 +142,13 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
         setStep('done');
       }
     } catch (err) {
+      if (err instanceof ImportCanceledError || controller.signal.aborted) {
+        setResult(lastMerged);
+        setError(`Import canceled (${lastMerged.imported} of ${files.length} files imported)`);
+        setErrorDetails(lastMerged.errors);
+        setStep('error');
+        return;
+      }
       console.error('Import error:', err);
       reportError(err, 'Import files', { method: 'importFiles' });
       diagnostics.log('import-ui', 'error', `Import exception: ${stackOf(err)}`);
@@ -329,6 +342,9 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
                 Import {files.length} Files
               </Button>
             </>
+          )}
+          {step === 'importing' && (
+            <Button variant="secondary" onClick={() => abortRef.current?.abort()}>Cancel Import</Button>
           )}
           {step === 'done' && (
             <Button variant="primary" onClick={() => onComplete({ canceled: false })}>

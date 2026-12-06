@@ -57,6 +57,11 @@ export class TransportStore {
     return this.snapshot;
   }
 
+  /** Diagnostics/tests: how many subscribers the transport still has. */
+  get listenerCount(): number {
+    return this.listeners.size;
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {

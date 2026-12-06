@@ -76,8 +76,17 @@ export function mergeImportResults(results: unknown): ImportSummary {
   return merged;
 }
 
+export class ImportCanceledError extends Error {
+  constructor() {
+    super('import canceled');
+    this.name = 'ImportCanceledError';
+  }
+}
+
 export interface ImportOptions {
   chunkSize?: number;
+  /** Aborts between batches; the batch already in flight still completes. */
+  signal?: AbortSignal;
   onProgress?: (progress: ImportProgress) => void;
   /** Called after each merged batch, so a maker can report partial success. */
   onBatch?: (summary: ImportSummary) => void;
@@ -99,12 +108,14 @@ export class ImportService {
     const replies: unknown[] = [];
     let done = 0;
     for (const chunk of chunks) {
+      if (options.signal?.aborted) throw new ImportCanceledError();
       replies.push(await this.client.invoke('importFiles', { files: chunk as string[] }));
       done += chunk.length;
       const merged = mergeImportResults(replies);
       options.onProgress?.({ done, total: files.length });
       options.onBatch?.(merged);
     }
+    if (options.signal?.aborted) throw new ImportCanceledError();
     return mergeImportResults(replies);
   }
 }

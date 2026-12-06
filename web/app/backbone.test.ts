@@ -75,6 +75,20 @@ describe('Backbone', () => {
     disposeAll(context);
   });
 
+  it('dispose detaches transport subscribers and is idempotent', async () => {
+    const context = setup();
+    await context.backbone.start();
+    let notified = 0;
+    context.backbone.transport.subscribe(() => { notified += 1; });
+    expect(context.backbone.transport.listenerCount).toBe(1);
+    context.backbone.dispose();
+    expect(context.backbone.transport.listenerCount).toBe(0);
+    context.backbone.queue.setMode('shuffle');
+    expect(notified).toBe(0);
+    expect(() => context.backbone.dispose()).not.toThrow();
+    disposeAll(context);
+  });
+
   it('restarts the current track in repeat-one mode', async () => {
     const context = setup();
     await context.backbone.start();
