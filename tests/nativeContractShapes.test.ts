@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { FakeBridge } from '@/bridge';
+import { BridgeClient, FakeBridge } from '@/bridge';
 import { parseStatsSummary } from '@/contract/guards';
 import { mergeImportResults } from '@/domain/import/service';
 
@@ -23,7 +23,7 @@ describe('getStats wire shape', () => {
     expect(nativeKeys.size).toBeGreaterThan(4);
 
     const fake = new FakeBridge({ tracks: [{ id: 1, duration: 3 } as never] });
-    const reply = await fake.api.getStats?.('plays');
+    const reply = await new BridgeClient({ api: fake.api }).invoke('getStats', 'plays');
     const parsed = parseStatsSummary(reply);
     expect(new Set(Object.keys(parsed))).toEqual(nativeKeys);
   });
