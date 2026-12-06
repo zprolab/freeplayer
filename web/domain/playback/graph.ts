@@ -71,11 +71,9 @@ export interface AudioGraphOptions {
 }
 
 function defaultCreateContext(): AudioContextLike {
-  const ctor =
-    (globalThis as unknown as { AudioContext?: new () => AudioContext }).AudioContext ??
-    (globalThis as unknown as { webkitAudioContext?: new () => AudioContext }).webkitAudioContext;
+  const ctor = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   if (ctor === undefined) throw new Error('Web Audio API unavailable in this environment');
-  return new ctor() as unknown as AudioContextLike;
+  return new ctor();
 }
 
 export class AudioGraph {

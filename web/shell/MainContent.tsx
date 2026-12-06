@@ -10,7 +10,7 @@
 // silently wire the wrong thing (the previous shape had ~20 handlers in one
 // scope) and the signature documents what each area needs.
 
-import { useCallback, type Dispatch, type ReactElement } from 'react';
+import { useCallback, type Dispatch } from 'react';
 import { VIEWS } from '@/shell/PlayerProvider';
 import type { PlayerAction, PlayerState } from '@/shell/PlayerProvider';
 import type { LoudnessStatus, Track } from '@web/contract/models';
@@ -20,21 +20,13 @@ import type {
 } from '@/features/plugins/ui/PluginPage';
 import { Button } from '@/ui/components/index';
 import { AppWelcome } from '@/shell/AppStates';
-// These screens are still JS modules (next migration slices). Their inferred
-// types are too narrow to express the prop groups MainContent forwards, so they
-// are widened here; the JSX structure and props are unchanged.
-type LegacyComponent = (props: Record<string, unknown>) => ReactElement;
-import LibraryImpl from '@/features/library/ui/Library';
-import NowPlayingImpl from '@/features/playback/ui/NowPlaying';
-import StatsImpl from '@/features/library/ui/Stats';
-import SettingsImpl from '@/features/preferences/ui/Settings';
-import PluginPageImpl from '@/features/plugins/ui/PluginPage';
-
-const Library = LibraryImpl as unknown as LegacyComponent;
-const NowPlaying = NowPlayingImpl as unknown as LegacyComponent;
-const Stats = StatsImpl as unknown as LegacyComponent;
-const Settings = SettingsImpl as unknown as LegacyComponent;
-const PluginPage = PluginPageImpl as unknown as LegacyComponent;
+// Screens are typed components; MainContent passes their real prop contracts,
+// so a missing/renamed prop is a compile error instead of a runtime surprise.
+import Library from '@/features/library/ui/Library';
+import NowPlaying from '@/features/playback/ui/NowPlaying';
+import Stats from '@/features/library/ui/Stats';
+import Settings from '@/features/preferences/ui/Settings';
+import PluginPage from '@/features/plugins/ui/PluginPage';
 
 /** Header title per view. Playlist views show the playlist's name instead. */
 function titleFor(state: PlayerState): string {

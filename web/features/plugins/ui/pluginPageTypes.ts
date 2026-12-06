@@ -76,6 +76,8 @@ export interface PluginRecord {
 export interface PluginRegistry {
   refresh(): Promise<void>;
   getPlugins(): PluginRecord[];
+  getPlugin(id: string): PluginRecord | undefined;
+  invokeHook(id: string, name: string, payload?: unknown): Promise<unknown>;
   enable(id: string, grants: string[]): Promise<void>;
   disable(id: string): Promise<void>;
   getAuditLog(pluginId: string): PluginAuditEntry[];

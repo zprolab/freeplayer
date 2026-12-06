@@ -173,7 +173,7 @@ export function createFakeAudioElement(): FakeAudioElementHandle {
   };
 
   return {
-    element: element as unknown as HTMLAudioElement,
+    element: element as HTMLAudioElement,
     setDuration(duration: number): void {
       element.duration = duration;
       dispatch('durationchange');

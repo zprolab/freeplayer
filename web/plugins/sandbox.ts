@@ -30,7 +30,7 @@
 // The config line (prepended by the host) must define __fpSandboxConfig:
 //   { entry: <blob url of the plugin main module>, meta: { id, name, version } }
   // The host prepends this global into the worker scope.
-const rawConfig = (globalThis as unknown as { __fpSandboxConfig?: unknown }).__fpSandboxConfig;
+const rawConfig = globalThis.__fpSandboxConfig;
 if (!rawConfig || typeof (rawConfig as { entry?: unknown }).entry !== 'string') {
   throw new Error('sandbox: missing __fpSandboxConfig.entry');
 }
@@ -147,7 +147,7 @@ function handleActivate(pluginId: string): void {
   });
 }
 
-(globalThis as unknown as { onmessage: ((event: { data?: unknown }) => void) | null }).onmessage = (event) => {
+self.onmessage = (event: MessageEvent) => {
   const rawMsg = event && event.data;
   if (!rawMsg || typeof rawMsg !== 'object') return;
   const msg = rawMsg as Record<string, unknown>;

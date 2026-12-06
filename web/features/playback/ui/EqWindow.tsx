@@ -29,7 +29,7 @@ interface EqBridge {
 
 const api = (): EqBridge | null => {
   if (typeof window === 'undefined') return null;
-  const bridge = (window as unknown as { freeplayer?: EqBridge }).freeplayer;
+  const bridge = window.freeplayer;
   return bridge ?? null;
 };
 

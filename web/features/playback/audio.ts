@@ -35,11 +35,9 @@ export class AudioEngine {
     this.graphInstance = new AudioGraph({
       fftSize: this.pendingFftSize,
       createContext: () => {
-        const ctor =
-          (window as unknown as { AudioContext?: new () => AudioContext }).AudioContext ??
-          (window as unknown as { webkitAudioContext?: new () => AudioContext }).webkitAudioContext;
+        const ctor = window.AudioContext ?? window.webkitAudioContext;
         if (ctor === undefined) throw new Error('Web Audio API unavailable in this environment');
-        return new ctor() as unknown as never;
+        return new ctor();
       },
     });
     if (typeof document !== 'undefined') {

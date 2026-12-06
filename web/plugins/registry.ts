@@ -214,7 +214,7 @@ function displayManifest(manifestRaw: unknown, status: PluginStatus): PluginMani
     const value = m[key];
     if (value != null && typeof value !== 'string') m[key] = String(value);
   }
-  return m as unknown as PluginManifestView;
+  return m as PluginManifestView;
 }
 
 export function createRegistry(deps: RegistryDeps): PluginRegistry {

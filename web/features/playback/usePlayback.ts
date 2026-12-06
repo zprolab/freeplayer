@@ -247,14 +247,11 @@ export function usePlayback() {
   // only if the context stays dead, rebuilds the pipeline.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const recoveryWindow = window as unknown as {
-      __freeplayerAudioRecovery?: (reason: string, force: boolean) => void;
-    };
-    recoveryWindow.__freeplayerAudioRecovery = (reason: string, force: boolean) => {
+    window.__freeplayerAudioRecovery = (reason: string, force: boolean) => {
       engine.requestRecovery(reason || 'native', { force: force === true });
     };
     return () => {
-      delete recoveryWindow.__freeplayerAudioRecovery;
+      delete window.__freeplayerAudioRecovery;
     };
   }, [engine]);
 

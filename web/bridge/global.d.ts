@@ -8,6 +8,8 @@ export type BridgeGlobal = {
   onMediaKey?: (callback: ((action: string) => void) | null | undefined) => void;
   onPlaybackControl?: (callback: ((event: { action?: string }) => void) | null | undefined) => void;
   onEqChange?: (callback: ((state: EqState | null) => void) | null | undefined) => void;
+  getEqState?: () => Promise<unknown>;
+  setEq?: (state: EqState) => void;
   [rpc: string]: unknown;
 };
 
@@ -15,5 +17,8 @@ declare global {
   interface Window {
     freeplayer?: BridgeGlobal;
     __FP_SHELL?: { mediaBase?: string };
+    webkitAudioContext?: typeof AudioContext;
+    __FP_SPECTRO_TEST?: boolean;
+    __freeplayerAudioRecovery?: (reason: string, force: boolean) => void;
   }
 }

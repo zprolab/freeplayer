@@ -65,8 +65,7 @@ export function drawSpectrogramMode(ctx: CanvasRenderingContext2D, freqData: Uin
   // DIAGNOSTIC (FP_SPECTRO_TEST=1, dev builds only): overwrite the newest row
   // with a known 4-quadrant brightness pattern to verify frequency mapping:
   //   left 1/4 = 255 (loudest) -> right 1/4 = 0 (silent)
-  const spectroTestWindow = window as unknown as { __FP_SPECTRO_TEST?: boolean };
-  if (import.meta.env.DEV && spectroTestWindow.__FP_SPECTRO_TEST) {
+  if (import.meta.env.DEV && window.__FP_SPECTRO_TEST) {
     const testRow = spectrogram[numRows - 1]!;
     const q = bufferLen / 4;
     for (let i = 0; i < bufferLen; i++) {
