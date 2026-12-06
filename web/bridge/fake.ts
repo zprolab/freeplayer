@@ -190,7 +190,18 @@ export class FakeBridge {
           .filter((track): track is Track => track !== undefined);
       }
       case 'getStats':
-        return { trackCount: this.tracks.length, playlistCount: this.playlists.length, playCount: 0, ...this.stats };
+        return {
+          totalTracks: this.tracks.length,
+          totalDuration: this.tracks.reduce((sum, track) => sum + (Number(track.duration) || 0), 0),
+          totalPlays: 0,
+          uniqueTracks: 0,
+          uniqueTracksPlayed: 0,
+          totalTime: 0,
+          topTracks: [],
+          topArtists: [],
+          dailyStats: [],
+          ...this.stats,
+        };
       case 'queryStats':
         return {};
       case 'getPlayHistory':

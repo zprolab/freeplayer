@@ -1,6 +1,10 @@
 // Import service: scan a trusted directory and submit files in native-sized
-// batches. The host rejects payloads over 1000 files, so the batching lives
-// here (not in a component) and every batch reply is merged into one summary.
+// batches. The host rejects payloads over 1000 files, so batching lives here
+// (not in a component) and every batch reply is merged into one summary.
+//
+// Wire shapes are the native ones (core/src/import/import.cpp): a batch replies
+// `{ imported, skipped, errors: [{ file, error }], error? }`. The previous
+// version typed per-file errors as strings and dropped them all.
 
 import type { BridgeClient } from '@web/bridge';
 
@@ -11,15 +15,28 @@ export interface ScanResult {
   truncated: boolean;
 }
 
+/** One per-file failure row: the shape `appendError` serialises. */
+export interface ImportFailure {
+  file: string;
+  error: string;
+}
+
 export interface ImportSummary {
   imported: number;
-  errors: string[];
+  errors: ImportFailure[];
   error: string | null;
 }
 
 export interface ImportProgress {
   done: number;
   total: number;
+}
+
+/** Raw per-batch native reply, before merging. */
+interface ImportBatchReply {
+  imported: number;
+  errors: ImportFailure[];
+  error: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -37,29 +54,56 @@ export function parseScanResult(value: unknown): ScanResult {
   return { files, truncated: value['truncated'] === true };
 }
 
-export function chunkFiles(files: readonly string[], size: number = IMPORT_CHUNK_SIZE): string[][] {
+/** Split `files` into consecutive chunks. Non-array input yields no batches. */
+export function chunkFiles(files: unknown, size: number = IMPORT_CHUNK_SIZE): unknown[][] {
+  if (!Array.isArray(files) || files.length === 0) return [];
+  const elements: readonly unknown[] = files;
   const chunkSize = Number.isFinite(size) && size > 0 ? Math.floor(size) : IMPORT_CHUNK_SIZE;
-  const chunks: string[][] = [];
-  for (let index = 0; index < files.length; index += chunkSize) {
-    chunks.push(files.slice(index, index + chunkSize));
+  const chunks: unknown[][] = [];
+  for (let index = 0; index < elements.length; index += chunkSize) {
+    chunks.push(elements.slice(index, index + chunkSize));
   }
   return chunks;
 }
 
-export function mergeImportResults(results: readonly unknown[]): ImportSummary {
-  const merged: ImportSummary = { imported: 0, errors: [], error: null };
-  for (const result of results) {
-    if (!isRecord(result)) continue;
-    const imported = Number(result['imported']);
-    if (Number.isFinite(imported)) merged.imported += imported;
-    const errors = result['errors'];
-    if (Array.isArray(errors)) {
-      merged.errors.push(...errors.filter((entry): entry is string => typeof entry === 'string'));
+function parseBatchReply(value: unknown): ImportBatchReply {
+  if (!isRecord(value)) return { imported: 0, errors: [], error: null };
+  const imported = Number(value['imported']);
+  const errors: ImportFailure[] = [];
+  if (Array.isArray(value['errors'])) {
+    for (const entry of value['errors']) {
+      if (!isRecord(entry)) continue;
+      const file = entry['file'];
+      const message = entry['error'];
+      if (typeof file === 'string' && typeof message === 'string') errors.push({ file, error: message });
     }
-    const error = result['error'];
-    if (merged.error === null && typeof error === 'string' && error !== '') merged.error = error;
+  }
+  const error = value['error'];
+  return {
+    imported: Number.isFinite(imported) ? imported : 0,
+    errors,
+    error: typeof error === 'string' && error !== '' ? error : null,
+  };
+}
+
+/** Merge raw batch replies; tolerant of malformed replies after a partial import. */
+export function mergeImportResults(results: unknown): ImportSummary {
+  const merged: ImportSummary = { imported: 0, errors: [], error: null };
+  if (!Array.isArray(results)) return merged;
+  for (const result of results) {
+    const batch = parseBatchReply(result);
+    merged.imported += batch.imported;
+    merged.errors.push(...batch.errors);
+    if (merged.error === null && batch.error !== null) merged.error = batch.error;
   }
   return merged;
+}
+
+export interface ImportOptions {
+  chunkSize?: number;
+  onProgress?: (progress: ImportProgress) => void;
+  /** Called after each merged batch, so a maker can report partial success. */
+  onBatch?: (summary: ImportSummary) => void;
 }
 
 export class ImportService {
@@ -73,18 +117,17 @@ export class ImportService {
     return parseScanResult(await this.client.invoke('scanDirectory', directory));
   }
 
-  async importFiles(
-    files: readonly string[],
-    options: { chunkSize?: number; onProgress?: (progress: ImportProgress) => void } = {},
-  ): Promise<ImportSummary> {
+  async importFiles(files: readonly string[], options: ImportOptions = {}): Promise<ImportSummary> {
     const chunks = chunkFiles(files, options.chunkSize);
-    const results: unknown[] = [];
+    const replies: unknown[] = [];
     let done = 0;
     for (const chunk of chunks) {
-      results.push(await this.client.invoke('importFiles', { files: chunk }));
+      replies.push(await this.client.invoke('importFiles', { files: chunk as string[] }));
       done += chunk.length;
+      const merged = mergeImportResults(replies);
       options.onProgress?.({ done, total: files.length });
+      options.onBatch?.(merged);
     }
-    return mergeImportResults(results);
+    return mergeImportResults(replies);
   }
 }

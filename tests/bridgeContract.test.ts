@@ -78,10 +78,6 @@ describe('client <-> bridge argument convention', () => {
     for (const c of calls) {
       const w = wrappers.get(c.method);
       if (!w || !w.wraps) continue;
-      // A multi-parameter wrapper (logDiagnostic takes pluginId/level/message)
-      // legitimately builds its object from several arguments, so an object at
-      // the call site is not a double wrap there. Only the single-value case is.
-      if (w.arity !== 1) continue;
       if (c.rest.includes('{')) {
         offenders.push(`${c.name} -> ${c.method} passes an object to a wrapper that already wraps it`);
       }

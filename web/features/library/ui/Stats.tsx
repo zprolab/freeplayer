@@ -2,7 +2,7 @@ import { useState, useEffect, memo } from 'react';
 import { SegmentedControl } from '@/ui/components/index';
 import ExtendedStats, { type StatsRegistry } from '@/features/library/ui/ExtendedStats';
 import { formatDuration, formatNumber } from '@/features/library/statsFormat';
-import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
 
 const RANK_OPTIONS = [
   { value: 'plays', label: 'Plays' },
@@ -57,12 +57,6 @@ export interface StatsProps {
   onOpenPlugins?: () => void;
 }
 
-/** Narrow a bridge reply to the aggregate-object shape the tables expect. */
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
 
 /** Keep only the rows when the host actually sent an array (anything else is
  *  "no data", never a crash). Row columns stay host-owned. */
@@ -104,21 +98,20 @@ const Stats = memo(function Stats({ registry, onOpenPlugins }: StatsProps) {
     let cancelled = false;
     async function load() {
       try {
-        const [statsReply, historyReply] = await Promise.all([
-          client.library.stats(rankBy),
-          client.library.history(30),
+        // The backbone StatsService parses the native shape (totalTracks,
+        // totalPlays, topTracks, …); the UI no longer re-declares it.
+        const [summary, historyReply] = await Promise.all([
+          getBackbone().stats.summary(rankBy as 'plays' | 'time'),
+          getBackbone().stats.history(30),
         ]);
         if (cancelled) return;
-        // Normalize responses from older shells as well as the full stats
-        // shape. Missing arrays must never crash rendering of the whole app.
-        const s = asRecord(statsReply);
         setStats({
-          totalTime: Number(s['totalTime'] ?? 0),
-          totalPlays: Number(s['totalPlays'] ?? 0),
-          uniqueTracksPlayed: Number(s['uniqueTracksPlayed'] ?? s['uniqueTracks'] ?? 0),
-          topTracks: rowsOf<TopTrackRow>(s['topTracks']),
-          topArtists: rowsOf<TopArtistRow>(s['topArtists']),
-          dailyStats: rowsOf<DailyStatRow>(s['dailyStats']),
+          totalTime: summary.totalTime,
+          totalPlays: summary.totalPlays,
+          uniqueTracksPlayed: summary.uniqueTracksPlayed,
+          topTracks: summary.topTracks as TopTrackRow[],
+          topArtists: summary.topArtists as TopArtistRow[],
+          dailyStats: summary.dailyStats as DailyStatRow[],
         });
         setHistory(rowsOf<HistoryRow>(historyReply));
         setError(null);

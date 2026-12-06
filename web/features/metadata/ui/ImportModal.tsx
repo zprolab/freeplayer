@@ -3,11 +3,9 @@ import { Button, Modal } from '@/ui/components/index';
 import * as client from '@/core/client';
 import { getBackbone } from '@/app/instance';
 import {
-  chunkFiles,
-  mergeImportResults,
   type ImportFailure,
-  type ImportResult,
-} from '@/features/metadata/importBatching';
+  type ImportSummary,
+} from '@/domain/import/service';
 
 /**
  * What the shell needs to hear back from the wizard. The shell's handler also
@@ -23,7 +21,7 @@ export interface ImportCompletion {
 
 export interface ImportModalProps {
   onClose: () => void;
-  // Declared as a method so the shell's existing `(result: ImportResult) =>
+  // Declared as a method so the shell's existing `(result: ImportSummary) =>
   // Promise<void>` handler stays assignable (method parameters are checked
   // bivariantly); the payload is never widened back to `any`.
   onComplete(result: ImportCompletion): void;
@@ -66,7 +64,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
   const [step, setStep] = useState<string>('select-source');
   const [sourceDir, setSourceDir] = useState<string>('');
   const [files, setFiles] = useState<string[]>([]);
-  const [result, setResult] = useState<ImportResult | null>(null);
+  const [result, setResult] = useState<ImportSummary | null>(null);
   const [error, setError] = useState<string>('');
   const [errorDetails, setErrorDetails] = useState<ImportFailure[]>([]);
   // Files already submitted during a batched import — drives the progress line.
@@ -106,28 +104,22 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
     setError('');
     setErrorDetails([]);
 
-    // Native importFiles rejects a payload over 1000 files ("bad import
-    // payload") while the scanner caps at 100k, so the scan result is submitted
-    // as serial batches. One call at a time keeps DB writes ordered and lets the
-    // wizard show how far it has got.
-    const batches = chunkFiles(files);
-    const results: unknown[] = [];
-    let processed = 0;
+    // The service owns batching (native cap: 1000 files/call) and merges the
+    // native replies, including per-file { file, error } rows.
     setProgress({ processed: 0, total: files.length });
+    let lastMerged: ImportSummary = { imported: 0, errors: [], error: null };
     try {
-      for (let i = 0; i < batches.length; i += 1) {
-        const res: unknown = await getBackbone().imports.importFiles((batches[i] as string[] | undefined) ?? []);
-        results.push(res);
-        processed += batches[i]!.length;
-        setProgress({ processed, total: files.length });
-        const reply = asRecord(res);
-        client.diagnostics.log(
-          'import-ui',
-          'info',
-          `Import batch ${i + 1}/${batches.length}: ${JSON.stringify({ imported: reply['imported'], errors: Array.isArray(reply['errors']) ? reply['errors'].length : 0 })}`,
-        );
-      }
-      const merged = mergeImportResults(results);
+      const merged = await getBackbone().imports.importFiles(files, {
+        onProgress: ({ done, total }) => setProgress({ processed: done, total }),
+        onBatch: (summary) => {
+          lastMerged = summary;
+          client.diagnostics.log(
+            'import-ui',
+            'info',
+            `Import progress: ${JSON.stringify({ imported: summary.imported, errors: summary.errors.length, error: summary.error })}`,
+          );
+        },
+      });
       client.diagnostics.log('import-ui', 'info', `Import merged: ${JSON.stringify({ imported: merged.imported, errors: merged.errors.length, error: merged.error })}`);
       setResult(merged);
       if (merged.error) {
@@ -146,15 +138,14 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
       client.diagnostics.log('import-ui', 'error', `Import exception: ${stackOf(err)}`);
       // Batches before the failure may already have been written; report them
       // instead of showing a bare failure that hides imported tracks.
-      const merged = mergeImportResults(results);
-      setResult(merged);
+      setResult(lastMerged);
       const baseMessage = messageOf(err) || 'Import failed';
       setError(
-        merged.imported > 0
-          ? `${baseMessage} (${merged.imported} of ${files.length} files imported before the failure)`
+        lastMerged.imported > 0
+          ? `${baseMessage} (${lastMerged.imported} of ${files.length} files imported before the failure)`
           : baseMessage,
       );
-      setErrorDetails(merged.errors);
+      setErrorDetails(lastMerged.errors);
       setStep('error');
     }
   };

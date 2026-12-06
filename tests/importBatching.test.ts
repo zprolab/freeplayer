@@ -3,7 +3,7 @@ import {
   IMPORT_CHUNK_SIZE,
   chunkFiles,
   mergeImportResults,
-} from '@/features/metadata/importBatching';
+} from '@/domain/import/service';
 
 // Build n fake absolute paths — the native side only cares about the list.
 function makeFiles(n) {

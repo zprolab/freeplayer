@@ -23,7 +23,7 @@ describe('import service', () => {
     const original = fake.api.importFiles;
     fake.api.importFiles = async (payload: { files: string[] }) => {
       calls.push(payload.files.length);
-      return { imported: payload.files.length, errors: ['warn'] };
+      return { imported: payload.files.length, errors: [{ file: '/f/0.wav', error: 'warn' }], skipped: 0 };
     };
     const service = new ImportService(new BridgeClient({ api: fake.api }));
     const files = Array.from({ length: 1203 }, (_, i) => `/f/${i}.wav`);
@@ -43,10 +43,16 @@ describe('import service', () => {
     expect(chunkFiles(['a'], Number.NaN)).toEqual([['a']]);
   });
 
-  it('mergeImportResults tolerates malformed batches', () => {
-    expect(mergeImportResults([{ imported: 2, errors: ['a'] }, null, { error: 'fatal' }, { imported: '3' }])).toEqual({
+  it('mergeImportResults keeps native { file, error } rows and tolerates malformed batches', () => {
+    expect(mergeImportResults([
+      { imported: 2, errors: [{ file: '/a.wav', error: 'decode failed' }] },
+      null,
+      { error: 'fatal' },
+      { imported: '3' },
+      { errors: ['not-an-object'] },
+    ])).toEqual({
       imported: 5,
-      errors: ['a'],
+      errors: [{ file: '/a.wav', error: 'decode failed' }],
       error: 'fatal',
     });
   });

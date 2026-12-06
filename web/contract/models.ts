@@ -94,11 +94,38 @@ export interface ScanResult {
 
 export type StatsMetric = 'tracks' | 'playlists' | 'history' | 'duration' | (string & {});
 
+/** Rows of the host's built-in stats query (core/src/library/history_stats.cpp). */
+export interface StatsTrackRow {
+  id: number;
+  title: string;
+  artist: string;
+  play_count: number;
+  total_listen_time: number;
+}
+
+export interface StatsArtistRow {
+  artist: string;
+  play_count: number;
+  total_listen_time: number;
+}
+
+export interface StatsDailyRow {
+  date: string;
+  total_time: number;
+  plays: number;
+}
+
+/** The exact object `getStats` serialises; older keys are tolerated by the guard. */
 export interface StatsSummary {
-  trackCount: number;
-  playlistCount: number;
-  playCount: number;
-  [key: string]: unknown;
+  totalTracks: number;
+  totalDuration: number;
+  totalPlays: number;
+  uniqueTracks: number;
+  uniqueTracksPlayed: number;
+  totalTime: number;
+  topTracks: StatsTrackRow[];
+  topArtists: StatsArtistRow[];
+  dailyStats: StatsDailyRow[];
 }
 
 export interface QueryStatsInput {

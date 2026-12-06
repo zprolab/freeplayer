@@ -1,6 +1,7 @@
 // Stats/history queries. Thin typed wrapper; the SQL stays in the core.
 
 import type { BridgeClient } from '@web/bridge';
+import { parseStatsSummary } from '@web/contract/guards';
 import type { StatsMetric, StatsSummary } from '@web/contract/models';
 
 export class StatsService {
@@ -11,18 +12,7 @@ export class StatsService {
   }
 
   async summary(metric: StatsMetric = 'plays'): Promise<StatsSummary> {
-    const raw = await this.client.invoke('getStats', metric);
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      throw new Error('getStats: expected an object');
-    }
-    const record = raw as Record<string, unknown>;
-    const numberOrZero = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
-    return {
-      ...record,
-      trackCount: numberOrZero(record['trackCount']),
-      playlistCount: numberOrZero(record['playlistCount']),
-      playCount: numberOrZero(record['playCount']),
-    };
+    return parseStatsSummary(await this.client.invoke('getStats', metric));
   }
 
   async query(params: Record<string, unknown>): Promise<unknown> {
