@@ -277,8 +277,7 @@ export function usePlayback() {
 
   const clearPlaybackError = useCallback(() => {
     controller.clearError();
-    dispatch({ type: 'SET_PLAYBACK_ERROR', payload: null });
-  }, [controller, dispatch]);
+  }, [controller]);
 
   return {
     clearPlaybackError,

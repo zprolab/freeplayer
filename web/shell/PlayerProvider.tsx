@@ -113,9 +113,6 @@ function isPlaylistList(value: unknown): value is Playlist[] {
   return Array.isArray(value) && value.every((row) => isRecord(row) && typeof row['id'] === 'number');
 }
 
-function isPlaybackError(value: unknown): value is PlaybackErrorInfo {
-  return isRecord(value) && typeof value['name'] === 'string';
-}
 
 function isPlayMode(value: unknown): value is PlayMode {
   return value === 'sequential' || value === 'repeat-one' || value === 'shuffle';
@@ -172,13 +169,6 @@ export function reducer(state: PlayerState, action: PlayerAction): PlayerState {
       return isRecord(action.payload) ? { ...state, ...action.payload } : state;
     case 'SET_TRACKS':
       return isTrackList(action.payload) ? { ...state, tracks: action.payload } : state;
-    // A new current track only exists after engine.play() resolved, so reaching
-    // this action means audio started for that track: the previous playback
-    // error is stale.
-    case 'SET_CURRENT_TRACK':
-      return isTrackLike(action.payload)
-        ? { ...state, currentTrack: action.payload, playbackError: null }
-        : state;
     case 'SET_TRACK_FIELDS': {
       const patch = action.payload;
       if (!isRecord(patch)) return state;
@@ -196,14 +186,6 @@ export function reducer(state: PlayerState, action: PlayerAction): PlayerState {
         playlistTracks: state.playlistTracks.map(patchTrack),
       };
     }
-    case 'SET_IS_PLAYING':
-      // A successful start (payload true) is the other resolution point: the
-      // user tried again and audio is actually running, so clear the notice.
-      return typeof action.payload === 'boolean'
-        ? { ...state, isPlaying: action.payload, playbackError: action.payload ? null : state.playbackError }
-        : state;
-    case 'SET_PLAYBACK_ERROR':
-      return { ...state, playbackError: isPlaybackError(action.payload) ? action.payload : null };
     case 'SET_QUEUE':
       return isTrackList(action.payload) ? { ...state, queue: action.payload } : state;
     case 'SET_QUEUE_INDEX':

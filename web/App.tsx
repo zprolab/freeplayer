@@ -91,9 +91,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** A plugin-emitted track object: only a numeric id is required to adopt it. */
-function isTrackLike(value: unknown): value is Track {
-  return isRecord(value) && typeof value['id'] === 'number';
-}
 
 /** Equalizer state from the bridge, tolerating a malformed payload. */
 function eqStateOrNull(value: unknown): EqState | null {
@@ -318,13 +315,6 @@ export default function App() {
         const rt = await getPluginRuntime(liveBridge);
         if (cancelled) return;
         setPluginRuntime(rt);
-        rt.registry.subscribe('trackChanged', (track) => {
-          // App stays the source of truth for playback: only adopt a
-          // plugin-emitted track change when it names a different track.
-          if (isTrackLike(track) && track.id !== stateRef.current.currentTrack?.id) {
-            dispatch({ type: 'SET_CURRENT_TRACK', payload: track });
-          }
-        });
       } catch (err: unknown) {
         console.warn('Plugin runtime init failed:', err instanceof Error ? err.message : err);
       }

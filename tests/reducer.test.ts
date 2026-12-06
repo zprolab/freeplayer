@@ -60,49 +60,6 @@ describe('PlayerContext reducer', () => {
     expect(reducer(state, { type: 'SET_TRACK_FIELDS', payload: null })).toBe(state);
   });
 
-  it('initialState has no playback error', () => {
-    expect(initialState.playbackError).toBeNull();
-  });
-
-  it('SET_PLAYBACK_ERROR stores a failure and null clears it', () => {
-    const error = {
-      name: 'MEDIA_ERR_DECODE',
-      message: 'decode failed',
-      src: 'media://%2Fmusic%2Fa.flac',
-      trackId: 1,
-      trackTitle: 'A',
-    };
-    let state = reducer(baseState({ playbackError: null }), { type: 'SET_PLAYBACK_ERROR', payload: error });
-    expect(state.playbackError).toEqual(error);
-    expect(state.isPlaying).toBe(false);
-
-    state = reducer(state, { type: 'SET_PLAYBACK_ERROR', payload: null });
-    expect(state.playbackError).toBeNull();
-  });
-
-  it('SET_IS_PLAYING true clears a playback error, false keeps it', () => {
-    const error = { name: 'PLAY_REJECTED', message: 'not allowed', trackId: 1, trackTitle: 'A' };
-    let state = reducer(baseState(), { type: 'SET_PLAYBACK_ERROR', payload: error });
-
-    // The error branch reporting the failure also stops playback — that must
-    // not erase the notice it just set.
-    state = reducer(state, { type: 'SET_IS_PLAYING', payload: false });
-    expect(state.playbackError).toEqual(error);
-
-    // A later successful start resolves it.
-    state = reducer(state, { type: 'SET_IS_PLAYING', payload: true });
-    expect(state.isPlaying).toBe(true);
-    expect(state.playbackError).toBeNull();
-  });
-
-  it('SET_CURRENT_TRACK clears a playback error', () => {
-    const error = { name: 'MEDIA_ERR_SRC_NOT_SUPPORTED', message: 'missing file', trackId: 1, trackTitle: 'A' };
-    let state = reducer(baseState(), { type: 'SET_PLAYBACK_ERROR', payload: error });
-    state = reducer(state, { type: 'SET_CURRENT_TRACK', payload: { id: 2, title: 'B' } });
-    expect(state.currentTrack).toEqual({ id: 2, title: 'B' });
-    expect(state.playbackError).toBeNull();
-  });
-
   it('initialState has sidebarCollapsed defaulting to false', () => {
     expect(initialState.sidebarCollapsed).toBe(false);
   });
@@ -122,6 +79,39 @@ describe('PlayerContext reducer', () => {
     expect(next.audioElement).toBe(element);
   });
 
+  // Transport actions (SET_CURRENT_TRACK/SET_IS_PLAYING/SET_PLAYBACK_ERROR)
+  // moved to the backbone player store; the reducer keeps UI-only state.
+  it('SET_QUEUE / SET_QUEUE_INDEX / SET_SHUFFLED_QUEUE still mirror the QueueStore', () => {
+    let state = baseState();
+    state = reducer(state, { type: 'SET_QUEUE', payload: [{ id: 1 }, { id: 2 }] });
+    expect(state.queue).toHaveLength(2);
+    state = reducer(state, { type: 'SET_QUEUE_INDEX', payload: 1 });
+    expect(state.queueIndex).toBe(1);
+    state = reducer(state, { type: 'SET_SHUFFLED_QUEUE', payload: [{ id: 2 }, { id: 1 }] });
+    expect(state.shuffledQueue).toEqual([{ id: 2 }, { id: 1 }]);
+  });
+
+  it('SET_PLAY_MODE clears the shuffle mirror only when leaving shuffle', () => {
+    let state = baseState({ shuffledQueue: [{ id: 2 }] });
+    state = reducer(state, { type: 'SET_PLAY_MODE', payload: 'shuffle' });
+    expect(state.playMode).toBe('shuffle');
+    expect(state.shuffledQueue).toEqual([{ id: 2 }]);
+    state = reducer(state, { type: 'SET_PLAY_MODE', payload: 'sequential' });
+    expect(state.shuffledQueue).toEqual([]);
+  });
+
+  it('SET_VOLUME mirrors the volume slider state', () => {
+    const state = reducer(baseState(), { type: 'SET_VOLUME', payload: 0.42 });
+    expect(state.volume).toBe(0.42);
+  });
+
+  it('SELECT_PLAYLIST clears the previous playlist tracks', () => {
+    let state = baseState({ playlistTracks: [{ id: 9 }] });
+    state = reducer(state, { type: 'SELECT_PLAYLIST', payload: 7 });
+    expect(state.activePlaylistId).toBe(7);
+    expect(state.playlistTracks).toEqual([]);
+  });
+
   it('existing actions keep working', () => {
     let state = baseState();
     state = reducer(state, { type: 'SET', payload: { isPlaying: true } });
@@ -131,8 +121,6 @@ describe('PlayerContext reducer', () => {
     state = reducer(state, { type: 'SELECT_PLAYLIST', payload: 5 });
     expect(state.activePlaylistId).toBe(5);
     expect(state.playlistTracks).toEqual([]);
-    state = reducer(state, { type: 'SET_CURRENT_TRACK', payload: { id: 1 } });
-    expect(state.currentTrack).toEqual({ id: 1 });
     expect(reducer(state, { type: 'UNKNOWN', payload: {} })).toBe(state);
   });
 });
