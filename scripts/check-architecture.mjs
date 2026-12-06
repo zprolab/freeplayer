@@ -3,7 +3,7 @@
 // by script, not by convention, and the remaining compatibility-seam budget is
 // ratcheted so a slice can only reduce it.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const BUDGET = JSON.parse(readFileSync(join(ROOT, 'scripts/architecture-budget.json'), 'utf8'));
@@ -49,6 +49,45 @@ for (const file of walk(join(ROOT, 'web'))) {
   });
   if (directBridge) problems.push(`${rel}: reads window.freeplayer directly (use bridge/client or a platform port)`);
 }
+
+// Test-only modules: every module a test imports must also be reachable from
+// production code (the review found three modules that only tests imported).
+const webRoot = join(ROOT, 'web');
+const productionImports = new Set();
+const testFiles = [];
+const resolveSpecifier = (from, spec) => {
+  const aliases = [['@web/', webRoot], ['@/', webRoot], ['@root/', ROOT]];
+  let base = null;
+  for (const [prefix, dir] of aliases) {
+    if (spec.startsWith(prefix)) base = join(dir, spec.slice(prefix.length));
+  }
+  if (base === null && (spec.startsWith('./') || spec.startsWith('../'))) base = resolve(dirname(from), spec);
+  if (base === null) return null;
+  return base.replace(/\.(ts|tsx|js|jsx)$/, '');
+};
+for (const file of walk(webRoot)) {
+  const isTest = /\.test\.(ts|tsx)$/.test(file);
+  const source = readFileSync(file, 'utf8');
+  if (isTest) testFiles.push(file);
+  for (const match of source.matchAll(/from\s+'([^']+)'/g)) {
+    const target = resolveSpecifier(file, match[1]);
+    if (target !== null && !isTest) productionImports.add(target);
+  }
+}
+const testOnly = [];
+for (const file of testFiles) {
+  const rel = relative(ROOT, file).replaceAll('\\', '/');
+  const source = readFileSync(file, 'utf8');
+  for (const match of source.matchAll(/from\s+'([^']+)'/g)) {
+    const target = resolveSpecifier(file, match[1]);
+    if (target === null || !target.startsWith(webRoot)) continue;
+    if (target.includes('test-doubles') || target.includes('/test/setup') || target.endsWith('.d')) continue;
+    if (!productionImports.has(target)) {
+      testOnly.push(`${rel}: imports test-only module ${relative(ROOT, target)}`);
+    }
+  }
+}
+problems.push(...testOnly);
 
 const renderTests = walk(join(ROOT, 'web/features')).filter((file) => file.endsWith('.test.tsx')).length;
 if (seamImports > BUDGET.coreClientImports) {

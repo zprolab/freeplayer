@@ -178,8 +178,16 @@ const Library = memo(function Library({
               {SORT_COLUMNS.map(col => (
                 <th
                   key={col.key}
+                  scope="col"
+                  aria-sort={sortBy === col.key ? (sortDir === 'ASC' ? 'ascending' : 'descending') : 'none'}
+                  tabIndex={0}
                   style={{ width: col.width, cursor: 'pointer' }}
                   onClick={() => onSort(col.key)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault();
+                    onSort(col.key);
+                  }}
                   className="sortable-th"
                 >
                   <span className="th-content">
@@ -200,7 +208,13 @@ const Library = memo(function Library({
                 <tr
                   key={track.id}
                   className={`track-row ${isActive ? 'track-row--active' : ''}`}
+                  tabIndex={0}
                   onClick={() => handleRowClick(track)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault();
+                    handleRowClick(track);
+                  }}
                   onContextMenu={(e) => handleContextMenu(e, track)}
                 >
                   <td className="cell-index">

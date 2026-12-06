@@ -3,17 +3,11 @@
 // call it makes. Same reason playQueue/engine have their own tests: the logic
 // that decides ORDER is where a silent regression is hardest to notice (a list
 // that is merely mis-sorted still looks fine).
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const tracksMock = vi.fn();
-
-vi.mock('@/platform/library', () => ({
-  library: { tracks: (...args) => tracksMock(...args) },
-}));
-
-const { fetchTracks, compareTracks, sortTracks, SORTABLE_KEYS } = await import('@/features/library/store');
+const { compareTracks, sortTracks, SORTABLE_KEYS } = await import('@/features/library/store');
 
 const T = (over = {}) => ({
   id: 1, title: 'Alpha', artist: 'Beta', album: 'Gamma', genre: 'Delta',
@@ -34,63 +28,6 @@ describe('sort-key contract with the host', () => {
     expect(match, 'getAllTracks sort whitelist not found').toBeTruthy();
     const native = [...match![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
     expect([...SORTABLE_KEYS].sort()).toEqual(native);
-  });
-});
-
-describe('fetchTracks', () => {
-  beforeEach(() => tracksMock.mockReset());
-
-  it('passes search and sort through to the host', async () => {
-    tracksMock.mockResolvedValue([]);
-    await fetchTracks({ search: 'moon', sortBy: 'artist', sortDir: 'DESC' });
-    expect(tracksMock).toHaveBeenCalledWith({ search: 'moon', sortBy: 'artist', sortDir: 'DESC' });
-  });
-
-  it('defaults to title ASC', async () => {
-    tracksMock.mockResolvedValue([]);
-    await fetchTracks();
-    expect(tracksMock).toHaveBeenCalledWith({ search: '', sortBy: 'title', sortDir: 'ASC' });
-  });
-
-  // A sort key the host does not accept would be forwarded as-is and the host
-  // would silently fall back to its own default, which is not necessarily ours.
-  it('rejects a sort key the host does not accept', async () => {
-    tracksMock.mockResolvedValue([]);
-    await fetchTracks({ sortBy: 'meta_source' });
-    expect(tracksMock).toHaveBeenCalledWith(expect.objectContaining({ sortBy: 'title' }));
-  });
-
-  it('forwards every key the host accepts, including imported_at', async () => {
-    tracksMock.mockResolvedValue([]);
-    for (const key of ['title', 'artist', 'album', 'duration', 'imported_at', 'year']) {
-      tracksMock.mockClear();
-      await fetchTracks({ sortBy: key });
-      expect(tracksMock).toHaveBeenCalledWith(expect.objectContaining({ sortBy: key }));
-    }
-  });
-
-  it('rejects keys the host does not accept (no silent drift)', async () => {
-    tracksMock.mockResolvedValue([]);
-    for (const key of ['genre', 'meta_source', 'file_path']) {
-      tracksMock.mockClear();
-      await fetchTracks({ sortBy: key });
-      expect(tracksMock).toHaveBeenCalledWith(expect.objectContaining({ sortBy: 'title' }));
-    }
-  });
-
-  it('normalises a non-ASC direction to ASC', async () => {
-    tracksMock.mockResolvedValue([]);
-    await fetchTracks({ sortDir: 'sideways' });
-    expect(tracksMock).toHaveBeenCalledWith(expect.objectContaining({ sortDir: 'ASC' }));
-  });
-
-  // Reachable: a rejected bridge call caught one level up leaves the payload
-  // undefined, and `data.map` downstream would then throw inside render.
-  it('returns an empty list when the host answers with a non-array', async () => {
-    tracksMock.mockResolvedValue(undefined);
-    expect(await fetchTracks()).toEqual([]);
-    tracksMock.mockResolvedValue({ tracks: [] });
-    expect(await fetchTracks()).toEqual([]);
   });
 });
 

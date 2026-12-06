@@ -12,8 +12,6 @@
 // those two drift, the same list appears in two different orders depending on
 // which screen you opened — so they are documented together here.
 
-import { library } from '@/platform/library';
-
 /**
  * Sort keys the host accepts for the library query.
  *
@@ -26,40 +24,6 @@ import { library } from '@/platform/library';
  * fail when the two drift again.
  */
 export const SORTABLE_KEYS = Object.freeze(['title', 'artist', 'album', 'duration', 'imported_at', 'year']);
-const HOST_SORTABLE = new Set(SORTABLE_KEYS);
-
-/**
- * Load tracks for the library view.
- *
- * The host performs search and sort, so this passes them through rather than
- * filtering locally — a local pass would disagree with the host on
- * case-folding and on numeric vs text comparison for year/duration.
- *
- * Returns an array; a host that answers with something else yields an empty
- * list rather than a crash downstream (`data.map` on undefined was reachable
- * through a rejected bridge call that had been caught one level up).
- */
-export interface FetchTracksOptions {
-  search?: string;
-  sortBy?: string;
-  sortDir?: string;
-}
-
-/**
- * One untyped track row as it comes back from the bridge. The columns are the
- * `tracks` table (`SELECT *`), but this module only ever treats them as
- * indexable data (the host owns their types), so `unknown` values are the
- * honest shape here — callers that need a column compare it numerically or as
- * text, exactly like the database does.
- */
-export type TrackRow = Record<string, unknown>;
-
-export async function fetchTracks({ search = '', sortBy = 'title', sortDir = 'ASC' }: FetchTracksOptions = {}): Promise<TrackRow[]> {
-  const sort = HOST_SORTABLE.has(sortBy) ? sortBy : 'title';
-  const dir = sortDir === 'DESC' ? 'DESC' : 'ASC';
-  const data = await library.tracks({ search, sortBy: sort, sortDir: dir });
-  return Array.isArray(data) ? (data as TrackRow[]) : [];
-}
 
 function trackValue(row: object, key: string): unknown {
   return (row as Record<string, unknown>)[key];

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { playerReducer } from '@web/domain/player/machine';
 import type { PlayerEvent } from '@web/domain/player/machine';
 import { initialPlayerState, type PlayerState, type TrackRef } from '@web/domain/player/state';
-import { progressRatio } from '@web/domain/player/selectors';
 
 const track: TrackRef = {
   id: 1,
@@ -68,7 +67,7 @@ describe('player machine', () => {
     ]);
     const moved = playerReducer(playing, { type: 'media/progress', trackId: 1, position: 42.5 });
     expect(moved.position).toBe(42.5);
-    expect(progressRatio(moved)).toBeCloseTo(0.2125);
+    expect(moved.position / moved.duration).toBeCloseTo(0.2125);
     expect(playerReducer(moved, { type: 'media/progress', trackId: 1, position: 42.5 })).toBe(moved);
     expect(playerReducer(moved, { type: 'media/progress', trackId: 1, position: 999 }).position).toBe(200);
   });
