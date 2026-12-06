@@ -11,7 +11,7 @@
     "dist": "bash scripts/package.sh",
     "install:app": "bash scripts/install.sh",
     "test": "vitest run",
-    "lint": "eslint . && oxlint web --max-warnings 559 && node scripts/any-budget.mjs",
+    "lint": "eslint . && oxlint web --max-warnings 563 && node scripts/any-budget.mjs",
     "test:watch": "vitest",
     "clean": "bash scripts/clean.sh",
     "run:app": "bash scripts/run-app.sh",

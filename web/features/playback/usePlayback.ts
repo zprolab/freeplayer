@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { usePlayer } from '@/shell/PlayerProvider';
-import { computeNextIndex, computePrevIndex, buildShuffleOrder } from '@/features/playback/queue';
 import { getPlaybackEngine } from '@/app/playback-engine';
+import { getQueueStore } from '@/app/queue';
 import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';
 
@@ -15,6 +15,35 @@ import { KEYS } from '@/core/settings';
 export function usePlayback() {
   const { state, dispatch, audioRef } = usePlayer();
   const engine = getPlaybackEngine();
+  const queueStore = getQueueStore();
+
+  // The reducer's playMode is UI state; the queue store is the navigation
+  // authority, so keep it in sync (entering shuffle seeds the order there).
+  useEffect(() => {
+    queueStore.setMode(state.playMode);
+  }, [queueStore, state.playMode]);
+
+  // Handlers run from native callbacks (media keys, tray) that can fire before
+  // React has committed a state update, so they adopt the reducer's queue
+  // explicitly instead of relying on an effect having run.
+  const syncQueueFromState = (): void => {
+    queueStore.setMode(state.playMode);
+    const stored = queueStore.snapshot.tracks;
+    const same = stored.length === state.queue.length
+      && stored.every((track: any, index: number) => track === state.queue[index]);
+    if (!same) queueStore.setTracks(state.queue, state.queueIndex);
+  };
+
+  // The reducer can replace the queue from outside playback (reset, playlist
+  // switches). Adopt that list when it is not the one the store already holds;
+  // the hook's own writes dispatch the same array elements, so this is a no-op
+  // after play/next/prev and never resets the index mid-play.
+  useEffect(() => {
+    const stored = queueStore.snapshot.tracks;
+    const same = stored.length === state.queue.length
+      && stored.every((track: any, index: number) => track === state.queue[index]);
+    if (!same) queueStore.setTracks(state.queue, state.queueIndex);
+  }, [queueStore, state.queue, state.queueIndex]);
 
   // The player provider owns the <audio> element; hand it to the engine once.
   // In production both are process-lifetime singletons. A recovery after an
@@ -88,13 +117,13 @@ export function usePlayback() {
       // newly playing track cannot be advanced.
       const track = state.currentTrack || state.tracks[0];
       if (!track) return;
-      const queue = state.tracks.length > 0 ? state.tracks : [track];
-      dispatch({ type: 'SET_QUEUE', payload: queue });
-      const idx = queue.findIndex((t: any) => t.id === track.id);
-      dispatch({ type: 'SET_QUEUE_INDEX', payload: idx < 0 ? 0 : idx });
-      if (state.playMode === 'shuffle') {
-        dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: buildShuffleOrder(queue, track.id) });
-      }
+      const seed = state.tracks.length > 0 ? state.tracks : [track];
+      queueStore.setMode(state.playMode);
+      queueStore.setTracks(seed);
+      queueStore.selectById(track.id);
+      dispatch({ type: 'SET_QUEUE', payload: seed });
+      dispatch({ type: 'SET_QUEUE_INDEX', payload: queueStore.snapshot.index });
+      dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: queueStore.snapshot.shuffled });
       playTrack(track);
       return;
     }
@@ -102,8 +131,9 @@ export function usePlayback() {
   }, [engine, state.tracks, state.currentTrack, state.playMode, dispatch, playTrack]);
 
   const handleNext = useCallback(() => {
-    const { queue, queueIndex, playMode, shuffledQueue, currentTrack } = state;
-    if (!queue.length) return;
+    const { queue: uiQueue, playMode, currentTrack } = state;
+    if (!uiQueue.length) return;
+    syncQueueFromState();
 
     if (playMode === 'repeat-one') {
       // Replays through the engine so the loop is reported as one play per
@@ -113,30 +143,31 @@ export function usePlayback() {
       return;
     }
 
-    const { nextIdx } = computeNextIndex({ queue, queueIndex, playMode, shuffledQueue });
-    if (nextIdx < 0) return; // queue no longer contains the target — skip
-    const nextTrack = queue[nextIdx];
-    if (!nextTrack) return; // index/queue out of sync — never play undefined
-    dispatch({ type: 'SET_QUEUE_INDEX', payload: nextIdx });
-    playTrack(nextTrack);
+    const move = queueStore.advance();
+    if (move.kind === 'none') return;
+    if (move.kind === 'restart') {
+      playTrack(state.currentTrack);
+      return;
+    }
+    dispatch({ type: 'SET_QUEUE_INDEX', payload: move.index });
+    dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: queueStore.snapshot.shuffled });
+    playTrack(move.track);
   }, [state, dispatch, engine, playTrack]);
 
   const handlePrev = useCallback(() => {
-    const { queue, queueIndex, playMode, shuffledQueue } = state;
-    if (!queue.length) return;
+    const { queue: uiQueue } = state;
+    if (!uiQueue.length) return;
+    syncQueueFromState();
 
-    const { prevIdx } = computePrevIndex({
-      queue, queueIndex, currentTime: engine.currentTime, playMode, shuffledQueue,
-    });
-    if (prevIdx === queueIndex) {
+    const move = queueStore.previous(engine.currentTime);
+    if (move.kind === 'none') return;
+    if (move.kind === 'restart') {
       engine.seek(0);
       return;
     }
-    if (prevIdx < 0) return;
-    const prevTrack = queue[prevIdx];
-    if (!prevTrack) return;
-    dispatch({ type: 'SET_QUEUE_INDEX', payload: prevIdx });
-    playTrack(prevTrack);
+    dispatch({ type: 'SET_QUEUE_INDEX', payload: move.index });
+    dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: queueStore.snapshot.shuffled });
+    playTrack(move.track);
   }, [state, dispatch, engine, playTrack]);
 
   const handleSeek = useCallback((time: number): void => {
@@ -156,15 +187,12 @@ export function usePlayback() {
   }, [engine, dispatch]);
 
   const playTrackFromList = useCallback(async (track: any, trackList: any[]): Promise<void> => {
+    queueStore.setMode(state.playMode);
+    queueStore.setTracks(trackList);
+    queueStore.selectById(track.id);
     dispatch({ type: 'SET_QUEUE', payload: trackList });
-    const idx = trackList.findIndex((t: any) => t.id === track.id);
-    dispatch({ type: 'SET_QUEUE_INDEX', payload: idx });
-
-    if (state.playMode === 'shuffle') {
-      // Seed the order with the clicked track first and everything else once
-      // behind it — see buildShuffleOrder.
-      dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: buildShuffleOrder(trackList, track.id) });
-    }
+    dispatch({ type: 'SET_QUEUE_INDEX', payload: queueStore.snapshot.index });
+    dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: queueStore.snapshot.shuffled });
 
     await playTrack(track);
   }, [dispatch, state.playMode, playTrack]);

@@ -51,6 +51,9 @@ normalisation.
       (every RPC), queue/loudness/EQ math, settings keys/defaults, media URL
       construction and the audio graph (the UI `AudioEngine` is now an adapter
       over `domain/playback/graph.ts`). The UI keeps its 1:1 DOM.
+- [x] Playback queue: navigation (next/prev/shuffle/repeat) is the backbone
+      `domain/playback/queue-store.ts`; `usePlayback` mirrors its snapshot into
+      the UI reducer instead of computing indices itself.
 - [x] Playback transport: the legacy 700-line UI engine is gone. The UI drives
       `domain/playback/engine.ts` through `app/playback-engine.ts`, shares one
       audio graph with the visualiser/EQ seam, and the behaviour suite now

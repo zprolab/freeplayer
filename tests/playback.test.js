@@ -181,6 +181,8 @@ import { usePlayback } from '@/features/playback/usePlayback';
 import { PlaybackEngine } from '@/domain/playback/engine';
 import { createFakeAudioElement, createFakeGraph } from '@/domain/playback/test-doubles';
 import { __setPlaybackEngineForTests } from '@/app/playback-engine';
+import { __setQueueStoreForTests } from '@/app/queue';
+import { QueueStore } from '@/domain/playback/queue-store';
 
 function reset() {
   hookState.effects = [];
@@ -227,6 +229,7 @@ function mount(overrides = {}) {
   };
   engine = new PlaybackEngine({ createElement: () => audio, bridge, graph: graph.graph });
   __setPlaybackEngineForTests(engine);
+  __setQueueStoreForTests(new QueueStore());
   handlers = usePlayback();
   return { audio, dispatch: player.dispatch, player, engine, graph };
 }
@@ -345,8 +348,11 @@ describe('usePlayback session lifecycle', () => {
     window.freeplayer.playStart = vi.fn(async () => 9);
     mount();
     await handlers.playTrack(tracks[0]);
-    const cleanup = hookState.effects[2]();
-    cleanup();
+    // Effect order changes as the hook grows; unmount runs every cleanup.
+    for (const effect of hookState.effects) {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') cleanup();
+    }
     await flush();
     expect(window.freeplayer.playEnd).toHaveBeenCalledTimes(1);
     expect(window.freeplayer.playEnd).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 9 }));
