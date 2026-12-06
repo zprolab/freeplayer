@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { usePlayer } from '@/shell/PlayerProvider';
 import { applyMonoFont } from '@/utils/fonts';
-import * as client from '@/core/client';
-import { KEYS } from '@/core/settings';
+import { settings } from '@/platform/settings';
+import { SETTING_KEYS } from '@/domain/settings/model';
 import { getBackbone } from '@/app/instance';
 
 /**
@@ -66,29 +66,29 @@ export function useLibrary(): UseLibraryResult {
           playlists: snapshot.playlists,
         },
       });
-      const impMode = await client.settings.get(KEYS.importMode);
+      const impMode = await settings.get(SETTING_KEYS.importMode);
       if (impMode && !cancelled()) dispatch({ type: 'SET', payload: { importMode: impMode } });
       // Global persistent volume: restore last-used value; fall back to
       // default_volume (first run), then 0.8 — no jumps on restart.
-      const savedVol = await client.settings.get(KEYS.volume);
+      const savedVol = await settings.get(SETTING_KEYS.volume);
       const defVol = savedVol != null
         ? savedVol
-        : await client.settings.get(KEYS.defaultVolume);
+        : await settings.get(SETTING_KEYS.defaultVolume);
       if (defVol != null && !cancelled()) {
         const vol = parseFloat(String(defVol));
         if (isFinite(vol)) {
           dispatch({ type: 'SET', payload: { defaultVolume: vol, volume: vol } });
         }
       }
-      const defVis = await client.settings.get(KEYS.defaultVisualizer);
+      const defVis = await settings.get(SETTING_KEYS.defaultVisualizer);
       if (defVis && !cancelled()) {
         dispatch({ type: 'SET', payload: { defaultVisualizer: defVis, visualizerMode: defVis } });
       }
       // Mono font preference (local fonts only — never fetched from a CDN)
-      const monoFont = await client.settings.get(KEYS.monoFont);
+      const monoFont = await settings.get(SETTING_KEYS.monoFont);
       if (monoFont && !cancelled()) applyMonoFont(monoFont);
       // Sidebar collapse state (1 = collapsed)
-      const collapsed = await client.settings.get(KEYS.sidebarCollapsed);
+      const collapsed = await settings.get(SETTING_KEYS.sidebarCollapsed);
       if (collapsed === '1' && !cancelled()) {
         dispatch({ type: 'SET', payload: { sidebarCollapsed: true } });
       }
@@ -128,29 +128,29 @@ export function useLibrary(): UseLibraryResult {
     dispatch({ type: 'SET', payload: { importModalOpen: false } });
     if (result && !result.canceled) {
       await loadTracks();
-      const setupResult = (await client.library.isSetup()) as { setup: boolean; libraryDir?: string | null };
+      const setupResult = await getBackbone().client.invoke('isSetup');
       dispatch({ type: 'SET', payload: { isSetup: setupResult.setup, libraryDir: setupResult.libraryDir || '' } });
     }
   }, [dispatch, loadTracks]);
 
   const handleImportModeChange = useCallback(async (mode: string): Promise<void> => {
     dispatch({ type: 'SET', payload: { importMode: mode } });
-    await client.settings.set(KEYS.importMode, mode);
+    await settings.set(SETTING_KEYS.importMode, mode);
   }, [dispatch]);
 
   const handleDefaultVolumeChange = useCallback(async (vol: number): Promise<void> => {
     dispatch({ type: 'SET', payload: { defaultVolume: vol } });
-    await client.settings.set(KEYS.defaultVolume, String(vol));
+    await settings.set(SETTING_KEYS.defaultVolume, String(vol));
   }, [dispatch]);
 
   const handleDefaultVisualizerChange = useCallback(async (mode: string): Promise<void> => {
     dispatch({ type: 'SET', payload: { defaultVisualizer: mode } });
-    await client.settings.set(KEYS.defaultVisualizer, mode);
+    await settings.set(SETTING_KEYS.defaultVisualizer, mode);
   }, [dispatch]);
 
   const handleSidebarCollapsedChange = useCallback(async (collapsed: boolean): Promise<void> => {
     dispatch({ type: 'SET', payload: { sidebarCollapsed: collapsed } });
-    await client.settings.set(KEYS.sidebarCollapsed, collapsed ? '1' : '0');
+    await settings.set(SETTING_KEYS.sidebarCollapsed, collapsed ? '1' : '0');
   }, [dispatch]);
 
   const handleResetDatabase = useCallback(async (): Promise<void> => {

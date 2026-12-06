@@ -9,11 +9,11 @@
 // from web/bridge; the exported API shape is unchanged so the UI copy keeps
 // working until each consumer is ported.
 
-import { BridgeClient } from '@/bridge/index';
-import { SettingsStore } from '@/domain/settings/store';
-import { SETTING_KEYS, type SettingKey } from '@/domain/settings/model';
+import { platformClient } from '@/platform/client';
+import { settings, resetSettingsCacheForTests, type SettingValue } from '@/platform/settings';
 
-export type SettingValue = string | number | boolean | null;
+export { settings, resetSettingsCacheForTests };
+export type { SettingValue };
 
 /** The raw bridge object, or null when running outside the shell (tests, web). */
 function bridge(): Record<string, unknown> | null {
@@ -21,7 +21,7 @@ function bridge(): Record<string, unknown> | null {
   return (api as Record<string, unknown> | undefined) ?? null;
 }
 
-const bridgeClient = new BridgeClient({ timeoutMs: 600_000 });
+
 
 /**
  * Deferred so that importing this module never throws — tests and the web build
@@ -40,8 +40,8 @@ function unavailable(method: string): Promise<never> {
 
 /** Call one bridge method, rejecting with a named error when there is no bridge. */
 function call(method: string, ...args: unknown[]): Promise<unknown> {
-  if (!bridgeClient.available) return unavailable(method);
-  return bridgeClient.invokeRaw(method, ...args);
+  if (!platformClient.available) return unavailable(method);
+  return platformClient.invokeRaw(method, ...args);
 }
 
 /**
@@ -62,70 +62,6 @@ function on(_channel: string, method: string, callback: (payload: unknown) => vo
     if (current && typeof off === 'function') (off as (cb: unknown) => void).call(current, undefined);
   };
 }
-
-// ── settings ────────────────────────────────────────────────────────────────
-// Reads/writes go through the backbone SettingsStore: it loads the key set once,
-// keeps a synchronous cache (so UI effects don't re-query native per render) and
-// persists through the bridge. Plugin-scoped keys (`plugin.*`) are not part of
-// the known setting table and keep the direct bridge path.
-const KNOWN_SETTING_KEYS = new Set<string>(Object.values(SETTING_KEYS));
-let settingsStore: SettingsStore | null = null;
-const loadedKeys = new Set<string>();
-
-function store(): SettingsStore {
-  settingsStore ??= new SettingsStore(bridgeClient);
-  return settingsStore;
-}
-
-/** Test-only: drop the cache so each case starts from its own bridge stubs. */
-export function resetSettingsCacheForTests(): void {
-  settingsStore = null;
-  loadedKeys.clear();
-}
-
-function isKnownSetting(key: string): key is SettingKey {
-  return KNOWN_SETTING_KEYS.has(key);
-}
-
-export const settings = {
-  /** The shared store, for the app composition root (Backbone injection). */
-  store,
-  async get(key: string): Promise<SettingValue> {
-    if (!isKnownSetting(key)) return call('getSetting', key) as Promise<SettingValue>;
-    if (!loadedKeys.has(key)) {
-      try {
-        const value = await call('getSetting', key);
-        store().applyCached(key, (value ?? null) as SettingValue);
-        loadedKeys.add(key);
-      } catch {
-        // Do not pin a failed read as null: the next call retries. A transient
-        // bridge error must not look like "setting was erased" for the process.
-        return null;
-      }
-    }
-    return (store().get(key) ?? null) as SettingValue;
-  },
-  /** Read straight from native, bypassing the cache (resync after a failed write). */
-  getFresh(key: string): Promise<SettingValue> {
-    return call('getSetting', key) as Promise<SettingValue>;
-  },
-  async set(key: string, value: unknown): Promise<unknown> {
-    // Keep the historical raw-value write (the native bridge accepts it and the
-    // behaviour suite pins it), then refresh the synchronous cache.
-    if (!isKnownSetting(key)) return call('setSetting', { key, value });
-    // No cache load on the write path: a write must not wait for the full key
-    // set, and the native answer is the source of truth for success.
-    const result = await call('setSetting', { key, value });
-    // A `false` answer is a rejected write: keep the old value visible instead
-    // of caching what native refused.
-    if (result !== false) store().applyCached(key, value as SettingValue);
-    return result;
-  },
-  async getOr(key: string, fallback: unknown): Promise<unknown> {
-    const value = await settings.get(key);
-    return value === undefined || value === null || value === '' ? fallback : value;
-  },
-};
 
 // ── library ─────────────────────────────────────────────────────────────────
 export const library = {

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getCachedCover, setCachedCover } from '@/features/lyrics/coverCache';
-import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
 
 /** Track fields cover loading reads; exported for the CoverArt props type. */
 export interface CoverArtTrack {
@@ -27,7 +27,7 @@ export function useCoverArt(track: unknown): string | null {
         setCoverUrl(cached);
         return;
       }
-      client.lyrics.getCover(coverPath)
+      getBackbone().client.invoke('getCover', coverPath)
         .then((url) => {
           if (!stale && typeof url === 'string' && url) {
             setCachedCover(coverPath, url);

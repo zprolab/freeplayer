@@ -5,7 +5,7 @@
 
 import { useEffect } from 'react';
 import type { Dispatch } from 'react';
-import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
 import { VIEWS, type PlayerAction } from '@/shell/PlayerProvider';
 
 declare global {
@@ -36,7 +36,7 @@ export function useNativeMenuActions({
       'view-stats': () => dispatch({ type: 'SET', payload: { view: VIEWS.STATS } }),
       'view-plugins': () => dispatch({ type: 'SET', payload: { view: VIEWS.PLUGINS } }),
       'view-settings': () => dispatch({ type: 'SET', payload: { view: VIEWS.SETTINGS } }),
-      'open-eq': () => client.equalizer.open(),
+      'open-eq': () => { void getBackbone().client.invoke('openEq'); },
     };
     window.__freeplayerMenuAction = (action: string) => {
       actionRef[action]?.();

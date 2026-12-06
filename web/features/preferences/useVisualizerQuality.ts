@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { audioEngine } from '@/features/playback/audio';
-import * as client from '@/core/client';
+import { settings } from '@/platform/settings';
 
 // ── Analysis quality tiers ──
 // One knob trades frequency resolution against time resolution (inversely
@@ -67,7 +67,7 @@ export function useVisualizerQuality() {
     // The stored preference may differ from the module default: normalise on
     // mount so both surfaces agree with what will actually be analysed.
     let cancelled = false;
-    client.settings.get(SETTING_KEY)
+    settings.get(SETTING_KEY)
       .then((saved) => {
         if (cancelled) return;
         const tier = tierFor(saved);
@@ -84,7 +84,7 @@ export function useVisualizerQuality() {
     const tier = applyQualityTier(id);
     // Persist, and surface a rejection: a silent failure here is exactly how
     // this preference used to be dropped (the native key was not allowlisted).
-    client.settings.set(SETTING_KEY, tier.id)
+    settings.set(SETTING_KEY, tier.id)
       .then((ok) => {
         if (ok === false) console.error('Could not save the analysis quality setting');
       })

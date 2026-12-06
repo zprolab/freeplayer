@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react';
 import type { Playlist, Track } from '@web/contract/models';
-import { parseTracks } from '@web/contract/guards';
 import { usePlayer } from '@/shell/PlayerProvider';
 import { Button, Modal } from '@/ui/components/index';
 import TrackPicker from '@/features/library/ui/TrackPicker';
-import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
 
 /**
  * Payload the modal hands to whichever shell handler is active for the open
@@ -64,8 +63,7 @@ export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSu
       setIsLoadingTracks(true);
       setTracksLoaded(false);
       setTracksError(null);
-      client.playlists.tracks(playlist.id).then((raw) => {
-        const tracks = parseTracks(raw, 'getPlaylistTracks');
+      getBackbone().playlists.tracks(playlist.id).then((tracks) => {
         if (stale) return;
         setSelectedIds(new Set(tracks.map((t) => t.id)));
         setIsLoadingTracks(false);
