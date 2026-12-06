@@ -11,7 +11,6 @@ import MainContent from '@/shell/MainContent';
 import { usePlayer, VIEWS } from '@/shell/PlayerProvider';
 import { isOverlayOpen } from '@/ui/overlay-stack';
 import { usePlayback } from '@/features/playback/usePlayback';
-import { buildShuffleOrder } from '@/features/playback/queue';
 import { useLibrary } from '@/features/library/useLibrary';
 import { sortTracks } from '@/features/library/store';
 import { usePlaylists } from '@/features/playlists/usePlaylists';
@@ -442,18 +441,10 @@ useEffect(() => {
   }, [dispatch, loadTracks]);
 
   const onPlayModeChange = useCallback((m: any) => {
-    // Entering shuffle must seed the play order: the reducer only clears the
-    // stored order when *leaving* shuffle, so without this the empty order made
-    // computeNextIndex fall back to the queue and "shuffle" played the list in
-    // its stored order.
-    if (m === 'shuffle' && state.queue.length > 0) {
-      dispatch({
-        type: 'SET_SHUFFLED_QUEUE',
-        payload: buildShuffleOrder(state.queue, state.currentTrack?.id),
-      });
-    }
+    // The backbone QueueStore seeds the shuffle order itself when the mode
+    // changes; the reducer only carries the UI mirror.
     dispatch({ type: 'SET_PLAY_MODE', payload: m });
-  }, [dispatch, state.queue, state.currentTrack]);
+  }, [dispatch]);
 
   const dismissPlaybackError = useCallback(
     () => dispatch({ type: 'SET_PLAYBACK_ERROR', payload: null }),

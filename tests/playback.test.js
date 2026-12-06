@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { computeNextIndex, computePrevIndex, shuffleArray, buildShuffleOrder } from '@/features/playback/queue';
+import { computeNextIndex, computePrevIndex, shuffleArray, buildShuffleOrder } from '@/domain/playback/queue';
 
 const tracks = [
   { id: 1, title: 'A', file_path: 'path-A' }, { id: 2, title: 'B', file_path: 'path-B' },
