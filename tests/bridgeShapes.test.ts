@@ -140,10 +140,14 @@ describe('createPlaylist reply contract', () => {
   });
 
   it('call site uses the resolved number instead of unpacking a dict', () => {
+    // The UI call site now goes through the backbone PlaylistStore; the store
+    // validates the bare number reply (below) before returning it.
     const src = read('web/features/playlists/usePlaylists.ts');
-    expect(src).toMatch(/const playlistId = await client\.playlists\.create\(/);
+    expect(src).toMatch(/const playlistId = await playlists\.create\(/);
     expect(src).not.toMatch(/lastInsertRowid/);
     expect(src).not.toMatch(/result\.id/);
+    const store = read('web/domain/playlists/store.ts');
+    expect(store).toMatch(/typeof id !== 'number'/);
   });
 
   it('the test bridge mock speaks the same contract as the host', () => {

@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 import type { Track } from '@web/contract/models';
 import { usePlayer } from '@/shell/PlayerProvider';
-import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
 
 export function usePlaylists() {
   const { state, dispatch } = usePlayer();
@@ -10,14 +10,18 @@ export function usePlaylists() {
   // selection the user asked for last may apply its tracks.
   const activeSelectionRef = useRef<number | null>(null);
 
+  // The backbone PlaylistStore owns the list and the per-playlist track cache;
+  // the reducer only mirrors it for the existing UI.
+  const playlists = getBackbone().playlists;
+
   const loadPlaylists = useCallback(async () => {
     try {
-      const data = await client.playlists.list();
+      const data = await playlists.load();
       dispatch({ type: 'SET_PLAYLISTS', payload: data });
     } catch (err) {
       console.error('Failed to load playlists:', err);
     }
-  }, [dispatch]);
+  }, [dispatch, playlists]);
 
   const handleSelectPlaylist = useCallback(async (playlistId: number | null): Promise<void> => {
     if (playlistId === null) {
@@ -27,7 +31,7 @@ export function usePlaylists() {
       activeSelectionRef.current = playlistId;
       dispatch({ type: 'SET', payload: { activePlaylistId: playlistId } });
       try {
-        const tracks = await client.playlists.tracks(playlistId);
+        const tracks = await playlists.tracks(playlistId);
         if (activeSelectionRef.current === playlistId) {
           dispatch({ type: 'SET_PLAYLIST_TRACKS', payload: tracks });
         }
@@ -36,13 +40,13 @@ export function usePlaylists() {
       }
     }
     dispatch({ type: 'SET', payload: { view: 'library' } });
-  }, [dispatch]);
+  }, [dispatch, playlists]);
 
   const handleCreatePlaylist = useCallback(async ({ name, description, trackIds }: { name: string; description?: string; trackIds?: number[] }): Promise<void> => {
     try {
       // The client seam resolves to the new row id (number) and rejects on
       // failure — there is no result object to unwrap.
-      const playlistId = await client.playlists.create({ name, description });
+      const playlistId = await playlists.create(name, description ?? null);
 
       // Combine pendingAddTrack with selected track IDs (deduped) — copy the
       // caller's array, never mutate it in place.
@@ -52,7 +56,7 @@ export function usePlaylists() {
       }
 
       if (allTrackIds.length > 0) {
-        await client.playlists.addTracks({ playlistId, trackIds: allTrackIds });
+        await playlists.addTracks(playlistId, allTrackIds);
       }
 
       await loadPlaylists();
@@ -65,7 +69,7 @@ export function usePlaylists() {
   const handleRenamePlaylist = useCallback(async ({ name }: { name: string }): Promise<void> => {
     if (state.playlistModal?.playlist) {
       try {
-        await client.playlists.rename({ id: state.playlistModal.playlist.id, name });
+        await playlists.rename(state.playlistModal.playlist.id, name);
         await loadPlaylists();
         dispatch({ type: 'SET', payload: { playlistModal: null } });
       } catch (err) {
@@ -80,11 +84,11 @@ export function usePlaylists() {
     if (!pid) return;
 
     try {
-      await client.playlists.setTracks({ playlistId: pid, trackIds });
+      await playlists.setTracks(pid, trackIds);
 
       // If editing the currently active playlist, refresh displayed tracks
       if (state.activePlaylistId === pid) {
-        const tracks = await client.playlists.tracks(pid);
+        const tracks = await playlists.tracks(pid);
         dispatch({ type: 'SET_PLAYLIST_TRACKS', payload: tracks });
       }
 
@@ -97,7 +101,7 @@ export function usePlaylists() {
 
   const handleDeletePlaylist = useCallback(async (playlistId: number): Promise<void> => {
     try {
-      await client.playlists.remove(playlistId);
+      await playlists.remove(playlistId);
       if (state.activePlaylistId === playlistId) {
         dispatch({ type: 'SET', payload: { activePlaylistId: null } });
       }
@@ -109,9 +113,9 @@ export function usePlaylists() {
 
   const handleAddToPlaylist = useCallback(async (playlistId: number, trackId: number): Promise<void> => {
     try {
-      await client.playlists.addTrack({ playlistId, trackId });
+      await playlists.addTracks(playlistId, [trackId]);
       if (state.activePlaylistId === playlistId) {
-        const tracks = await client.playlists.tracks(playlistId);
+        const tracks = await playlists.tracks(playlistId);
         dispatch({ type: 'SET_PLAYLIST_TRACKS', payload: tracks });
       }
       await loadPlaylists();
@@ -123,8 +127,8 @@ export function usePlaylists() {
   const handleRemoveFromPlaylist = useCallback(async (trackId: number): Promise<void> => {
     if (state.activePlaylistId === null) return;
     try {
-      await client.playlists.removeTrack({ playlistId: state.activePlaylistId, trackId });
-      const tracks = await client.playlists.tracks(state.activePlaylistId);
+      await playlists.removeTrack(state.activePlaylistId, trackId);
+      const tracks = await playlists.tracks(state.activePlaylistId);
       dispatch({ type: 'SET_PLAYLIST_TRACKS', payload: tracks });
       await loadPlaylists();
     } catch (err) {
