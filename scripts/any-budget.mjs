@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-const LIMIT = 517;
+const LIMIT = 516;
 const ROOT = new URL('../web', import.meta.url).pathname;
 
 function walk(dir) {

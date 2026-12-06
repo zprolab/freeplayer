@@ -1,5 +1,5 @@
-import { createContext, useContext, useReducer, useRef, type Dispatch, type MutableRefObject, type ReactNode } from 'react';
-import { getPlaybackEngine } from '@/app/playback-engine';
+import { createContext, useContext, useReducer, useRef, useSyncExternalStore, type Dispatch, type MutableRefObject, type ReactNode } from 'react';
+import { getBackbone } from '@/app/instance';
 
 // The shell's UI state is intentionally loosely typed during the legacy→TS
 // migration: every consumer is still a JS module, and the state shape is being
@@ -111,14 +111,44 @@ export function reducer(state: PlayerState, action: PlayerAction): PlayerState {
 }
 
 export function PlayerProvider({ children }: { children?: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  const [uiState, dispatch] = useReducer(reducer, initialState);
+  const backbone = getBackbone();
+  // Transport state is owned by the backbone player store; the reducer above
+  // keeps the UI-only state (library, view, dialogs, search, settings mirrors).
+  const player = useSyncExternalStore(
+    (listener) => backbone.player.subscribe(listener),
+    () => backbone.player.getState(),
+  );
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   if (!audioRef.current) {
     // The playback engine owns the media element: recovery swaps it for a fresh
     // one (a MediaElementAudioSourceNode can never be re-created for the same
     // element), and the adapter mirrors that replacement into this ref.
-    audioRef.current = (getPlaybackEngine().audio || new Audio()) as HTMLAudioElement;
+    audioRef.current = (backbone.engine.audio || new Audio()) as HTMLAudioElement;
   }
+
+  const storedTrack = player.track;
+  const fullTrack = storedTrack === null
+    ? null
+    : uiState.tracks.find((track: { id: number }) => track.id === storedTrack.id) ?? storedTrack;
+  const state: PlayerState = {
+    ...uiState,
+    // Derived transport view for the legacy components.
+    isPlaying: player.status === 'playing',
+    currentTime: player.position,
+    duration: player.duration,
+    currentTrack: fullTrack,
+    playbackError: player.error !== null
+      ? {
+          name: player.error.code,
+          message: player.error.message,
+          src: '',
+          trackId: player.error.trackId,
+          trackTitle: storedTrack?.title ?? null,
+        }
+      : uiState.playbackError,
+  };
   const playSessionIdRef = useRef<number | null>(null);
   const playStartTimeRef = useRef<number | null>(null);
 

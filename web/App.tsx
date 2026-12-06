@@ -123,7 +123,7 @@ export default function App() {
   const { state, dispatch, audioRef } = usePlayer();
   const {
     togglePlayPause, handleNext, handlePrev,
-    handleSeek, handleVolumeChange, playTrackFromList,
+    handleSeek, handleVolumeChange, playTrackFromList, clearPlaybackError,
   } = usePlayback();
   const {
     handleImportComplete, handleImportModeChange,
@@ -428,10 +428,11 @@ useEffect(() => {
     dispatch({ type: 'SET_PLAY_MODE', payload: m });
   }, [dispatch]);
 
-  const dismissPlaybackError = useCallback(
-    () => dispatch({ type: 'SET_PLAYBACK_ERROR', payload: null }),
-    [dispatch],
-  );
+  const dismissPlaybackError = useCallback(() => {
+    // The banner is derived from Backbone.player, so dismissal clears the
+    // store error (and the reducer mirror) instead of only the UI copy.
+    clearPlaybackError();
+  }, [clearPlaybackError]);
 
   const openEq = useCallback(() => {
     // iOS is a single-window app: the EQ renders in a sheet instead of a native

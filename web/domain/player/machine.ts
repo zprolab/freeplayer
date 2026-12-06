@@ -16,7 +16,8 @@ export type PlayerEvent =
   | { type: 'resume/requested' }
   | { type: 'volume/changed'; volume: number }
   | { type: 'muted/changed'; muted: boolean }
-  | { type: 'playback/reset' };
+  | { type: 'playback/reset' }
+  | { type: 'error/cleared' };
 
 function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -100,6 +101,10 @@ export function playerReducer(state: PlayerState, event: PlayerEvent): PlayerSta
     case 'muted/changed': {
       if (event.muted === state.muted) return state;
       return { ...state, muted: event.muted };
+    }
+    case 'error/cleared': {
+      if (state.error === null) return state;
+      return { ...state, error: null };
     }
     case 'playback/reset':
       return {

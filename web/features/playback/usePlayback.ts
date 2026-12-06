@@ -74,26 +74,12 @@ export function usePlayback() {
         // forever while the engine had already moved on. SET_CURRENT_TRACK also
         // clears a stale playback error from an earlier failure; the catch below
         // republishes the new one.
-        dispatch({ type: 'SET_CURRENT_TRACK', payload: track });
         try {
           await controller.play(track as Parameters<typeof controller.play>[0]);
-        } catch (err: any) {
+        } catch (err: unknown) {
+          // The controller already recorded the failure in the player store;
+          // PlayerProvider derives the error banner from it.
           console.error('Playback failed:', err);
-          // The engine could not start this track at all (rejected play, missing
-          // media). Surface it instead of leaving the transport UI in a fake
-          // "playing" state; currentTrack already points at the attempted track,
-          // which is the one the engine holds.
-          dispatch({
-            type: 'SET_PLAYBACK_ERROR',
-            payload: {
-              name: 'PLAYBACK_FAILED',
-              message: String(err?.message || err),
-              src: '',
-              trackId: track?.id ?? null,
-              trackTitle: track?.title ?? null,
-            },
-          });
-          dispatch({ type: 'SET_IS_PLAYING', payload: false });
         }
       });
     sessionTransitionRef.current = transition;
@@ -172,8 +158,7 @@ export function usePlayback() {
 
   const handleSeek = useCallback((time: number): void => {
     controller.seek(time);
-    dispatch({ type: 'SET', payload: { currentTime: time } });
-  }, [controller, dispatch]);
+  }, [controller]);
 
   const handleVolumeChange = useCallback((vol: number): void => {
     // Reject junk input before it reaches the engine gain node or the DB
@@ -213,13 +198,9 @@ export function usePlayback() {
     return () => backbone.setTransportHandlers(null);
   }, [backbone]);
 
-  // Transport state → reducer bridge. The Backbone player store is the
-  // authority (PlaybackController translates engine events into it); the
-  // reducer is the mirror the legacy UI still reads. Engine events that are not
-  // transport state keep direct handlers.
-  const stateRef = useRef(state);
-  stateRef.current = state;
-
+  // The engine replaces the <audio> element when it rebuilds a dead output
+  // path; transport state itself now comes from Backbone.player (PlayerProvider
+  // subscribes), so only the element identity is mirrored here.
   useEffect(() => {
     engine.bind();
     const unsubscribeEngine = engine.subscribe((event) => {
@@ -232,9 +213,6 @@ export function usePlayback() {
           client.diagnostics.log('playback', 'error', `Audio error: ${JSON.stringify(event.failure)}`);
           break;
         case 'element':
-          // The engine replaced the element while recovering the output path.
-          // Both the ref and the reducer carry it: the visualiser receives it as
-          // a prop and must stop observing the dead element.
           audioRef.current = event.element;
           dispatch({ type: 'SET_AUDIO_ELEMENT', payload: event.element });
           break;
@@ -250,36 +228,8 @@ export function usePlayback() {
           break;
       }
     });
-
-    const unsubscribePlayer = backbone.player.subscribe((player) => {
-      dispatch({ type: 'SET_IS_PLAYING', payload: player.status === 'playing' });
-      dispatch({ type: 'SET', payload: { currentTime: player.position, duration: player.duration } });
-      if (player.track !== null) {
-        // The store keeps a TrackRef (small); the UI shows the full row.
-        const full = stateRef.current.tracks.find((track: { id: number }) => track.id === player.track?.id) ?? player.track;
-        dispatch({ type: 'SET_CURRENT_TRACK', payload: full });
-      }
-      if (player.error !== null) {
-        dispatch({
-          type: 'SET_PLAYBACK_ERROR',
-          payload: {
-            name: player.error.code,
-            message: player.error.message,
-            src: '',
-            trackId: player.error.trackId,
-            trackTitle: player.track?.title ?? null,
-          },
-        });
-      } else {
-        dispatch({ type: 'SET_PLAYBACK_ERROR', payload: null });
-      }
-    });
-
-    return () => {
-      unsubscribeEngine();
-      unsubscribePlayer();
-    };
-  }, [backbone, engine, dispatch, audioRef]);
+    return unsubscribeEngine;
+  }, [engine, dispatch, audioRef]);
 
   // Volume is applied by the engine (element volume + graph gain node).
   useEffect(() => {
@@ -320,7 +270,13 @@ export function usePlayback() {
   }, [engine]);
 
 
+  const clearPlaybackError = useCallback(() => {
+    controller.clearError();
+    dispatch({ type: 'SET_PLAYBACK_ERROR', payload: null });
+  }, [controller, dispatch]);
+
   return {
+    clearPlaybackError,
     playTrack,
     togglePlayPause,
     handleNext,

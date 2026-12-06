@@ -56,8 +56,8 @@ normalisation.
       backbone stores take over. App/usePlayback no longer register duplicates.
 - [x] The Backbone facade is the production transport: `app/instance.ts` creates the
       process-lifetime `Backbone` (shared engine + QueueStore), `usePlayback`
-      commands go through its `PlaybackController`, and the legacy reducer
-      mirrors `Backbone.player` state.
+      commands go through its `PlaybackController`, and `PlayerProvider` derives
+      the transport view from `Backbone.player` (the reducer is UI-only).
 - [x] Playback queue: navigation (next/prev/shuffle/repeat) is the backbone
       `domain/playback/queue-store.ts`; `usePlayback` mirrors its snapshot into
       the UI reducer instead of computing indices itself.

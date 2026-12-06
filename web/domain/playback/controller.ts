@@ -137,6 +137,11 @@ export class PlaybackController {
     this.store.dispatch({ type: 'volume/changed', volume });
   }
 
+  /** Dismiss the current failure without changing the loaded track. */
+  clearError(): void {
+    this.store.dispatch({ type: 'error/cleared' });
+  }
+
   setMuted(muted: boolean): void {
     this.engine.setMuted(muted);
     this.store.dispatch({ type: 'muted/changed', muted });

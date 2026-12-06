@@ -237,7 +237,7 @@ function mount(overrides = {}) {
   });
   __setBackboneForTests(backbone);
   handlers = usePlayback();
-  return { audio, dispatch: player.dispatch, player, engine, graph };
+  return { audio, dispatch: player.dispatch, player, engine, graph, backbone };
 }
 
 async function flush(times = 3) {
@@ -312,8 +312,9 @@ describe('usePlayback session lifecycle', () => {
     // Regression: on a failed start the hook only set the error, so currentTrack
     // stayed on the previous track while the engine had already adopted the
     // attempted one — the player bar/library row disagreed with the engine.
+    // Transport state now lives in Backbone.player, so that is what must agree.
     const audio = makeAudio();
-    const { dispatch } = mount({
+    const { backbone } = mount({
       audio,
       state: {
         tracks, queue: tracks, queueIndex: 0, playMode: 'sequential',
@@ -324,30 +325,15 @@ describe('usePlayback session lifecycle', () => {
 
     await handlers.playTrack(tracks[2]);
 
+    const player = backbone.player.getState();
     // The engine really does hold the attempted track (it is assigned before
-    // audio.play() is awaited), so that is what the UI must mirror.
-    expect(engine.currentTrack).toEqual(expect.objectContaining({ id: tracks[2].id }));
-
-    // Fold the real reducer over what the hook dispatched: the final state has
-    // the attempted track selected AND the error banner still present.
-    const { reducer, initialState } = await vi.importActual('@/shell/PlayerProvider');
-    let state = { ...initialState };
-    for (const [action] of dispatch.mock.calls) state = reducer(state, action);
-
-    expect(state.currentTrack).toBe(tracks[2]);
-    expect(state.isPlaying).toBe(false);
-    expect(state.playbackError).toMatchObject({
-      name: 'PLAYBACK_FAILED',
+    // audio.play() is awaited), so that is what the player store reports.
+    expect(player.track).toMatchObject({ id: tracks[2].id, title: tracks[2].title });
+    expect(player.status).toBe('error');
+    expect(player.error).toMatchObject({
       message: 'NotSupportedError',
       trackId: tracks[2].id,
-      trackTitle: tracks[2].title,
     });
-
-    // SET_CURRENT_TRACK clears the notice in the reducer, so the failure must be
-    // published after the track update for the banner to survive.
-    const types = dispatch.mock.calls.map(([action]) => action.type);
-    expect(types.indexOf('SET_CURRENT_TRACK')).toBeGreaterThan(-1);
-    expect(types.indexOf('SET_CURRENT_TRACK')).toBeLessThan(types.indexOf('SET_PLAYBACK_ERROR'));
   });
 
   it('closes the current session on unmount', async () => {
