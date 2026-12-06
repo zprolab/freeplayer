@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 const tracksMock = vi.fn();
 
-vi.mock('@/core/client', () => ({
+vi.mock('@/platform/library', () => ({
   library: { tracks: (...args) => tracksMock(...args) },
 }));
 

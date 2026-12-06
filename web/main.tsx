@@ -5,7 +5,7 @@ import ErrorBoundary from '@/shell/ErrorBoundary';
 import OnboardingPage from '@/features/onboarding/ui/OnboardingPage';
 import { PlayerProvider } from '@/shell/PlayerProvider';
 import './styles/index.css';
-import * as client from '@/core/client';
+import { shell } from '@/platform/shell';
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 const view = new URLSearchParams(window.location.search).get('view');
@@ -13,7 +13,7 @@ const view = new URLSearchParams(window.location.search).get('view');
 if (view === 'eq') {
   root.render(<ErrorBoundary><EqWindow /></ErrorBoundary>);
 } else if (view === 'onboarding') {
-  root.render(<ErrorBoundary><OnboardingPage onDone={() => client.shell.finishOnboarding()} /></ErrorBoundary>);
+  root.render(<ErrorBoundary><OnboardingPage onDone={() => shell.finishOnboarding()} /></ErrorBoundary>);
 } else {
   root.render(
     <ErrorBoundary>

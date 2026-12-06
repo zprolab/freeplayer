@@ -4,7 +4,7 @@
 // same pieces it always did.
 
 import { Button } from '@/ui/components/index';
-import * as client from '@/core/client';
+import { plugins } from '@/platform/plugins';
 import PluginCard from './PluginCard';
 import PluginNewNotice from './PluginNewNotice';
 import type { PluginRecord } from './pluginPageTypes';
@@ -39,7 +39,7 @@ export default function PluginList({
       ))}
       <div className="plugins-footer">
         <Button variant="secondary" onClick={onRefresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</Button>
-        <Button variant="secondary" onClick={() => client.plugins.openDirectory()}>Open Plugins Folder</Button>
+        <Button variant="secondary" onClick={() => plugins.openDirectory()}>Open Plugins Folder</Button>
         <span className="plugins-dir-path">~/Library/Application Support/FreePlayer/plugins/</span>
       </div>
     </div>

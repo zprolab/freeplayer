@@ -19,7 +19,7 @@
 // fails loudly instead of making the checks vacuous.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   extractSwiftSource,
@@ -34,7 +34,19 @@ const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 const shim = read('core/bridge/fp-shim.js');
 const swift = read('core/src/platform/apple/shared/BridgeShim.swift');
-const client = read('web/core/client.ts');
+const webTsFiles = (() => {
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (full.endsWith('.ts')) files.push(full);
+    }
+  };
+  walk(join(REPO_ROOT, 'web'));
+  return files;
+})();
+const client = webTsFiles.map((file) => readFileSync(file, 'utf8')).join('\n');
 
 // ── parsers ──────────────────────────────────────────────────────────────────
 
@@ -63,14 +75,15 @@ function shimInvokedMethods() {
   return new Set([...shim.matchAll(/api\._invoke\('(\w+)'/g)].map((m) => m[1]));
 }
 
-/** Methods the renderer calls through the seam: `call('X', …)`. */
+/** Methods the renderer calls through the bridge: `.invoke('X'`/`.invokeRaw('X'`. */
 function clientCallMethods() {
-  return new Set([...client.matchAll(/\bcall\('(\w+)'/g)].map((m) => m[1]));
+  return new Set([...client.matchAll(/\.invoke(?:Raw)?\(\s*'(\w+)'/g)].map((m) => m[1]));
 }
 
-/** Native -> renderer channels the seam subscribes to: `on('control', 'X', cb)`. */
+/** Native -> renderer channels the bridge event layer subscribes to. */
 function clientSubscriptionMethods() {
-  return new Set([...client.matchAll(/\bon\('[^']*',\s*'(\w+)'/g)].map((m) => m[1]));
+  const events = read('web/bridge/events.ts');
+  return new Set([...events.matchAll(/\b(onMediaKey|onPlaybackControl|onEqChange)\b/g)].map((m) => m[1]));
 }
 
 /** Bridge methods the portable C++ core owns (`dispatcher_.add[Async]("X"`). */
@@ -136,7 +149,7 @@ describe('client <-> shim method parity', () => {
     expect(wrappers.size, 'no window.freeplayer wrappers parsed').toBeGreaterThan(50);
     expect(invoked.size, 'no api._invoke() targets parsed').toBeGreaterThan(50);
     expect(calls.size, 'no client call() methods parsed').toBeGreaterThan(40);
-    expect(subscriptions.size, 'no client on() channels parsed').toBeGreaterThan(1);
+    expect(subscriptions.size, 'no bridge push channels parsed').toBeGreaterThan(1);
   });
 
   it('exposes every method the renderer calls', () => {

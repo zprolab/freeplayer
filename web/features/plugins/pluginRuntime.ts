@@ -12,7 +12,13 @@ import diagnosticsManifest from '@/plugins/builtin/diagnostics/manifest.json';
 import * as diagnosticsMain from '@/plugins/builtin/diagnostics/main';
 import { createLoader } from '@/plugins/loader';
 import { createPluginApi } from '@/plugins/api';
-import * as client from '@/core/client';
+import { plugins } from '@/platform/plugins';
+import { settings } from '@/platform/settings';
+import { diagnostics } from '@/platform/diagnostics';
+import { lyrics } from '@/platform/lyrics';
+import { http } from '@/platform/http';
+import { tracks } from '@/platform/tracks';
+import { library } from '@/platform/library';
 import type { PluginRuntime } from '@/features/plugins/ui/PluginPage';
 
 let pluginRuntime: PluginRuntime | null = null;
@@ -63,52 +69,52 @@ export async function getPluginRuntime(
 ): Promise<PluginRuntime> {
   if (pluginRuntime) return pluginRuntime;
   const loader = createLoader({
-    readFile: (pluginId: string, relPath: string) => client.plugins.readFile(pluginId, relPath),
+    readFile: (pluginId: string, relPath: string) => plugins.readFile(pluginId, relPath),
     importUrl: (url: string) => import(/* @vite-ignore */ url),
     createApi: (pluginId: string) => createPluginApi(pluginId, [], {
       bridge: {
         http: {
-          getJson: (url: string) => client.http.getJson(url),
-          getBase64: (url: string) => client.http.getBase64(url),
+          getJson: (url: string) => http.getJson(url),
+          getBase64: (url: string) => http.getBase64(url),
         },
         stats: {
           query: (params: unknown) => getBackbone().stats.query(params as Record<string, unknown>),
         },
         metadata: {
-          getTrackInfo: (id: number) => client.library.track(id),
-          getLyrics: (id: number) => client.lyrics.get(id).then((r) => (r ? (isRecord(r) ? r['content'] : undefined) : r)),
-          getCover: (id: number) => client.library.track(id).then((t) => {
+          getTrackInfo: (id: number) => library.track(id),
+          getLyrics: (id: number) => lyrics.get(id).then((r) => (r ? (isRecord(r) ? r['content'] : undefined) : r)),
+          getCover: (id: number) => library.track(id).then((t) => {
             if (!isRecord(t)) return null;
             // The native getter tolerates the legacy null path (no "no cover"
             // sentinel), so the value is passed through unchanged.
-            return client.lyrics.getCover(t['cover_path'] as string);
+            return lyrics.getCover(t['cover_path'] as string);
           }),
-          saveLyrics: (id: number, content: string) => client.lyrics.save(id, content),
-          saveCover: (id: number, base64: string) => client.lyrics.saveCover(id, base64),
-          updateTrack: (id: number, fields: Record<string, unknown>) => client.tracks.update({ id, ...fields }),
-          removeLyrics: (id: number) => client.lyrics.remove(id),
+          saveLyrics: (id: number, content: string) => lyrics.save(id, content),
+          saveCover: (id: number, base64: string) => lyrics.saveCover(id, base64),
+          updateTrack: (id: number, fields: Record<string, unknown>) => tracks.update({ id, ...fields }),
+          removeLyrics: (id: number) => lyrics.remove(id),
         },
       },
       player: liveBridge.player,
       audio: liveBridge.audio,
       events: liveBridge.events,
       settings: {
-        get: (key: string) => client.settings.get(key),
-        set: (key: string, value: unknown) => client.settings.set(key, value),
+        get: (key: string) => settings.get(key),
+        set: (key: string, value: unknown) => settings.set(key, value),
       },
       pluginSettings,
-      log: (id: string, level: string, msg: string) => { console.warn(`[plugin:${id}]`, level, msg); client.diagnostics.log(id, level, msg); },
+      log: (id: string, level: string, msg: string) => { console.warn(`[plugin:${id}]`, level, msg); diagnostics.log(id, level, msg); },
     }),
     onDenied: (pluginId: string, key: string) => console.warn(`[plugin:${pluginId}] permission denied: ${key}`),
   });
   const registry = createRegistry({
-    listPlugins: () => client.plugins.list(),
-    readFile: (pluginId: string, relPath: string) => client.plugins.readFile(pluginId, relPath),
+    listPlugins: () => plugins.list(),
+    readFile: (pluginId: string, relPath: string) => plugins.readFile(pluginId, relPath),
     loader,
-    log: (id: string, level: string, msg: string) => { console.warn(`[plugin:${id}]`, level, msg); client.diagnostics.log(id, level, msg); },
-    getSetting: (k: string) => client.settings.get(k),
-    setSetting: (data: { key: string; value: unknown }) => client.settings.set(data.key, data.value),
-    uninstallPlugin: (id: string) => client.plugins.uninstall(id),
+    log: (id: string, level: string, msg: string) => { console.warn(`[plugin:${id}]`, level, msg); diagnostics.log(id, level, msg); },
+    getSetting: (k: string) => settings.get(k),
+    setSetting: (data: { key: string; value: unknown }) => settings.set(data.key, data.value),
+    uninstallPlugin: (id: string) => plugins.uninstall(id),
   });
   for (const b of BUILTIN_PLUGINS) registry.registerBuiltin(b);
   registry.registerBuiltin({ id: 'diagnostics-log', manifestRaw: diagnosticsManifest, builtin: true, module: diagnosticsMain });
@@ -116,10 +122,10 @@ export async function getPluginRuntime(
   await registry.restoreState();
   const meta = createMetadataRegistry({
     registry,
-    getSetting: (k: string) => client.settings.get(k),
-    saveLyrics: (trackId: number, content: string) => client.lyrics.save(trackId, content),
-    saveCover: (trackId: number, base64: string) => client.lyrics.saveCover(trackId, base64),
-    updateTrack: (id: number, fields: Record<string, unknown>) => client.tracks.update({ id, ...fields }),
+    getSetting: (k: string) => settings.get(k),
+    saveLyrics: (trackId: number, content: string) => lyrics.save(trackId, content),
+    saveCover: (trackId: number, base64: string) => lyrics.saveCover(trackId, base64),
+    updateTrack: (id: number, fields: Record<string, unknown>) => tracks.update({ id, ...fields }),
   });
   pluginRuntime = { registry, meta };
   return pluginRuntime;

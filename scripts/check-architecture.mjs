@@ -41,7 +41,7 @@ for (const file of walk(join(ROOT, 'web'))) {
 
 const renderTests = walk(join(ROOT, 'web/features')).filter((file) => file.endsWith('.test.tsx')).length;
 if (seamImports > BUDGET.coreClientImports) {
-  problems.push(`core/client compatibility seam: ${seamImports} imports (budget ${BUDGET.coreClientImports}); migrate a call site instead of adding one`);
+  problems.push(`core/client compatibility seam: ${seamImports} imports (budget ${BUDGET.coreClientImports}); the seam must not come back`);
 }
 if (renderTests < BUDGET.screenRenderTests) {
   problems.push(`screen render tests: ${renderTests} (budget ${BUDGET.screenRenderTests})`);

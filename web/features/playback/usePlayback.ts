@@ -3,7 +3,8 @@ import type { Track } from '@/contract/models';
 import type { TrackRef } from '@/domain/player/state';
 import { usePlayer } from '@/shell/PlayerProvider';
 import { getBackbone } from '@/app/instance';
-import * as client from '@/core/client';
+import { settings } from '@/platform/settings';
+import { diagnostics } from '@/platform/diagnostics';
 import { KEYS } from '@/core/settings';
 
 // React adapter over PlaybackEngine.
@@ -156,7 +157,7 @@ export function usePlayback() {
     const v = Math.min(Math.max(vol, 0), 1);
     controller.setVolume(v);
     dispatch({ type: 'SET_VOLUME', payload: v });
-    client.settings.set(KEYS.volume, String(v))
+    settings.set(KEYS.volume, String(v))
       .catch(() => {});
   }, [controller, dispatch]);
 
@@ -196,18 +197,18 @@ export function usePlayback() {
           break;
         case 'failed':
           console.error('Audio error:', event.failure.code, event.failure.message || '', 'src:', event.failure.src);
-          client.diagnostics.log('playback', 'error', `Audio error: ${JSON.stringify(event.failure)}`);
+          diagnostics.log('playback', 'error', `Audio error: ${JSON.stringify(event.failure)}`);
           break;
         case 'element':
           audioRef.current = event.element;
           dispatch({ type: 'SET_AUDIO_ELEMENT', payload: event.element });
           break;
         case 'outputRecovered':
-          client.diagnostics.log('playback', 'warn',
+          diagnostics.log('playback', 'warn',
             `Audio output recovered (${event.reason || 'unknown'})`);
           break;
         case 'outputLost':
-          client.diagnostics.log('playback', 'error',
+          diagnostics.log('playback', 'error',
             `Audio output lost after repeated recovery attempts (${event.reason || 'unknown'})`);
           break;
         default:

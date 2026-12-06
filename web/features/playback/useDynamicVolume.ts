@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayer } from '@/shell/PlayerProvider';
-import * as client from '@/core/client';
+import { settings } from '@/platform/settings';
+import { loudness } from '@/platform/loudness';
 import { KEYS, asBool, boolToStored } from '@/core/settings';
 import {
   DEFAULT_TARGET_DB, clampTargetDb, parseTargetDb, measuredPercent,
@@ -58,9 +59,9 @@ export function useDynamicVolume() {
     let cancelled = false;
     (async () => {
       const [enabledRaw, targetRaw, statusRaw] = await Promise.all([
-        client.settings.get(KEYS.dynamicVolume).catch(() => null),
-        client.settings.get(KEYS.dynamicVolumeTarget).catch(() => null),
-        client.loudness.status().catch(() => null),
+        settings.get(KEYS.dynamicVolume).catch(() => null),
+        settings.get(KEYS.dynamicVolumeTarget).catch(() => null),
+        loudness.status().catch(() => null),
       ]);
       if (cancelled || !mountedRef.current) return;
       setEnabled(asBool(enabledRaw));
@@ -99,7 +100,7 @@ export function useDynamicVolume() {
       const finalStatus = await runLoudnessSweep({
         analyze: (params) => {
           const priority = currentTrackIdRef.current;
-          return client.loudness.analyze(
+          return loudness.analyze(
             typeof priority === 'number' && Number.isInteger(priority) && priority > 0
               ? { ...params, trackId: priority }
               : params,
@@ -134,7 +135,7 @@ export function useDynamicVolume() {
     setEnabled(on);
     setError(null);
     try {
-      const saved = await client.settings.set(KEYS.dynamicVolume, boolToStored(on));
+      const saved = await settings.set(KEYS.dynamicVolume, boolToStored(on));
       if (saved === false) throw new Error('native rejected the setting');
     } catch (err) {
       console.warn('Failed to save dynamic volume setting:', err);
@@ -147,7 +148,7 @@ export function useDynamicVolume() {
     const next = clampTargetDb(value);
     setTargetDb(next);
     try {
-      const saved = await client.settings.set(KEYS.dynamicVolumeTarget, String(next));
+      const saved = await settings.set(KEYS.dynamicVolumeTarget, String(next));
       if (saved === false) throw new Error('native rejected the setting');
       setError(null);
     } catch (err) {
@@ -167,7 +168,7 @@ export function useDynamicVolume() {
 
   const refreshStatus = useCallback(async () => {
     try {
-      const next = await client.loudness.status();
+      const next = await loudness.status();
       if (mountedRef.current && next && typeof next === 'object') {
         setStatus(normalizeLoudnessStatus(next));
       }

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, type KeyboardEvent } from 'react';
 import { Button, Modal } from '@/ui/components/index';
 import type { Track } from '@web/contract/models';
-import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
 
 export interface EditModalProps {
   track: Track;
@@ -62,7 +62,7 @@ export default function EditModal({ track, onClose, onSaved }: EditModalProps) {
       // columns under `fields` left the native whitelist loop with nothing to
       // match, so Database.updateTrack returned false and EVERY edit was
       // silently discarded while the dialog still closed as though it saved.
-      await client.tracks.update({
+      await getBackbone().client.invoke('updateTrack', {
         id: track.id,
         title: title.trim(),
         artist: artist.trim() || 'Unknown Artist',

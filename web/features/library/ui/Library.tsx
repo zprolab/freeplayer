@@ -4,7 +4,8 @@ import EditModal from '@/features/metadata/ui/EditModal';
 import PlaylistMenu from '@/features/playlists/ui/PlaylistMenu';
 import { formatTime } from '@/utils/format';
 import { IconButton } from '@/ui/components/index';
-import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
+import { lyrics } from '@/platform/lyrics';
 import { useBlockingOverlay } from '@/ui/overlay-stack';
 
 const SORT_COLUMNS = [
@@ -95,7 +96,7 @@ const Library = memo(function Library({
 
   const handleDelete = async () => {
     if (contextMenu) {
-      await client.tracks.remove(contextMenu.track.id);
+      await getBackbone().client.invoke('deleteTrack', contextMenu.track.id);
       setContextMenu(null);
       onTracksChanged?.();
     }
@@ -115,14 +116,14 @@ const Library = memo(function Library({
 
   const handleUploadLrc = async () => {
     if (contextMenu) {
-      await client.lyrics.upload(contextMenu.track.id);
+      await lyrics.upload(contextMenu.track.id);
       setContextMenu(null);
     }
   };
 
   const handleRemoveLrc = async () => {
     if (contextMenu) {
-      await client.lyrics.remove(contextMenu.track.id);
+      await lyrics.remove(contextMenu.track.id);
       setContextMenu(null);
     }
   };

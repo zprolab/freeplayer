@@ -4,7 +4,7 @@
 // is just the operation it starts.
 
 import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill';
-import * as client from '@/core/client';
+import { lyrics } from '@/platform/lyrics';
 import { isRecord } from './pluginPageHelpers';
 import type {
   BackfillKind, BackfillProgress, BackfillTrack, PluginMetaRegistry, PluginRecord,
@@ -44,12 +44,12 @@ export async function runPluginBackfill({
     ),
     missingCheck: async (t: BackfillTrack) => {
       if (kind === 'lyrics') {
-        const lrc = await client.lyrics.get(t.id).catch(() => null);
+        const lrc = await lyrics.get(t.id).catch(() => null);
         return !isRecord(lrc) || !lrc['content'];
       }
       if (kind === 'cover') {
         if (!t.cover_path) return true;
-        return !(await client.lyrics.getCover(t.cover_path).catch(() => null));
+        return !(await lyrics.getCover(t.cover_path).catch(() => null));
       }
       return needsMetadataFill(t);
     },

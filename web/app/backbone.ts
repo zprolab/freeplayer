@@ -31,7 +31,7 @@ export interface BackboneOptions {
   engine?: PlaybackEngine;
   /** Injectable queue; production shares the UI's process-lifetime QueueStore. */
   queue?: QueueStore;
-  /** Injectable settings store; production shares core/client's cached store. */
+  /** Injectable settings store; production shares the platform settings port. */
   settings?: SettingsStore;
   /**
    * UI-owned push channels: when false the facade does not subscribe to the

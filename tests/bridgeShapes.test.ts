@@ -45,17 +45,20 @@ function collectFiles(dir, suffix) {
 
 // ── parsers ──────────────────────────────────────────────────────────────────
 
-/** Method names the client seam calls: `call('getTracks', …)`. */
+/** Every `.invoke('X'`/`.invokeRaw('X'` call across the web tree. */
 function clientCallMethods() {
-  const src = read('web/core/client.ts');
-  return new Set([...src.matchAll(/\bcall\('(\w+)'/g)].map((m) => m[1]));
+  const methods = new Set();
+  for (const file of collectFiles(join(repo, 'web'), '.ts')) {
+    for (const m of readFileSync(file, 'utf8').matchAll(/\.invoke(?:Raw)?\(\s*'(\w+)'/g)) methods.add(m[1]);
+  }
+  return methods;
 }
 
-/** Method names the client subscribes to: `on('control', 'onPlaybackControl', cb)`. */
+/** Native push channels the bridge event layer subscribes to. */
 function clientSubscriptions() {
-  const src = read('web/core/client.ts');
+  const src = read('web/bridge/events.ts');
   const methods = new Set();
-  for (const m of src.matchAll(/\bon\('[^']*',\s*'(\w+)'/g)) methods.add(m[1]);
+  for (const m of src.matchAll(/\b(onMediaKey|onPlaybackControl|onEqChange)\b/g)) methods.add(m[1]);
   return methods;
 }
 
@@ -131,12 +134,12 @@ describe('createPlaylist reply contract', () => {
     expect([...handler.matchAll(/throw bridge::Reject\(/g)]).toHaveLength(2);
   });
 
-  it('client seam accepts only a positive integer rowid', () => {
-    const client = read('web/core/client.ts');
-    const create = client.slice(client.indexOf('async create('), client.indexOf('rename:'));
+  it('PlaylistStore is the single validator of the bare rowid reply', () => {
+    const store = read('web/domain/playlists/store.ts');
+    const create = store.slice(store.indexOf('async create('), store.indexOf('async rename('));
     expect(create).toMatch(/typeof id !== 'number'/);
     expect(create).toMatch(/Number\.isInteger\(id\)/);
-    expect(create).toMatch(/throw new Error\(`createPlaylist returned/);
+    expect(create).toMatch(/createPlaylist returned/);
   });
 
   it('call site uses the resolved number instead of unpacking a dict', () => {
@@ -156,20 +159,15 @@ describe('createPlaylist reply contract', () => {
     expect(setup).not.toMatch(/lastInsertRowid/);
   });
 
-  it('the seam rejects a dict reply end-to-end and passes a number through', async () => {
-    const client = await import('../web/core/client');
-    // One reference to the injected shim object: assigning through it mutates
-    // the same `window.freeplayer` the client seam reads.
-    const fp = window.freeplayer!;
-    const original = fp.createPlaylist;
-    try {
-      fp.createPlaylist = async () => ({ lastInsertRowid: 7 });
-      await expect(client.playlists.create({ name: 'x' })).rejects.toThrow(/row id was expected/);
-      fp.createPlaylist = async () => 7;
-      await expect(client.playlists.create({ name: 'x' })).resolves.toBe(7);
-    } finally {
-      fp.createPlaylist = original;
-    }
+  it('PlaylistStore rejects a dict reply end-to-end and passes a number through', async () => {
+    const { BridgeClient, FakeBridge } = await import('@/bridge');
+    const { PlaylistStore } = await import('@/domain/playlists/store');
+    const fake = new FakeBridge();
+    const store = new PlaylistStore(new BridgeClient({ api: fake.api }));
+    fake.api.createPlaylist = async () => ({ lastInsertRowid: 7 });
+    await expect(store.create('x')).rejects.toThrow(/row id was expected/);
+    fake.api.createPlaylist = async () => 7;
+    await expect(store.create('x')).resolves.toBe(7);
   });
 });
 

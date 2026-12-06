@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Button } from '@/ui/components/index';
-import * as client from '@/core/client';
+import { diagnostics } from '@/platform/diagnostics';
 
 // Last-resort guard around the app shell. React unmounts the whole root when a
 // render throws and nothing catches it; this bounds the blast radius.
@@ -22,7 +22,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('Unhandled render error:', error, info?.componentStack || '');
     try {
-      void client.diagnostics.log('ui', 'error', `Render error: ${error?.message || error}`);
+      void diagnostics.log('ui', 'error', `Render error: ${error?.message || error}`);
     } catch {
       // Logging must never be the thing that crashes the crash handler.
     }

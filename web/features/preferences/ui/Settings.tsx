@@ -11,7 +11,9 @@ import { useTraySettings } from '@/features/preferences/useTraySettings';
 import { applyMonoFont } from '@/utils/fonts';
 import licenseText from '@root/LICENSE?raw';
 import noticesText from '@root/THIRD-PARTY-NOTICES.txt?raw';
-import * as client from '@/core/client';
+import { settings } from '@/platform/settings';
+import { shell } from '@/platform/shell';
+import { getBackbone } from '@/app/instance';
 import { KEYS } from '@/core/settings';
 import LibrarySettings from './settings/LibrarySettings';
 import PlaybackSettings from './settings/PlaybackSettings';
@@ -71,9 +73,9 @@ const Settings = memo(function Settings({
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      client.settings.get(KEYS.monoFont),
-      client.settings.get(KEYS.uiMode),
-      client.shell.platform(),
+      settings.get(KEYS.monoFont),
+      settings.get(KEYS.uiMode),
+      shell.platform(),
     ])
       .then(([font, mode, plat]) => {
         if (cancelled) return;
@@ -88,13 +90,13 @@ const Settings = memo(function Settings({
   const handleMonoFontChange = async (value: string): Promise<void> => {
     setMonoFont(value);
     applyMonoFont(value);
-    await client.settings.set(KEYS.monoFont, value);
+    await settings.set(KEYS.monoFont, value);
   };
 
   const handleUnifiedLayoutChange = (unified: boolean): void => {
     const v = unified ? 'unified' : 'classic';
     setUiMode(v);
-    client.settings.set(KEYS.uiMode, v);
+    settings.set(KEYS.uiMode, v);
     window.dispatchEvent(new Event('fp-appearance-changed'));
   };
 
@@ -105,15 +107,15 @@ const Settings = memo(function Settings({
 
   const handleChangeLibraryDir = async () => {
     // Native replies { canceled, path, libraryDir }; only `path` is consumed.
-    const result = asRecord(await client.library.selectDirectory());
+    const result = asRecord(await getBackbone().client.invoke('selectLibraryDir'));
     if (!result['canceled'] && typeof result['path'] === 'string') {
-      await client.settings.set(KEYS.libraryDir, result['path']);
+      await settings.set(KEYS.libraryDir, result['path']);
       onLibraryDirChange(result['path']);
     }
   };
 
   const handleReset = async () => {
-    await client.library.reset();
+    await getBackbone().client.invoke('resetDatabase');
     setShowResetConfirm(false);
     onResetDatabase();
   };

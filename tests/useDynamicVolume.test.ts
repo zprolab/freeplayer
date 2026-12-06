@@ -1,4 +1,4 @@
-import { resetSettingsCacheForTests } from '@/core/client';
+import { resetSettingsCacheForTests } from '@/platform/settings';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Same lightweight React harness as useTraySettings.test.ts: effects and state

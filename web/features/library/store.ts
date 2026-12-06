@@ -12,7 +12,7 @@
 // those two drift, the same list appears in two different orders depending on
 // which screen you opened — so they are documented together here.
 
-import * as client from '@/core/client';
+import { library } from '@/platform/library';
 
 /**
  * Sort keys the host accepts for the library query.
@@ -57,7 +57,7 @@ export type TrackRow = Record<string, unknown>;
 export async function fetchTracks({ search = '', sortBy = 'title', sortDir = 'ASC' }: FetchTracksOptions = {}): Promise<TrackRow[]> {
   const sort = HOST_SORTABLE.has(sortBy) ? sortBy : 'title';
   const dir = sortDir === 'DESC' ? 'DESC' : 'ASC';
-  const data = await client.library.tracks({ search, sortBy: sort, sortDir: dir });
+  const data = await library.tracks({ search, sortBy: sort, sortDir: dir });
   return Array.isArray(data) ? (data as TrackRow[]) : [];
 }
 

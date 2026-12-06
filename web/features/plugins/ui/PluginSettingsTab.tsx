@@ -5,7 +5,7 @@
 
 import type { Dispatch, SetStateAction } from 'react';
 import { Button, ToggleSwitch } from '@/ui/components/index';
-import * as client from '@/core/client';
+import { settings } from '@/platform/settings';
 import { KEYS, writePluginSetting } from '@/core/settings';
 import { isBackfillRunning } from '@/features/library/backfill';
 import PluginBackendSelect from './PluginBackendSelect';
@@ -122,7 +122,7 @@ export default function PluginSettingsTab({
           plugins={plugins}
           onChange={(value) => {
             onSettingsValuesChange((values) => ({ ...values, lyricsBackend: value }));
-            client.settings.set(KEYS.lyricsBackend, value);
+            settings.set(KEYS.lyricsBackend, value);
           }}
         />
       )}
@@ -136,7 +136,7 @@ export default function PluginSettingsTab({
           plugins={plugins}
           onChange={(value) => {
             onSettingsValuesChange((values) => ({ ...values, coverBackend: value }));
-            client.settings.set(KEYS.coverBackend, value);
+            settings.set(KEYS.coverBackend, value);
           }}
         />
       )}
@@ -150,7 +150,7 @@ export default function PluginSettingsTab({
           plugins={plugins}
           onChange={(value) => {
             onSettingsValuesChange((values) => ({ ...values, metadataBackend: value }));
-            client.settings.set(KEYS.metadataBackend, value);
+            settings.set(KEYS.metadataBackend, value);
           }}
         />
       )}

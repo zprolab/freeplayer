@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { settings, resetSettingsCacheForTests } from '@/core/client';
+import { settings, resetSettingsCacheForTests } from '@/platform/settings';
 
 type FreeplayerHost = {
   getSetting: (key: string) => Promise<unknown>;

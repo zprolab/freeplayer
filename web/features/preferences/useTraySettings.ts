@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import * as client from '@/core/client';
+import { settings } from '@/platform/settings';
+import { shell } from '@/platform/shell';
 import { KEYS, asBool } from '@/core/settings';
 
 const SAVE_FAILED = 'Could not save this setting — the change was not applied. Please try again.';
@@ -37,16 +38,16 @@ export function useTraySettings() {
 
   useEffect(() => {
     let cancelled = false;
-    const loadTrayEnabled = client.settings.get(KEYS.trayEnabled)
+    const loadTrayEnabled = settings.get(KEYS.trayEnabled)
       .then((v) => { if (!cancelled) setTrayEnabled(asBool(v)); })
       .catch(() => {});
-    const loadTrayNotify = client.settings.get(KEYS.trayNotify)
+    const loadTrayNotify = settings.get(KEYS.trayNotify)
       .then((v) => { if (!cancelled) setTrayNotify(asBool(v)); })
       .catch(() => {});
-    const loadStartHidden = client.settings.get(KEYS.startHidden)
+    const loadStartHidden = settings.get(KEYS.startHidden)
       .then((v) => { if (!cancelled) setStartHidden(asBool(v)); })
       .catch(() => {});
-    const loadStartOnBoot = client.shell.loginItem()
+    const loadStartOnBoot = shell.loginItem()
       .then((login) => { if (!cancelled) setStartOnBoot(loginItemOpenAtLogin(login)); })
       .catch(() => {});
     Promise.allSettled([loadTrayEnabled, loadTrayNotify, loadStartHidden, loadStartOnBoot])
@@ -99,9 +100,9 @@ export function useTraySettings() {
     const key = 'tray_enabled';
     const gen = nextGen(key);
     const ok = await persist(key, gen,
-      () => client.settings.set(key, val),
+      () => settings.set(key, val),
       () => resync(key, gen,
-        () => client.settings.getFresh(key),
+        () => settings.getFresh(key),
         (v) => { if (isLatest(key, gen)) setTrayEnabled(asBool(v)); }));
     if (ok && isLatest(key, gen)) setTrayEnabled(val);
   };
@@ -110,9 +111,9 @@ export function useTraySettings() {
     const key = 'tray_notify';
     const gen = nextGen(key);
     const ok = await persist(key, gen,
-      () => client.settings.set(key, val),
+      () => settings.set(key, val),
       () => resync(key, gen,
-        () => client.settings.getFresh(key),
+        () => settings.getFresh(key),
         (v) => { if (isLatest(key, gen)) setTrayNotify(asBool(v)); }));
     if (ok && isLatest(key, gen)) setTrayNotify(val);
   };
@@ -123,22 +124,22 @@ export function useTraySettings() {
     const key = 'start_on_boot';
     const gen = nextGen(key);
     setSettingsError(null);
-    const native: unknown = await client.shell.setLoginItem({ openAtLogin: val, openAsHidden: startHidden })
+    const native: unknown = await shell.setLoginItem({ openAtLogin: val, openAsHidden: startHidden })
       .catch(() => null);
     if (loginItemFailed(native)) {
       if (!isLatest(key, gen)) return;
       setSettingsError(SAVE_FAILED);
       await resync(key, gen,
-        () => client.shell.loginItem().then((l) => (loginItemOpenAtLogin(l) ? '1' : '0')),
+        () => shell.loginItem().then((l) => (loginItemOpenAtLogin(l) ? '1' : '0')),
         (v) => { if (isLatest(key, gen)) setStartOnBoot(asBool(v)); });
       return;
     }
-    const ok = await client.settings.set(key, val).catch(() => false);
+    const ok = await settings.set(key, val).catch(() => false);
     if (ok === false) {
       if (!isLatest(key, gen)) return;
       setSettingsError(SAVE_FAILED);
       await resync(key, gen,
-        () => client.settings.getFresh(key),
+        () => settings.getFresh(key),
         () => {}); // keep the native-confirmed state; the DB mirror is best-effort
       return;
     }
@@ -151,12 +152,12 @@ export function useTraySettings() {
     const key = 'start_hidden';
     const gen = nextGen(key);
     const ok = await persist(key, gen,
-      () => client.settings.set(key, val ? '1' : '0'),
+      () => settings.set(key, val ? '1' : '0'),
       () => resync(key, gen,
-        () => client.settings.getFresh(key),
+        () => settings.getFresh(key),
         (v) => { if (isLatest(key, gen)) setStartHidden(asBool(v)); }));
     if (!ok) return;
-    client.shell.setLoginItem({ openAtLogin: startOnBoot, openAsHidden: val }).catch(() => {});
+    shell.setLoginItem({ openAtLogin: startOnBoot, openAsHidden: val }).catch(() => {});
     if (isLatest(key, gen)) setStartHidden(val);
   };
 

@@ -65,7 +65,7 @@ export class BridgeClient {
   /**
    * Untyped invoke for the compatibility seam. Unlike `invoke`, the method name
    * is not checked against the generated contract, so it is only used by
-   * `core/client.ts` until that seam is deleted; new code must use `invoke`.
+   * the platform ports; new code must use `invoke`.
    */
   invokeRaw(method: string, ...args: readonly unknown[]): Promise<unknown> {
     const api = this.resolveApi();

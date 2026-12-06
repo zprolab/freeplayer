@@ -22,19 +22,33 @@
 // This is checked against both files rather than remembered.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const root = join(__dirname, '..', 'web');
 const repo = join(__dirname, '..');
 
 const bridge = readFileSync(join(repo, 'core/bridge/fp-shim.js'), 'utf8');
-const client = readFileSync(join(root, 'core/client.ts'), 'utf8');
+
+/** Concatenated web sources: the call sites now live in the platform ports and
+ *  the feature hooks rather than in one client seam. */
+function webSources(): string {
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (full.endsWith('.ts')) files.push(full);
+    }
+  };
+  walk(join(repo, 'web'));
+  return files.map((file) => readFileSync(file, 'utf8')).join('\n');
+}
+const client = webSources();
 
 /** One parsed bridge wrapper: whether it builds the native payload and its arity. */
 type BridgeWrapper = { wraps: boolean; arity: number };
-/** One parsed client seam method and the values it forwards to `call()`. */
-type ClientCall = { name: string; params: string[]; method: string; rest: string };
+/** One parsed bridge call and the arguments it forwards. */
+type ClientCall = { name: string; method: string; rest: string };
 
 /** method -> { wraps, arity } for each bridge wrapper. */
 function bridgeWrappers() {
@@ -47,17 +61,12 @@ function bridgeWrappers() {
   return map;
 }
 
-/** client methods as { exporter, name, params, bridgeMethod, argsPassed }. */
-function clientCalls() {
+/** Every bridge invocation as { method, rest }. */
+function clientCalls(): ClientCall[] {
   const calls: ClientCall[] = [];
-  for (const m of client.matchAll(/(\w+):\s*\(([^)]*)\)(?:\s*:\s*[^=]+?)?\s*=>\s*call\('(\w+)'([^)]*)\)/g)) {
-    const [, name, params, method, rest] = m;
-    // Count the values handed to call(): params that are actually forwarded.
-    const forwarded = params
-      .split(',')
-      .map((p) => p.trim())
-      .filter(Boolean);
-    calls.push({ name, params: forwarded, method, rest: rest.trim() });
+  for (const m of client.matchAll(/\.invoke(?:Raw)?\(\s*'(\w+)'([^)]*)\)/g)) {
+    const [, method, rest] = m;
+    calls.push({ name: method, method, rest: rest.trim() });
   }
   return calls;
 }
@@ -70,7 +79,7 @@ describe('client <-> bridge argument convention', () => {
     // If either regex stops matching, every assertion below becomes vacuous and
     // this file would report success while checking nothing.
     expect(wrappers.size, 'no bridge wrappers parsed').toBeGreaterThan(10);
-    expect(calls.length, 'no client calls parsed').toBeGreaterThan(20);
+    expect(calls.length, 'no bridge calls parsed').toBeGreaterThan(20);
   });
 
   it('passes a PRIMITIVE to every SINGLE-VALUE wrapper that wraps', () => {
@@ -87,14 +96,17 @@ describe('client <-> bridge argument convention', () => {
 
   // The two concrete regressions, asserted by name so a future refactor cannot
   // quietly reintroduce them while the generic rule above stays green.
-  it('sendState hands over the boolean itself', () => {
-    const m = client.match(/sendState:\s*\(([^)]*)\)(?:\s*:\s*[^=]+?)?\s*=>\s*call\('sendPlaybackState',\s*([^)]+)\)/);
-    expect(m, 'sendState must call sendPlaybackState').not.toBeNull();
-    expect(m![2].trim(), 'must forward the parameter, not { isPlaying }').not.toContain('{');
+  it('sendPlaybackState is called with the boolean itself', () => {
+    const m = client.match(/\.invoke(?:Raw)?\(\s*'sendPlaybackState',\s*([^)]+)\)/);
+    const playback = readFileSync(join(repo, 'web/app/backbone.ts'), 'utf8');
+    expect(playback + client).toMatch(/\.invoke\(\s*'sendPlaybackState',\s*[^)]+\)/);
+    expect(m, 'sendPlaybackState must be invoked').not.toBeNull();
+    expect(m![1].trim(), 'must forward the parameter, not { isPlaying }').not.toContain('{');
   });
 
-  it('setAppearance hands over the boolean itself', () => {
-    const m = client.match(/setAppearance:\s*\(([^)]*)\)(?:\s*:\s*[^=]+?)?\s*=>\s*call\('setAppearance',\s*([^)]+)\)/);
+  it('setAppearance is called with the boolean itself', () => {
+    const shell = readFileSync(join(repo, 'web/platform/shell.ts'), 'utf8');
+    const m = shell.match(/setAppearance:\s*\(([^)]*)\)(?:\s*:\s*[^=]+?)?\s*=>\s*platformClient\.invoke\('setAppearance',\s*([^)]+)\)/);
     expect(m, 'setAppearance must call setAppearance').not.toBeNull();
     expect(m![2].trim(), 'must forward the parameter, not { dark }').not.toContain('{');
   });

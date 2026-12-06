@@ -3,7 +3,7 @@ import licenseText from '@root/LICENSE?raw';
 import logoUrl from '@assets/logo.svg';
 import { Button } from '@/ui/components/index';
 import { canAdvance, nextStep, prevStep, ONBOARDING_STEPS, type OnboardingStep } from '@/core/onboardingSteps';
-import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
 
 const STEP_LABELS: Record<string, string> = {
   welcome: 'Welcome', license: 'License', privacy: 'Privacy', library: 'Library',
@@ -44,7 +44,7 @@ export default function OnboardingPage({ onDone }: { onDone?: () => void }) {
     setError('');
     try {
       // Native replies { canceled, path, libraryDir }; only libraryDir matters.
-      const res = asRecord(await client.library.selectDirectory());
+      const res = asRecord(await getBackbone().client.invoke('selectLibraryDir'));
       if (res && !res['canceled'] && typeof res['libraryDir'] === 'string') {
         setLibraryPath(res['libraryDir']);
       }

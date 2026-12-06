@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { createPermissionFlow, isNeverEnabled } from '@/plugins/permissions';
 import { orderPlugins } from '@/features/plugins/order';
-import * as client from '@/core/client';
+import { settings } from '@/platform/settings';
+import { diagnostics } from '@/platform/diagnostics';
 import { KEYS, readPluginSetting } from '@/core/settings';
 import PluginConsentDialog from './PluginConsentDialog';
 import PluginDetail from './PluginDetail';
@@ -43,7 +44,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
     if (!openDetail) return;
     let cancelled = false;
     (async () => {
-      const v = await client.settings.get(`plugin.${openDetail}.autoFetch`).catch(() => null);
+      const v = await settings.get(`plugin.${openDetail}.autoFetch`).catch(() => null);
       if (cancelled) return;
       const s = String(v ?? '').toLowerCase();
       setAutoFetch((a) => ({ ...a, [openDetail]: s === '1' || s === '1.0' || s === 'true' || s === 'yes' || s === 'on' }));
@@ -53,7 +54,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
 
   const handleAutoFetchChange = (pluginId: string, val: boolean): void => {
     setAutoFetch((a) => ({ ...a, [pluginId]: val }));
-    client.settings.set(`plugin.${pluginId}.autoFetch`, val ? '1' : '0').catch(() => {});
+    settings.set(`plugin.${pluginId}.autoFetch`, val ? '1' : '0').catch(() => {});
   };
 
   const handleBackfill = async (p: PluginRecord, kind: BackfillKind, force = false): Promise<void> => {
@@ -82,7 +83,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
 
   useEffect(() => {
     if (openDetail !== 'diagnostics-log') return;
-    client.diagnostics.path().then((v) => setDiagnosticsPath(String(v ?? ''))).catch(() => {});
+    diagnostics.path().then((v) => setDiagnosticsPath(String(v ?? ''))).catch(() => {});
   }, [openDetail]);
 
   // NEW badge/banner: never enabled AND not viewed yet. seenLoaded gates the
@@ -96,7 +97,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
   function markSeen(id: string): void {
     if (seen[id]) return;
     setSeen((s) => ({ ...s, [id]: true }));
-    client.settings.set(`plugin_seen_${id}`, '1').catch(() => {});
+    settings.set(`plugin_seen_${id}`, '1').catch(() => {});
   }
 
   function openPlugin(id: string) {
@@ -111,7 +112,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
     (async () => {
       const entries = await Promise.all(plugins.map(async (p): Promise<[string, boolean]> => {
         try {
-          return [p.id, (await client.settings.get(`plugin_seen_${p.id}`)) === '1'];
+          return [p.id, (await settings.get(`plugin_seen_${p.id}`)) === '1'];
         } catch { return [p.id, false]; }
       }));
       if (cancelled) return;
@@ -140,12 +141,12 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
   const flow = createPermissionFlow({
     enable: async (id: string, grants: string[]) => {
       await registry.enable(id, grants);
-      if (id === 'diagnostics-log') await client.diagnostics.enable(true);
+      if (id === 'diagnostics-log') await diagnostics.enable(true);
       await refresh();
     },
     disable: async (id: string) => {
       await registry.disable(id);
-      if (id === 'diagnostics-log') await client.diagnostics.enable(false);
+      if (id === 'diagnostics-log') await diagnostics.enable(false);
       await refresh();
     },
     requestConsent: (plugin: PluginRecord, grants: string[]) => {
@@ -162,9 +163,9 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
     (async () => {
       try {
         const [lyrics, cover, metadata] = await Promise.all([
-          client.settings.get(KEYS.lyricsBackend),
-          client.settings.get(KEYS.coverBackend),
-          client.settings.get(KEYS.metadataBackend),
+          settings.get(KEYS.lyricsBackend),
+          settings.get(KEYS.coverBackend),
+          settings.get(KEYS.metadataBackend),
         ]);
         if (cancelled) return;
         setSettingsValues((s) => ({
@@ -222,7 +223,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
     const next = { ...seen };
     noticePlugins.forEach((p) => {
       next[p.id] = true;
-      client.settings.set(`plugin_seen_${p.id}`, '1').catch(() => {});
+      settings.set(`plugin_seen_${p.id}`, '1').catch(() => {});
     });
     setSeen(next);
   }

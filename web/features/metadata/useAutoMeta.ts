@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { needsMetadataFill } from '@/features/library/backfill';
-import * as client from '@/core/client';
+import { settings } from '@/platform/settings';
+import { lyrics } from '@/platform/lyrics';
 import { invalidateCachedCover } from '@/features/lyrics/coverCache';
 import type { MetaFetchResult, MetaTrack } from '@/features/metadata/metaPersistence';
 
@@ -80,13 +81,13 @@ export function useAutoMeta(
       ]);
       const [lyricsOn, coverOn, metadataOn] = await Promise.all([
         lyricsBackend
-          ? client.settings.get(`plugin.${lyricsBackend}.autoFetch`).then(autoSettingOn).catch(() => false)
+          ? settings.get(`plugin.${lyricsBackend}.autoFetch`).then(autoSettingOn).catch(() => false)
           : Promise.resolve(false),
         coverBackend
-          ? client.settings.get(`plugin.${coverBackend}.autoFetch`).then(autoSettingOn).catch(() => false)
+          ? settings.get(`plugin.${coverBackend}.autoFetch`).then(autoSettingOn).catch(() => false)
           : Promise.resolve(false),
         metadataBackend
-          ? client.settings.get(`plugin.${metadataBackend}.autoFetch`).then(autoSettingOn).catch(() => false)
+          ? settings.get(`plugin.${metadataBackend}.autoFetch`).then(autoSettingOn).catch(() => false)
           : Promise.resolve(false),
       ]);
       if (!cancelled) setAuto({ lyrics: lyricsOn, cover: coverOn, metadata: metadataOn });
@@ -115,7 +116,7 @@ export function useAutoMeta(
           // cover_path set but file deleted (getCover -> null) still counts
           // as missing, per the "only fetch when missing" rule.
           const coverMissing = !track.cover_path
-            || !(await client.lyrics.getCover(track.cover_path).catch(() => null));
+            || !(await lyrics.getCover(track.cover_path).catch(() => null));
           if (coverMissing) {
             const { saved, coverPath: newCoverPath } = await registry.fetchCover(track);
             if (saved && newCoverPath) {
@@ -127,7 +128,7 @@ export function useAutoMeta(
           }
         }
         if (auto.lyrics) {
-          const lrc = await client.lyrics.get(trackId);
+          const lrc = await lyrics.get(trackId);
           if (!hasLyricsContent(lrc)) {
             const { saved } = await registry.fetchLyrics(track);
             if (saved) lyricsSaved = true;

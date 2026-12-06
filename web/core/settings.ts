@@ -1,4 +1,4 @@
-import * as client from './client';
+import { settings } from '@/platform/settings';
 
 // Application settings keys and defaults — the one place that knows what
 // persisted preferences exist.
@@ -77,7 +77,7 @@ export const encodePluginSetting = (value: unknown): string => JSON.stringify(va
 /** Read a plugin setting through the codec, falling back on a failed read. */
 export async function readPluginSetting(pluginId: string, key: string, fallback: unknown): Promise<unknown> {
   try {
-    return decodePluginSetting(await client.settings.get(pluginSettingKey(pluginId, key)), fallback);
+    return decodePluginSetting(await settings.get(pluginSettingKey(pluginId, key)), fallback);
   } catch {
     return fallback;
   }
@@ -85,5 +85,5 @@ export async function readPluginSetting(pluginId: string, key: string, fallback:
 
 /** Write a plugin setting through the codec. */
 export function writePluginSetting(pluginId: string, key: string, value: unknown): Promise<unknown> {
-  return client.settings.set(pluginSettingKey(pluginId, key), encodePluginSetting(value));
+  return settings.set(pluginSettingKey(pluginId, key), encodePluginSetting(value));
 }

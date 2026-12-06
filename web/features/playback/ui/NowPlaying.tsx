@@ -16,7 +16,8 @@ import {
   fetchAndSaveLyrics, fetchAndSaveCover,
   type MetadataFetcher,
 } from '@/features/metadata/metaPersistence';
-import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
+import { lyrics as lyricsPort } from '@/platform/lyrics';
 
 /** A track row as the shell hands it over: the full row plus extra columns. */
 export type NowPlayingTrack = Track & Record<string, unknown>;
@@ -99,7 +100,7 @@ export default function NowPlaying({
   useEffect(() => {
     let stale = false;
     if (currentTrack?.id) {
-      client.lyrics.get(currentTrack.id).then((raw) => {
+      lyricsPort.get(currentTrack.id).then((raw) => {
         if (!stale) {
           const reply = lrcReply(raw);
           setLrcContent(reply.content);
@@ -124,9 +125,9 @@ export default function NowPlaying({
 
   const handleUploadLrc = useCallback(async () => {
     if (!currentTrack?.id) return;
-    const result = await client.lyrics.upload(currentTrack.id);
+    const result = await lyricsPort.upload(currentTrack.id);
     if (result !== null && typeof result === 'object' && (result as { success?: unknown }).success) {
-      const reply = lrcReply(await client.lyrics.get(currentTrack.id));
+      const reply = lrcReply(await lyricsPort.get(currentTrack.id));
       if (reply.content) {
         setLrcContent(reply.content);
         setLrcSource(reply.source ?? 'sidecar');
@@ -136,7 +137,7 @@ export default function NowPlaying({
 
   const handleRemoveLrc = useCallback(async () => {
     if (!currentTrack?.id) return;
-    await client.lyrics.remove(currentTrack.id);
+    await lyricsPort.remove(currentTrack.id);
     setLrcContent(null);
     setLrcSource(null);
   }, [currentTrack]);
@@ -150,7 +151,7 @@ export default function NowPlaying({
     try {
       const result = await fetchAndSaveLyrics(currentTrack, meta);
       if (result.saved) {
-        const reply = lrcReply(await client.lyrics.get(currentTrack.id));
+        const reply = lrcReply(await lyricsPort.get(currentTrack.id));
         if (reply.content) {
           setLrcContent(reply.content);
           setLrcSource(reply.source ?? 'plugin');
@@ -195,7 +196,7 @@ export default function NowPlaying({
     setResetting(true);
     setResetError(null);
     try {
-      const result = await client.tracks.resetFromFile(currentTrack.id);
+      const result = await getBackbone().client.invoke('resetTrackFromFile', currentTrack.id);
       const resultRecord = typeof result === 'object' && result !== null
         ? result as Record<string, unknown>
         : null;
@@ -204,13 +205,13 @@ export default function NowPlaying({
         setResetError(typeof errorText === 'string' && errorText ? errorText : 'reset failed');
         return;
       }
-      const fresh = await client.library.track(currentTrack.id).catch(() => null);
+      const fresh = await getBackbone().client.invoke('getTrack', currentTrack.id).catch(() => null);
       if (isTrackRow(fresh) && onTrackReset) {
         invalidateCachedCover(currentTrack.cover_path);
         invalidateCachedCover(fresh.cover_path);
         onTrackReset(fresh);
       }
-      const reply = lrcReply(await client.lyrics.get(currentTrack.id).catch(() => null));
+      const reply = lrcReply(await lyricsPort.get(currentTrack.id).catch(() => null));
       setLrcContent(reply.content);
       setLrcSource(reply.content ? reply.source : null);
     } catch (err: unknown) {

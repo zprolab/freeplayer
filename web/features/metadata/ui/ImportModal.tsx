@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Button, Modal } from '@/ui/components/index';
-import * as client from '@/core/client';
+import { diagnostics } from '@/platform/diagnostics';
+import { library } from '@/platform/library';
 import { getBackbone } from '@/app/instance';
 import {
   type ImportFailure,
@@ -75,7 +76,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
     try {
       // Native replies { canceled, sourceDir, libraryDir }; the renderer owns no
       // type for it, so narrow the fields this wizard actually reads.
-      const dialogReply = asRecord(await client.library.importDialog());
+      const dialogReply = asRecord(await library.importDialog());
       if (dialogReply['canceled']) {
         onComplete({ canceled: true });
         return;
@@ -90,7 +91,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
       // a function) and blanked the whole app.
       const foundRecord = asRecord(foundFiles);
       setFiles(stringArray(Array.isArray(foundFiles) ? foundFiles : foundRecord['files']));
-      client.diagnostics.log('import-ui', 'info', `Scan completed: ${JSON.stringify({ sourceDir: pickedDir, files: Array.isArray(foundFiles) ? foundFiles.length : stringArray(foundRecord['files']).length, truncated: foundRecord['truncated'], scannedCount: foundRecord['scannedCount'] })}`);
+      diagnostics.log('import-ui', 'info', `Scan completed: ${JSON.stringify({ sourceDir: pickedDir, files: Array.isArray(foundFiles) ? foundFiles.length : stringArray(foundRecord['files']).length, truncated: foundRecord['truncated'], scannedCount: foundRecord['scannedCount'] })}`);
       setStep('confirm');
     } catch (err) {
       console.error('Import scan error:', err);
@@ -113,14 +114,14 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
         onProgress: ({ done, total }) => setProgress({ processed: done, total }),
         onBatch: (summary) => {
           lastMerged = summary;
-          client.diagnostics.log(
+          diagnostics.log(
             'import-ui',
             'info',
             `Import progress: ${JSON.stringify({ imported: summary.imported, errors: summary.errors.length, error: summary.error })}`,
           );
         },
       });
-      client.diagnostics.log('import-ui', 'info', `Import merged: ${JSON.stringify({ imported: merged.imported, errors: merged.errors.length, error: merged.error })}`);
+      diagnostics.log('import-ui', 'info', `Import merged: ${JSON.stringify({ imported: merged.imported, errors: merged.errors.length, error: merged.error })}`);
       setResult(merged);
       if (merged.error) {
         setError(merged.error);
@@ -135,7 +136,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
       }
     } catch (err) {
       console.error('Import error:', err);
-      client.diagnostics.log('import-ui', 'error', `Import exception: ${stackOf(err)}`);
+      diagnostics.log('import-ui', 'error', `Import exception: ${stackOf(err)}`);
       // Batches before the failure may already have been written; report them
       // instead of showing a bare failure that hides imported tracks.
       setResult(lastMerged);
