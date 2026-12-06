@@ -85,12 +85,19 @@ export class ImportCanceledError extends Error {
 
 export interface ImportOptions {
   chunkSize?: number;
+  /** Per-batch timeout; the import bridge default (600s) is too coarse. */
+  batchTimeoutMs?: number;
+  /** Retries per batch after a timeout (transient worker stall). */
+  retries?: number;
   /** Aborts between batches; the batch already in flight still completes. */
   signal?: AbortSignal;
   onProgress?: (progress: ImportProgress) => void;
   /** Called after each merged batch, so a maker can report partial success. */
   onBatch?: (summary: ImportSummary) => void;
 }
+
+const DEFAULT_BATCH_TIMEOUT_MS = 60_000;
+const DEFAULT_BATCH_RETRIES = 1;
 
 export class ImportService {
   private readonly client: BridgeClient;
@@ -107,9 +114,11 @@ export class ImportService {
     const chunks = chunkFiles(files, options.chunkSize);
     const replies: unknown[] = [];
     let done = 0;
+    const batchTimeoutMs = options.batchTimeoutMs ?? DEFAULT_BATCH_TIMEOUT_MS;
+    const retries = options.retries ?? DEFAULT_BATCH_RETRIES;
     for (const chunk of chunks) {
       if (options.signal?.aborted) throw new ImportCanceledError();
-      replies.push(await this.client.invoke('importFiles', { files: chunk as string[] }));
+      replies.push(await this.importBatch(chunk as string[], batchTimeoutMs, retries));
       done += chunk.length;
       const merged = mergeImportResults(replies);
       options.onProgress?.({ done, total: files.length });
@@ -117,5 +126,19 @@ export class ImportService {
     }
     if (options.signal?.aborted) throw new ImportCanceledError();
     return mergeImportResults(replies);
+  }
+
+  /** One batch, retrying a timeout once; other failures fail immediately. */
+  private async importBatch(files: string[], timeoutMs: number, retries: number): Promise<unknown> {
+    let attempt = 0;
+    for (;;) {
+      try {
+        return await this.client.invokeRawWithTimeout('importFiles', [{ files }], timeoutMs);
+      } catch (error) {
+        const timedOut = error instanceof Error && error.name === 'BridgeTimeoutError';
+        if (!timedOut || attempt >= retries) throw error;
+        attempt += 1;
+      }
+    }
   }
 }

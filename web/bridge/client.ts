@@ -68,6 +68,11 @@ export class BridgeClient {
    * the platform ports; new code must use `invoke`.
    */
   invokeRaw(method: string, ...args: readonly unknown[]): Promise<unknown> {
+    return this.invokeRawWithTimeout(method, args, this.timeoutMs);
+  }
+
+  /** Raw invoke with a per-call timeout (import batches use a tighter budget). */
+  invokeRawWithTimeout(method: string, args: readonly unknown[], timeoutMs: number): Promise<unknown> {
     const api = this.resolveApi();
     if (api === undefined) return Promise.reject(new BridgeUnavailableError(method));
     const fn = api[method];
@@ -78,7 +83,7 @@ export class BridgeClient {
     } catch (error) {
       return Promise.reject(new BridgeCallError(method, error));
     }
-    return this.withTimeout(method, call);
+    return this.withTimeout(method, call, timeoutMs);
   }
 
   invoke<M extends BridgeMethod>(method: M, ...args: ArgsOf<M>): Promise<ResultOf<M>> {
@@ -102,8 +107,7 @@ export class BridgeClient {
     return subscribeEvents(this.resolveApi(), handlers);
   }
 
-  private withTimeout(method: string, call: Promise<unknown>): Promise<unknown> {
-    const timeoutMs = this.timeoutMs;
+  private withTimeout(method: string, call: Promise<unknown>, timeoutMs = this.timeoutMs): Promise<unknown> {
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => reject(new BridgeTimeoutError(method, timeoutMs)), timeoutMs);
       call.then(

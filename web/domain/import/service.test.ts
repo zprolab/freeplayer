@@ -81,3 +81,19 @@ describe('import service', () => {
     expect(progress).toEqual([500]);
     fake.api.importFiles = original;
   });
+
+  it('retries a timed-out batch once before succeeding', async () => {
+    let calls = 0;
+    const fake = new FakeBridge();
+    const original = fake.api.importFiles;
+    fake.api.importFiles = async (payload: { files: string[] }) => {
+      calls += 1;
+      if (calls === 1) await new Promise((resolve) => setTimeout(resolve, 40));
+      return { imported: payload.files.length, skipped: 0, errors: [], error: null };
+    };
+    const service = new ImportService(new BridgeClient({ api: fake.api }));
+    const summary = await service.importFiles(['/a.wav'], { batchTimeoutMs: 10, retries: 1 });
+    expect(summary.imported).toBe(1);
+    expect(calls).toBe(2);
+    fake.api.importFiles = original;
+  });
