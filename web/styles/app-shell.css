@@ -50,3 +50,48 @@
   to { transform: rotate(360deg); }
 }
 
+
+/* ErrorBus surface: a persistent banner list, not a toast. */
+.error-surface {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: var(--fp-z-immersive);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(520px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.error-surface__entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--fp-danger);
+  border-left-width: 4px;
+  border-radius: var(--fp-radius-md, 8px);
+  background: var(--fp-surface, #1c1c1e);
+  color: var(--fp-text, #f2f2f7);
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: auto;
+  box-shadow: var(--fp-shadow-md, 0 8px 24px rgb(0 0 0 / 25%));
+}
+
+.error-surface__entry .error-banner-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.error-surface__entry .error-banner-dismiss {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+}

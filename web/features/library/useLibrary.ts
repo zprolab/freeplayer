@@ -4,6 +4,7 @@ import { applyMonoFont } from '@/utils/fonts';
 import { settings } from '@/platform/settings';
 import { SETTING_KEYS } from '@/domain/settings/model';
 import { getBackbone } from '@/app/instance';
+import { reportError } from '@/platform/error-bus';
 
 /**
  * What the import wizard hands back. The modal reports `{ canceled }`; the
@@ -46,6 +47,7 @@ export function useLibrary(): UseLibraryResult {
       dispatch({ type: 'SET_TRACKS', payload: data });
     } catch (err) {
       console.error('Failed to load tracks:', err);
+      reportError(err, 'Load library tracks', { method: 'getTracks' });
     }
   }, [state.searchQuery, state.sortBy, state.sortDir, dispatch]);
 
@@ -96,6 +98,7 @@ export function useLibrary(): UseLibraryResult {
       // reload through the same store.
     } catch (err) {
       console.error('Setup check failed:', err);
+      reportError(err, 'Start FreePlayer', { method: 'isSetup' });
     } finally {
       if (!cancelled()) dispatch({ type: 'SET', payload: { isLoading: false } });
     }

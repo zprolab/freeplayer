@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react';
 import type { Track } from '@web/contract/models';
 import { usePlayer } from '@/shell/PlayerProvider';
 import { getBackbone } from '@/app/instance';
+import { reportError } from '@/platform/error-bus';
 
 export function usePlaylists() {
   const { state, dispatch } = usePlayer();
@@ -20,6 +21,7 @@ export function usePlaylists() {
       dispatch({ type: 'SET_PLAYLISTS', payload: data });
     } catch (err) {
       console.error('Failed to load playlists:', err);
+      reportError(err, 'load playlists');
     }
   }, [dispatch, playlists]);
 
@@ -37,6 +39,7 @@ export function usePlaylists() {
         }
       } catch (err) {
         console.error('Failed to load playlist tracks:', err);
+      reportError(err, 'load playlist tracks');
       }
     }
     dispatch({ type: 'SET', payload: { view: 'library' } });
@@ -63,6 +66,7 @@ export function usePlaylists() {
       dispatch({ type: 'SET', payload: { playlistModal: null, pendingAddTrack: null } });
     } catch (err) {
       console.error('Failed to create playlist:', err);
+      reportError(err, 'create playlist');
     }
   }, [dispatch, loadPlaylists, state.pendingAddTrack, playlists]);
 
@@ -74,6 +78,7 @@ export function usePlaylists() {
         dispatch({ type: 'SET', payload: { playlistModal: null } });
       } catch (err) {
         console.error('Failed to rename playlist:', err);
+      reportError(err, 'rename playlist');
       }
     }
   }, [dispatch, loadPlaylists, state.playlistModal, playlists]);
@@ -96,6 +101,7 @@ export function usePlaylists() {
       dispatch({ type: 'SET', payload: { playlistModal: null } });
     } catch (err) {
       console.error('Failed to update playlist tracks:', err);
+      reportError(err, 'update playlist tracks');
     }
   }, [dispatch, loadPlaylists, state.playlistModal, state.activePlaylistId, playlists]);
 
@@ -108,6 +114,7 @@ export function usePlaylists() {
       await loadPlaylists();
     } catch (err) {
       console.error('Failed to delete playlist:', err);
+      reportError(err, 'delete playlist');
     }
   }, [dispatch, loadPlaylists, state.activePlaylistId, playlists]);
 
@@ -121,6 +128,7 @@ export function usePlaylists() {
       await loadPlaylists();
     } catch (err) {
       console.error('Failed to add track to playlist:', err);
+      reportError(err, 'add track to playlist');
     }
   }, [dispatch, state.activePlaylistId, loadPlaylists, playlists]);
 
@@ -133,6 +141,7 @@ export function usePlaylists() {
       await loadPlaylists();
     } catch (err) {
       console.error('Failed to remove track from playlist:', err);
+      reportError(err, 'remove track from playlist');
     }
   }, [dispatch, state.activePlaylistId, loadPlaylists, playlists]);
 

@@ -7,6 +7,7 @@ import ImportModal from '@/features/metadata/ui/ImportModal';
 import PlaylistModal from '@/features/playlists/ui/PlaylistModal';
 import EqWindow from '@/features/playback/ui/EqWindow';
 import { AppLoading } from '@/shell/AppStates';
+import ErrorSurface from '@/shell/ErrorSurface';
 import MainContent from '@/shell/MainContent';
 import { usePlayer } from '@/shell/PlayerProvider';
 import { usePlayback } from '@/features/playback/usePlayback';
@@ -198,6 +199,8 @@ export default function App() {
         error={state.playbackError}
         onDismiss={actions.dismissPlaybackError}
       />
+
+      <ErrorSurface />
 
       <MobileTabBar
         currentView={state.view}

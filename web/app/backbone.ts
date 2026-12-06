@@ -255,6 +255,7 @@ export class Backbone {
     this.unsubscribeEq();
     this.unsubscribePush();
     this.controller.dispose();
+    this.transport.dispose();
   }
 
   private applyMove(move: QueueMove): void {

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Button, Modal } from '@/ui/components/index';
 import { diagnostics } from '@/platform/diagnostics';
+import { reportError } from '@/platform/error-bus';
 import { library } from '@/platform/library';
 import { getBackbone } from '@/app/instance';
 import {
@@ -136,6 +137,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
       }
     } catch (err) {
       console.error('Import error:', err);
+      reportError(err, 'Import files', { method: 'importFiles' });
       diagnostics.log('import-ui', 'error', `Import exception: ${stackOf(err)}`);
       // Batches before the failure may already have been written; report them
       // instead of showing a bare failure that hides imported tracks.
