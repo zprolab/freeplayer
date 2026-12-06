@@ -120,6 +120,7 @@ export default function ImmersiveMode({
         }
         setBgColor({ r: Math.round(r / w), g: Math.round(g / w), b: Math.round(b / w) });
       } catch {
+        // no-report: artwork colour extraction is decorative.
         setBgColor(null);
       }
     };

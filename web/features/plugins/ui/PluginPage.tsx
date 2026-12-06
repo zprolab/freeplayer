@@ -3,6 +3,7 @@ import { createPermissionFlow, isNeverEnabled } from '@/plugins/permissions';
 import { orderPlugins } from '@/features/plugins/order';
 import { settings } from '@/platform/settings';
 import { diagnostics } from '@/platform/diagnostics';
+import { reportError } from '@/platform/error-bus';
 import { KEYS, readPluginSetting } from '@/core/settings';
 import PluginConsentDialog from './PluginConsentDialog';
 import PluginDetail from './PluginDetail';
@@ -113,7 +114,10 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
       const entries = await Promise.all(plugins.map(async (p): Promise<[string, boolean]> => {
         try {
           return [p.id, (await settings.get(`plugin_seen_${p.id}`)) === '1'];
-        } catch { return [p.id, false]; }
+        } catch {
+          // no-report: a missing SEEN flag just means the NEW badge shows.
+          return [p.id, false];
+        }
       }));
       if (cancelled) return;
       setSeen(Object.fromEntries(entries));
@@ -175,7 +179,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
           metadataBackend: storedText(metadata) || s.metadataBackend,
         }));
       } catch {
-        // 读取失败则保持默认值
+        // no-report: failed provider-settings read keeps the declared defaults.
       }
     })();
     return () => { cancelled = true; };
@@ -185,6 +189,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
     try {
       await flow.toggleEnabled(p, enabled);
     } catch (err: unknown) {
+      reportError(err, `Toggle plugin ${p.id}`);
       console.warn(`[plugins] toggle ${p.id}:`, errorText(err));
     }
   }
@@ -196,6 +201,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
       setOpenDetail(pendingPlugin.id); setDetailTab('settings');
       setPendingPlugin(null);
     } catch (err: unknown) {
+      reportError(err, `Enable plugin ${pendingPlugin?.id ?? ''}`);
       console.warn(`[plugins] enable ${pendingPlugin?.id}:`, errorText(err));
     }
   }
@@ -207,6 +213,7 @@ export default function PluginPage({ registry, meta, tracks }: PluginPageProps) 
     try {
       await flow.toggleGrant(p, perm, on);
     } catch (err: unknown) {
+      reportError(err, `Update plugin grants ${p.id}`);
       console.warn(`[plugins] grants ${p.id}:`, errorText(err));
     }
   }

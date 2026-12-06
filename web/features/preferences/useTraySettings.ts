@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { settings } from '@/platform/settings';
 import { shell } from '@/platform/shell';
+import { reportError } from '@/platform/error-bus';
 import { KEYS, asBool } from '@/core/settings';
 
 const SAVE_FAILED = 'Could not save this setting — the change was not applied. Please try again.';
@@ -69,7 +70,8 @@ export function useTraySettings() {
     let actual: unknown;
     try {
       actual = await readPersisted();
-    } catch {
+    } catch (err) {
+      reportError(err, 'Read tray setting');
       return;
     }
     if (isLatest(key, gen)) setState(actual);

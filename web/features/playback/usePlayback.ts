@@ -5,6 +5,7 @@ import { usePlayer } from '@/shell/PlayerProvider';
 import { getBackbone } from '@/app/instance';
 import { settings } from '@/platform/settings';
 import { diagnostics } from '@/platform/diagnostics';
+import { reportError } from '@/platform/error-bus';
 import { KEYS } from '@/core/settings';
 
 // React adapter over PlaybackEngine.
@@ -75,7 +76,9 @@ export function usePlayback() {
           await controller.play(track as Track);
         } catch (err: unknown) {
           // The controller already recorded the failure in the player store;
-          // PlayerProvider derives the error banner from it.
+          // PlayerProvider derives the error banner from it. Reporting again
+          // would double the visible surface for one failed play.
+          // no-report: the transport error banner owns this failure.
           console.error('Playback failed:', err);
         }
       });
@@ -83,6 +86,7 @@ export function usePlayback() {
     try {
       await transition;
     } catch (err) {
+      reportError(err, 'Start playback');
       console.error('Playback transition failed:', err);
     }
   }, [controller]);
@@ -231,10 +235,13 @@ export function usePlayback() {
       (async () => {
         try {
           await sessionTransitionRef.current;
-        } catch {}
+        } catch {
+          // no-report: best-effort session close during teardown.
+        }
         try {
           await engine.closeSessionOnUnmount();
         } catch (err) {
+          // no-report: shutdown path; nothing can render after unmount.
           console.error('Failed to end play session on unmount:', err);
         }
       })();

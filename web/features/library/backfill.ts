@@ -4,6 +4,8 @@
 // iTunes ~20/min, MusicBrainz rate-limited) under their limits; the services'
 // own pacing + 429/403 cooldowns also apply. Tests pass sleepMs: 0.
 
+import { reportError } from '@/platform/error-bus';
+
 // Per-kind locks: a backfill of one kind no longer blocks a different kind,
 // and a second backfill of the same kind no longer silently no-ops with zero
 // feedback — the caller can pass an AbortSignal (or call cancelBackfill) to
@@ -111,7 +113,8 @@ export async function backfillMissing<T>({
           const res = await fetchForTrack(t);
           if (res && res.saved) { ok++; saved = true; }
         }
-      } catch {
+      } catch (err) {
+        reportError(err, 'Run metadata backfill');
         threw = true;
       }
       // noMatch only counts when something WAS missing but nothing got saved

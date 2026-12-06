@@ -17,6 +17,7 @@ import {
   type MetadataFetcher,
 } from '@/features/metadata/metaPersistence';
 import { getBackbone } from '@/app/instance';
+import { reportError } from '@/platform/error-bus';
 import { lyrics as lyricsPort } from '@/platform/lyrics';
 
 /** A track row as the shell hands it over: the full row plus extra columns. */
@@ -160,6 +161,7 @@ export default function NowPlaying({
         setLyricsFailReason(result.reason || 'not-found');
       }
     } catch (err: unknown) {
+      reportError(err, 'Fetch lyrics', { method: 'getLrc' });
       setLyricsFailReason(failureMessage(err));
     } finally {
       setFetchingLyrics(false);
@@ -182,6 +184,7 @@ export default function NowPlaying({
         setCoverFailReason(result.reason || 'not-found');
       }
     } catch (err: unknown) {
+      reportError(err, 'Fetch cover art', { method: 'getCover' });
       setCoverFailReason(failureMessage(err));
     } finally {
       setFetchingCover(false);
@@ -215,6 +218,7 @@ export default function NowPlaying({
       setLrcContent(reply.content);
       setLrcSource(reply.content ? reply.source : null);
     } catch (err: unknown) {
+      reportError(err, 'Reset track from file', { method: 'resetTrackFromFile' });
       setResetError(failureMessage(err));
     } finally {
       setResetting(false);

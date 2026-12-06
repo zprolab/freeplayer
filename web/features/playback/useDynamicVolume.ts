@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayer } from '@/shell/PlayerProvider';
 import { settings } from '@/platform/settings';
+import { reportError } from '@/platform/error-bus';
 import { loudness } from '@/platform/loudness';
 import { KEYS, asBool, boolToStored } from '@/core/settings';
 import {
@@ -113,6 +114,7 @@ export function useDynamicVolume() {
       });
       if (mountedRef.current) setStatus(finalStatus);
     } catch (err) {
+      reportError(err, 'Analyze loudness', { method: 'analyzeLoudness' });
       console.warn('Loudness analysis failed:', err);
       if (mountedRef.current) setError('Could not analyze track loudness.');
     } finally {
@@ -138,6 +140,7 @@ export function useDynamicVolume() {
       const saved = await settings.set(KEYS.dynamicVolume, boolToStored(on));
       if (saved === false) throw new Error('native rejected the setting');
     } catch (err) {
+      reportError(err, 'Save dynamic volume', { method: 'setSetting' });
       console.warn('Failed to save dynamic volume setting:', err);
       setEnabled(!on);
       setError('Could not save this setting — the change was not applied.');
@@ -152,6 +155,7 @@ export function useDynamicVolume() {
       if (saved === false) throw new Error('native rejected the setting');
       setError(null);
     } catch (err) {
+      reportError(err, 'Save loudness target', { method: 'setSetting' });
       console.warn('Failed to save loudness target:', err);
       setError('Could not save the target level.');
     }
@@ -173,6 +177,7 @@ export function useDynamicVolume() {
         setStatus(normalizeLoudnessStatus(next));
       }
     } catch {
+      // no-report: a failed counter read is retried on the next sweep.
       // A failed counter read is not worth an error banner; the next sweep or
       // Settings visit retries it.
     }

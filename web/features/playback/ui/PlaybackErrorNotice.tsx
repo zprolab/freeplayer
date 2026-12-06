@@ -69,6 +69,7 @@ function trackNameFromSrc(src?: string): string {
     const path = src.startsWith(base) ? decodeURIComponent(src.slice(base.length)) : src;
     return path.split('/').pop() || '';
   } catch {
+    // no-report: this only formats an already-visible playback error.
     return '';
   }
 }

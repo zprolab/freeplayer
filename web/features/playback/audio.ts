@@ -177,6 +177,8 @@ export class AudioEngine {
       try {
         listener(size);
       } catch (err) {
+        // no-report: listener notification is best-effort; a throwing subscriber
+        // must not break the audio graph.
         console.error('fftSize listener failed:', err);
       }
     }
@@ -218,6 +220,7 @@ export class AudioEngine {
       try {
         listener(state);
       } catch (err) {
+        // no-report: same best-effort subscriber contract as fftSize.
         console.error('Audio state listener failed:', err);
       }
     }

@@ -4,6 +4,7 @@ import logoUrl from '@assets/logo.svg';
 import { Button } from '@/ui/components/index';
 import { canAdvance, nextStep, prevStep, ONBOARDING_STEPS, type OnboardingStep } from '@/core/onboardingSteps';
 import { getBackbone } from '@/app/instance';
+import { reportError } from '@/platform/error-bus';
 
 const STEP_LABELS: Record<string, string> = {
   welcome: 'Welcome', license: 'License', privacy: 'Privacy', library: 'Library',
@@ -49,6 +50,7 @@ export default function OnboardingPage({ onDone }: { onDone?: () => void }) {
         setLibraryPath(res['libraryDir']);
       }
     } catch (err) {
+      reportError(err, 'Choose library folder', { method: 'selectLibraryDir' });
       setError(messageOf(err) || 'Failed to select directory');
     } finally {
       setChoosing(false);

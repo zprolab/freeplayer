@@ -26,7 +26,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
       reportError(error, 'Render error', { method: 'render' });
       void diagnostics.log('ui', 'error', `Render error: ${error?.message || error}`);
     } catch {
-      // Logging must never be the thing that crashes the crash handler.
+      // no-report: logging must never crash the crash handler.
     }
   }
 

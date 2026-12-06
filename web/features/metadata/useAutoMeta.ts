@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { needsMetadataFill } from '@/features/library/backfill';
 import { settings } from '@/platform/settings';
+import { reportError } from '@/platform/error-bus';
 import { lyrics } from '@/platform/lyrics';
 import { invalidateCachedCover } from '@/features/lyrics/coverCache';
 import type { MetaFetchResult, MetaTrack } from '@/features/metadata/metaPersistence';
@@ -165,6 +166,7 @@ export function useAutoMeta(
           dispatch({ type: 'SET_TRACK_FIELDS', payload: { id: trackId, fields } });
         }
       } catch (err) {
+        reportError(err, 'Fetch metadata automatically');
         console.warn('Auto meta fetch failed:', messageOf(err) || err);
       }
     })();

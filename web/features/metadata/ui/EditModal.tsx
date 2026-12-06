@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, type KeyboardEvent } from 'react';
 import { Button, Modal } from '@/ui/components/index';
 import type { Track } from '@web/contract/models';
 import { getBackbone } from '@/app/instance';
+import { reportError } from '@/platform/error-bus';
 
 export interface EditModalProps {
   track: Track;
@@ -75,6 +76,7 @@ export default function EditModal({ track, onClose, onSaved }: EditModalProps) {
       });
       onSaved?.();
     } catch (err) {
+      reportError(err, 'Save track metadata', { method: 'updateTrack' });
       setError(messageOf(err) || 'Failed to save');
     } finally {
       // Released on success too: the caller may keep the dialog mounted, and a

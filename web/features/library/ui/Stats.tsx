@@ -3,6 +3,7 @@ import { SegmentedControl } from '@/ui/components/index';
 import ExtendedStats, { type StatsRegistry } from '@/features/library/ui/ExtendedStats';
 import { formatDuration, formatNumber } from '@/features/library/statsFormat';
 import { getBackbone } from '@/app/instance';
+import { reportError } from '@/platform/error-bus';
 
 const RANK_OPTIONS = [
   { value: 'plays', label: 'Plays' },
@@ -116,6 +117,7 @@ const Stats = memo(function Stats({ registry, onOpenPlugins }: StatsProps) {
         setHistory(rowsOf<HistoryRow>(historyReply));
         setError(null);
       } catch (err) {
+        reportError(err, 'Load statistics', { method: 'getStats' });
         if (!cancelled) setError(messageOf(err) || 'Failed to load statistics');
       } finally {
         if (!cancelled) setLoading(false);

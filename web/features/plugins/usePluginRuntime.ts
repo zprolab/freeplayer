@@ -3,6 +3,7 @@
 // forwarded to plugin listeners. Extracted verbatim from App.tsx so the shell
 // only composes the feature; the wiring order and dependency arrays are
 // unchanged.
+import { reportError } from '@/platform/error-bus';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject } from 'react';
 import { createEventBus, type EventBus } from '@/plugins/hooks';
@@ -149,6 +150,7 @@ export function usePluginRuntime({
         if (cancelled) return;
         setPluginRuntime(rt);
       } catch (err: unknown) {
+        reportError(err, 'Initialize plugin runtime');
         console.warn('Plugin runtime init failed:', err instanceof Error ? err.message : err);
       }
     })();
