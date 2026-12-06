@@ -9,9 +9,10 @@
 // parsers come from generated/validators.ts, and tests validate FakeBridge
 // against the same parsers. CI runs --check via `pnpm lint`.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const manifestPath = join(root, 'web/contract/contract.manifest.json');
 const outDir = join(root, 'web/contract/generated');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -168,18 +169,22 @@ outputs.set(join(outDir, 'validators.ts'), validatorsSource());
 outputs.set(join(outDir, 'schema.json'), JSON.stringify({ version: manifest.version, schemas: manifest.schemas, methods: manifest.methods }, null, 2) + '\n');
 
 let failed = false;
+// Windows checkouts with core.autocrlf=true hand back CRLF here while this
+// generator always writes LF; compare normalised so `pnpm lint` on a Windows
+// developer machine agrees with CI. .gitattributes keeps new checkouts LF.
+const normalizeEol = (text) => (text === null ? null : text.replace(/\r\n/g, '\n'));
 for (const [path, content] of outputs) {
   if (check) {
     const existing = existsSync(path) ? readFileSync(path, 'utf8') : null;
-    if (existing !== content) {
-      console.error(`contract: generated file out of date: ${path.replace(root, '')}`);
+    if (normalizeEol(existing) !== normalizeEol(content)) {
+      console.error(`contract: generated file out of date: ${relative(root, path)}`);
       console.error('  run: pnpm contract:generate');
       failed = true;
     }
   } else {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, content);
-    console.log(`wrote ${path.replace(root, '')}`);
+    console.log(`wrote ${relative(root, path)}`);
   }
 }
 if (failed) process.exit(1);

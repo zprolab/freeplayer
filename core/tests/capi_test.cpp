@@ -16,6 +16,7 @@
 
 #include "fp/core.h"
 #include "fp/json.hpp"
+#include "fp/platform.hpp"
 #include "test_util.hpp"
 
 namespace {
@@ -40,8 +41,12 @@ struct CoreFixture {
   explicit CoreFixture(const std::string& tag) {
     dir = fptest::tempDir(tag);
     fp::Json config = fp::Json::object();
-    config.set("config_db", fp::Json::string(dir + "/freeplayer.db"));
-    config.set("platform", fp::Json::string("macos"));
+    config.set("config_db", fp::Json::string(fptest::joinNative(dir, "freeplayer.db")));
+    // The id has to be the running host's: the core derives the path grammar
+    // from it, so a hardcoded "macos" makes every containment check use POSIX
+    // rules on a Windows path.
+    config.set("platform", fp::Json::string(
+                                fp::platform::separator() == '\\' ? "windows" : "macos"));
     config.set("app_support", fp::Json::string(dir));
     started = fp_core_start(config.dump().c_str()) == 0;
   }
@@ -167,19 +172,25 @@ FP_TEST(capi_stats_shape) {
 FP_TEST(capi_path_policy_queries) {
   CoreFixture fixture("capi_policy");
   FP_CHECK(fixture.started);
-  const std::string library = fixture.dir + "/library";
+  const std::string library = fptest::joinNative(fixture.dir, "library");
   std::filesystem::create_directories(library);
 
   // Before a library is chosen nothing is allowed.
-  FP_CHECK_EQ(fp_core_is_path_in_library((library + "/a.mp3").c_str()), 0);
+  FP_CHECK_EQ(fp_core_is_path_in_library(
+                  fptest::joinNative(library, "a.mp3").c_str()),
+              0);
 
   fp_core_set_library_dir(library.c_str());
-  FP_CHECK_EQ(fp_core_is_path_in_library((library + "/a.mp3").c_str()), 1);
+  FP_CHECK_EQ(fp_core_is_path_in_library(
+                  fptest::joinNative(library, "a.mp3").c_str()),
+              1);
   FP_CHECK_EQ(fp_core_is_path_in_library("/etc/passwd"), 0);
-  FP_CHECK_EQ(fp_core_is_path_in_library((library + "/../outside.mp3").c_str()), 0);
+  FP_CHECK_EQ(fp_core_is_path_in_library(
+                  fptest::joinNative(library, "../outside.mp3").c_str()),
+              0);
   // Audio-extension allowlist is independent of containment.
-  FP_CHECK_EQ(fp_core_is_audio_path((library + "/a.flac").c_str()), 1);
-  FP_CHECK_EQ(fp_core_is_audio_path((library + "/a.txt").c_str()), 0);
+  FP_CHECK_EQ(fp_core_is_audio_path(fptest::joinNative(library, "a.flac").c_str()), 1);
+  FP_CHECK_EQ(fp_core_is_audio_path(fptest::joinNative(library, "a.txt").c_str()), 0);
 }
 
 FP_TEST(capi_trusted_scan_roots_are_process_local) {
@@ -348,19 +359,22 @@ void writeWav(const std::string& path, int sampleRate = 44100, int frames = 4410
 FP_TEST(capi_scan_directory_is_async_and_respects_trusted_roots) {
   CoreFixture fixture("capi_scan");
   FP_CHECK(fixture.started);
-  const std::string source = fixture.dir + "/picked";
-  std::filesystem::create_directories(source + "/sub");
-  writeWav(source + "/song.wav");
-  std::ofstream(source + "/sub/other.wav", std::ios::binary) << "not really";
-  std::ofstream(source + "/notes.txt", std::ios::binary) << "text";
+  const std::string source = fptest::joinNative(fixture.dir, "picked");
+  std::filesystem::create_directories(fptest::joinNative(source, "sub"));
+  writeWav(fptest::joinNative(source, "song.wav"));
+  std::ofstream(fptest::joinNative(source, "sub/other.wav"), std::ios::binary)
+      << "not really";
+  std::ofstream(fptest::joinNative(source, "notes.txt"), std::ios::binary) << "text";
 
-  // Untrusted root: empty array, exactly like the Swift handler.
-  Reply untrusted = fixture.call("scanDirectory", "[\"" + source + "\"]");
+  // Untrusted root: empty array, exactly like the Swift handler. The payload is
+  // JSON-encoded (not concatenated) so Windows backslashes stay legal.
+  Reply untrusted =
+      fixture.call("scanDirectory", "[" + fptest::jsonQuote(source) + "]");
   FP_CHECK_EQ(untrusted.json, std::string("[]"));
 
   fp_core_add_trusted_scan_root(source.c_str());
   AsyncReply reply;
-  invokeAsync("scanDirectory", "[\"" + source + "\"]", &reply);
+  invokeAsync("scanDirectory", "[" + fptest::jsonQuote(source) + "]", &reply);
   FP_CHECK(reply.done);
   FP_CHECK(reply.error.empty());
   const fp::Json value = fp::Json::parse(reply.json);
@@ -375,20 +389,22 @@ FP_TEST(capi_scan_directory_is_async_and_respects_trusted_roots) {
 FP_TEST(capi_import_files_async_end_to_end) {
   CoreFixture fixture("capi_import");
   FP_CHECK(fixture.started);
-  const std::string library = fixture.dir + "/library";
-  const std::string source = fixture.dir + "/picked";
+  const std::string library = fptest::joinNative(fixture.dir, "library");
+  const std::string source = fptest::joinNative(fixture.dir, "picked");
   std::filesystem::create_directories(library);
   std::filesystem::create_directories(source);
   fp_core_set_library_dir(library.c_str());
   fp_core_add_trusted_scan_root(source.c_str());
-  writeWav(source + "/song.wav");
+  const std::string songSource = fptest::joinNative(source, "song.wav");
+  writeWav(songSource);
 
   // Files outside a trusted root are rejected before any work happens.
   Reply bad = fixture.call("importFiles", R"([{"files":["/etc/passwd"]}])");
   FP_CHECK_EQ(bad.json.find("bad import payload") != std::string::npos, true);
 
   AsyncReply reply;
-  invokeAsync("importFiles", "[{\"files\":[\"" + source + "/song.wav\"]}]", &reply);
+  invokeAsync("importFiles", "[{\"files\":[" + fptest::jsonQuote(songSource) + "]}]",
+              &reply);
   FP_CHECK(reply.done);
   FP_CHECK(reply.error.empty());
   const fp::Json result = fp::Json::parse(reply.json);
@@ -398,13 +414,14 @@ FP_TEST(capi_import_files_async_end_to_end) {
 
   // The file landed under <library>/<artist>/<album>/ and the row is readable
   // through the ordinary synchronous bridge surface.
-  FP_CHECK(std::filesystem::exists(library + "/Unknown Artist/Unknown Album/song.wav"));
+  const std::string imported =
+      fptest::joinNative(library, "Unknown Artist/Unknown Album/song.wav");
+  FP_CHECK(std::filesystem::exists(imported));
   Reply tracks = fixture.call("getTracks", R"([{"search":"","sortBy":"imported_at","sortDir":"DESC"}])");
   const fp::Json rows = fp::Json::parse(tracks.json);
   FP_CHECK_EQ(rows.size(), 1u);
   FP_CHECK_EQ(rows.at(0).getString("file_name"), std::string("song.wav"));
-  FP_CHECK_EQ(rows.at(0).getString("file_path"),
-              library + "/Unknown Artist/Unknown Album/song.wav");
+  FP_CHECK_EQ(rows.at(0).getString("file_path"), imported);
   FP_CHECK(rows.at(0).getDouble("duration", 0.0) > 0.0);
 }
 
@@ -429,13 +446,13 @@ FP_TEST(capi_invoke_sync_async_method_is_safe) {
                    nullptr);
   }
 
-  const std::string root = fixture.dir + "/scanroot";
+  const std::string root = fptest::joinNative(fixture.dir, "scanroot");
   std::filesystem::create_directories(root);
   fp_core_add_trusted_scan_root(root.c_str());
 
   char out[512];
   std::memset(out, 'X', sizeof(out));
-  const std::string args = "[\"" + root + "\"]";
+  const std::string args = "[" + fptest::jsonQuote(root) + "]";
   const int result = fp_core_invoke_sync("scanDirectory", args.c_str(), out, sizeof(out));
   // Asynchronous: the helper reports "unknown" instead of blocking or reading a
   // result that does not exist yet. The reply lands later on the shared state.

@@ -9,8 +9,46 @@ permissions:
   contents: write
 
 jobs:
+  # ── Windows x64 + ARM64 release zips ──
+  # Cross-built on windows-latest (MSVC ships the arm64 toolchain). The zips are
+  # uploaded as workflow artifacts and attached by the release job below.
+  windows:
+    name: Windows packages (x64 + arm64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache native SDKs (SQLite amalgamation + WebView2)
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/windows-x64/third_party
+            build/windows-arm64/third_party
+            build/windows-x64/_deps
+            build/windows-arm64/_deps
+          key: windows-native-sqlite-3460100-webview2-3719.77
+      - name: Build and package Windows x64
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch x64 -Test -Package
+      - name: Build and package Windows ARM64
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64 -SkipWeb -Package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: build/release/FreePlayer-*-win-*.zip
+          if-no-files-found: error
+
   release:
     name: Package and publish
+    needs: windows
     runs-on: macos-26
     steps:
       # full history + tags so bundle.sh/package.sh/build-ios.sh detect the
@@ -69,6 +107,12 @@ jobs:
       - name: Build iPhone ipa (unsigned, device arm64)
         run: pnpm build:iphone:ipa
 
+      # ── Windows zips (built by the `windows` job) ──
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: build/release
+
       # ── release notes ──
       # A hand-written .github/RELEASE-NOTES.md, when present, leads the notes.
       # The generated log alone only lists one-line commit subjects, which hides
@@ -99,6 +143,7 @@ jobs:
               echo ""
               echo "- macOS build is ad-hoc signed (not notarized): first launch requires right-click → Open, or \`xattr -d com.apple.quarantine <path>\`."
               echo "- macOS 13+ / Apple Silicon only."
+              echo "- Windows zips (win-x64, win-arm64) require the Microsoft Edge WebView2 Runtime (bundled with Windows 11; install it on Windows 10); ARM64 build only runs on Windows on ARM."
               echo "- iPad \`.ipa\` is an unsigned Release arm64 device build (no signing team) — sideloadable via a jailbreak, Filza, or your own signing tool."
               echo "- iPhone \`.ipa\` is an unsigned Release arm64 device build — same as iPad but for iPhone."
             fi
@@ -124,13 +169,15 @@ jobs:
           # iPad ipa is named FreePlayer-$VER-... (TARGET=FreePlayer in
           # build-ios.sh); iPhone carries the FreePlayer-iPhone- prefix.
           MAC_ARTIFACTS=$(ls build/release/FreePlayer-$VER-mac-arm64-* | tr '\n' ' ')
+          WIN_ARTIFACTS=$(ls build/release/FreePlayer-$VER-win-* | tr '\n' ' ')
           IPAD_IPA=$(ls build/release/FreePlayer-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
           IPHONE_IPA=$(ls build/release/FreePlayer-iPhone-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
           # A missing glob must fail the release, not silently ship without
           # that artifact (this already bit once — the iPad glob mismatch).
-          [ -n "$MAC_ARTIFACTS" ] && [ -n "$IPAD_IPA" ] && [ -n "$IPHONE_IPA" ] || {
-            echo "==> missing release artifacts (mac/ipad/iphone):" >&2
+          [ -n "$MAC_ARTIFACTS" ] && [ -n "$WIN_ARTIFACTS" ] && [ -n "$IPAD_IPA" ] && [ -n "$IPHONE_IPA" ] || {
+            echo "==> missing release artifacts (mac/windows/ipad/iphone):" >&2
             echo "    mac:    ${MAC_ARTIFACTS:-<none>}" >&2
+            echo "    windows: ${WIN_ARTIFACTS:-<none>}" >&2
             echo "    ipad:   ${IPAD_IPA:-<none>}" >&2
             echo "    iphone: ${IPHONE_IPA:-<none>}" >&2
             exit 1
@@ -142,7 +189,7 @@ jobs:
           (
             cd build/release
             shasum -a 256 \
-              $(for f in $MAC_ARTIFACTS $IPAD_IPA $IPHONE_IPA; do basename "$f"; done) \
+              $(for f in $MAC_ARTIFACTS $WIN_ARTIFACTS $IPAD_IPA $IPHONE_IPA; do basename "$f"; done) \
               > SHA256SUMS
           )
           echo "==> SHA256SUMS:"
@@ -150,4 +197,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --title "FreePlayer $GITHUB_REF_NAME" \
             --notes-file /tmp/release-notes.md \
-            $PRERELEASE $MAC_ARTIFACTS $IPAD_IPA $IPHONE_IPA "$SHA256SUMS"
+            $PRERELEASE $MAC_ARTIFACTS $WIN_ARTIFACTS $IPAD_IPA $IPHONE_IPA "$SHA256SUMS"

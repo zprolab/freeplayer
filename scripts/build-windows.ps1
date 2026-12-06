@@ -1,0 +1,158 @@
+#!/usr/bin/env pwsh
+<#
+.SYNOPSIS
+Builds the FreePlayer Windows host (Win32 + WebView2) for x64 or ARM64.
+
+.DESCRIPTION
+Runs on an x64 Windows machine for both architectures: MSVC ships an ARM64
+cross toolchain (vcvarsamd64_arm64.bat), so no ARM hardware is needed to build.
+The result is a self-contained folder next to the exe:
+
+    <build-dir>/FreePlayer.exe
+    <build-dir>/web/               (the Vite bundle copied by CMake)
+    <build-dir>/WebView2Loader.dll  (not used: the static loader is linked in)
+
+WebView2 and SQLite are fetched by CMake on a cold cache
+(-DFP_WEBVIEW2_DIR / -DFP_SQLITE_DIR for offline builds).
+
+.PARAMETER Arch
+x64 (default) or arm64. ARM64 output only runs on Windows on ARM (x64 Windows
+cannot execute ARM64 binaries), which is why CI only compiles it.
+
+.PARAMETER Configuration
+Debug or Release (default Release).
+
+.PARAMETER SkipWeb
+Reuse the existing dist/ instead of running `pnpm build`.
+
+.PARAMETER Test
+Build and run fp_tests.exe plus the host `--self-test` gate.
+
+.PARAMETER Package
+Produce build/release/FreePlayer-<version>-win-<arch>-<timestamp>.zip.
+
+.EXAMPLE
+pwsh scripts/build-windows.ps1 -Arch x64 -Test -Package
+#>
+[CmdletBinding()]
+param(
+  [ValidateSet('x64', 'arm64')][string]$Arch = 'x64',
+  [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
+  [switch]$SkipWeb,
+  [switch]$Test,
+  [switch]$Package,
+  [string]$BuildDir
+)
+
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path -Parent $PSScriptRoot
+if (-not $BuildDir) { $BuildDir = Join-Path $Root "build\windows-$Arch" }
+
+function Find-VcVars([string]$TargetArch) {
+  $candidates = @()
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if (Test-Path $vswhere) {
+    $install = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if ($install) { $candidates += $install }
+  }
+  foreach ($base in @(${env:ProgramFiles}, ${env:ProgramFiles(x86)})) {
+    if (-not $base) { continue }
+    $vsRoot = Join-Path $base 'Microsoft Visual Studio'
+    if (Test-Path $vsRoot) {
+      $candidates += Get-ChildItem $vsRoot -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'Community' } |
+        Where-Object { Test-Path $_ }
+    }
+  }
+  $bat = if ($TargetArch -eq 'arm64') { 'vcvarsamd64_arm64.bat' } else { 'vcvars64.bat' }
+  foreach ($install in $candidates) {
+    $path = Join-Path $install "VC\Auxiliary\Build\$bat"
+    if (Test-Path $path) { return $path }
+  }
+  throw "Visual Studio MSVC build tools not found; install Visual Studio with the C++ workload."
+}
+
+function Get-PackageVersion {
+  $pkg = Get-Content (Join-Path $Root 'package.json') -Raw | ConvertFrom-Json
+  $version = $pkg.version
+  try {
+    git -C $Root describe --tags --exact-match 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { return $version }
+    $hash = (git -C $Root rev-parse --short HEAD).Trim()
+    if ($hash) { return "$version-$hash" }
+  } catch {
+    # no git (source tarball): plain package version
+  }
+  return $version
+}
+
+if (-not $SkipWeb) {
+  Write-Host "==> building the web bundle (pnpm build)"
+  Push-Location $Root
+  try {
+    & corepack pnpm build
+    if ($LASTEXITCODE -ne 0) { throw "pnpm build failed with exit code $LASTEXITCODE" }
+  } finally { Pop-Location }
+}
+
+$vsvars = Find-VcVars $Arch
+Write-Host "==> MSVC environment: $vsvars"
+New-Item -ItemType Directory -Force $BuildDir | Out-Null
+
+$cmakeArgs = @(
+  '-S', (Join-Path $Root 'core'),
+  '-B', $BuildDir,
+  '-G', 'Ninja',
+  "-DCMAKE_BUILD_TYPE=$Configuration",
+  '-DFP_BUILD_MACOS_APP=OFF'
+) -join ' '
+$buildTarget = if ($Test) { 'FreePlayer fp_tests' } else { 'FreePlayer' }
+$command = "call `"$vsvars`" >nul && cmake $cmakeArgs && cmake --build `"$BuildDir`" --target $buildTarget"
+cmd.exe /d /c $command
+if ($LASTEXITCODE -ne 0) { throw "Windows build failed with exit code $LASTEXITCODE" }
+
+$exe = Join-Path $BuildDir 'FreePlayer.exe'
+if (-not (Test-Path $exe)) { throw "build did not produce $exe" }
+if (-not (Test-Path (Join-Path $BuildDir 'web\index.html'))) {
+  throw "web bundle missing: run `pnpm build` (or omit -SkipWeb) so dist/ exists"
+}
+Write-Host "==> $exe"
+
+if ($Test) {
+  Write-Host "==> running fp_tests.exe"
+  & (Join-Path $BuildDir 'fp_tests.exe')
+  if ($LASTEXITCODE -ne 0) { throw "core tests failed with exit code $LASTEXITCODE" }
+  Write-Host "==> running the host self-test (core + Media Foundation + WIC + code pages)"
+  # Start-Process -Wait is required here: FreePlayer.exe is a WIN32 GUI
+  # subsystem binary, and PowerShell's `&` does not reliably wait for one, which
+  # would leave the process holding the exe and hide its exit code. Redirect the
+  # log so CI shows the PASS lines of the headless self-test.
+  $selfTestLog = Join-Path $BuildDir 'selftest.log'
+  $process = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru `
+    -RedirectStandardOutput $selfTestLog -RedirectStandardError (Join-Path $BuildDir 'selftest.err.log')
+  if (Test-Path $selfTestLog) { Get-Content $selfTestLog | Write-Host }
+  if ($process.ExitCode -ne 0) {
+    throw "host self-test failed with exit code $($process.ExitCode)"
+  }
+}
+
+if ($Package) {
+  $version = Get-PackageVersion
+  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+  $releaseDir = Join-Path $Root 'build\release'
+  $stage = Join-Path $BuildDir 'package'
+  $appDir = Join-Path $stage 'FreePlayer'
+  if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+  New-Item -ItemType Directory -Force $appDir | Out-Null
+  Copy-Item $exe $appDir
+  Copy-Item (Join-Path $BuildDir 'web') (Join-Path $appDir 'web') -Recurse
+  foreach ($doc in @('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'SOURCE-DISTRIBUTION.md')) {
+    $source = Join-Path $Root $doc
+    if (Test-Path $source) { Copy-Item $source $appDir }
+  }
+  New-Item -ItemType Directory -Force $releaseDir | Out-Null
+  $zip = Join-Path $releaseDir "FreePlayer-$version-win-$Arch-$stamp.zip"
+  if (Test-Path $zip) { Remove-Item $zip -Force }
+  Compress-Archive -Path $appDir -DestinationPath $zip -CompressionLevel Optimal
+  Write-Host "==> $zip"
+}

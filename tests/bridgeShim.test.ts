@@ -31,9 +31,13 @@ import {
 } from '../scripts/gen-bridge-shim.mjs';
 
 const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
+// Repository text is LF; a Windows checkout with core.autocrlf may hand back
+// CRLF. The generated-Swift contract below is about the JS bytes, not the
+// checkout's line endings.
+const normalizeEol = (text) => text.replace(/\r\n/g, '\n');
 
-const shim = read('core/bridge/fp-shim.js');
-const swift = read('core/src/platform/apple/shared/BridgeShim.swift');
+const shim = normalizeEol(read('core/bridge/fp-shim.js'));
+const swift = normalizeEol(read('core/src/platform/apple/shared/BridgeShim.swift'));
 const webTsFiles = (() => {
   const files: string[] = [];
   const walk = (dir: string): void => {

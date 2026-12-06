@@ -76,7 +76,9 @@ std::vector<std::string> relativeTo(const std::vector<std::string>& paths,
                                     const std::string& root) {
   std::vector<std::string> names;
   for (const std::string& path : paths) {
-    names.push_back(fs::path(path).lexically_relative(root).string());
+    // generic_string(): the assertions below spell nested names with '/', the
+    // one spelling that is the same on every host (a Windows scan reports '\').
+    names.push_back(fs::path(path).lexically_relative(root).generic_string());
   }
   return names;
 }

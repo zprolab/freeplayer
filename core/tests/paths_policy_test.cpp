@@ -23,7 +23,18 @@ using fp::paths::LibraryPolicy;
 using fp::paths::Style;
 
 std::string join(const std::string& base, const std::string& relative) {
-  return (fs::path(base) / relative).string();
+  fs::path joined = fs::path(base) / relative;
+  joined.make_preferred();
+  return joined.string();
+}
+
+/// "C:\..." / "\\\\server\share" are the Windows grammar, everything else the
+/// POSIX one. The policy takes the grammar explicitly, so a test that lives in
+/// a temp directory on either host must use the host's spelling.
+Style styleForPath(const std::string& path) {
+  if (path.size() >= 2 && path[1] == ':') return Style::Windows;
+  if (path.size() >= 2 && path[0] == '\\' && path[1] == '\\') return Style::Windows;
+  return Style::Posix;
 }
 
 void touch(const std::string& path) {
@@ -69,7 +80,7 @@ std::string fakeWindowsCanonicalizer(const std::string& path) {
 LibraryPolicy makePolicy(const std::string& root, bool useCanonicalizer = true) {
   LibraryPolicy policy;
   policy.libraryRoot = root;
-  policy.style = Style::Posix;
+  policy.style = styleForPath(root);
   policy.canonicalize =
       useCanonicalizer ? &fp::paths::canonicalizePosix : nullptr;
   return policy;
@@ -224,7 +235,7 @@ FP_TEST(paths_policy_recorded_symlink_trusted) {
   FP_CHECK(!policy.isPathInLibrary(linkPath));  // no record yet -> reject
 
   // The Library owner supplies the imported_symlinks lookup.
-  const std::string normalizedLink = fp::paths::normalize(linkPath, Style::Posix);
+  const std::string normalizedLink = fp::paths::normalize(linkPath, policy.style);
   int lookups = 0;
   policy.recordedSymlinkTarget = [&](const std::string& candidate) {
     ++lookups;
@@ -246,7 +257,7 @@ FP_TEST(paths_policy_recorded_symlink_repoint_rejected) {
 
   LibraryPolicy policy = makePolicy(library.path);
   const std::string recorded = fp::paths::canonicalizePosix(original);
-  const std::string normalizedLink = fp::paths::normalize(linkPath, Style::Posix);
+  const std::string normalizedLink = fp::paths::normalize(linkPath, policy.style);
   policy.recordedSymlinkTarget = [&](const std::string& candidate) {
     return candidate == normalizedLink ? recorded : std::string();
   };
@@ -344,11 +355,15 @@ FP_TEST(paths_canonicalize_posix_missing_tail_stays_lexical) {
   TempDir root("canon_missing");
   const std::string canonicalRoot = fp::paths::canonicalizePosix(root.path);
   const std::string missing = join(root.path, "new/deeper/file.mp3");
-  FP_CHECK_EQ(fp::paths::canonicalizePosix(missing),
-              canonicalRoot + "/new/deeper/file.mp3");
+  // A non-existent tail is normalised lexically by std::filesystem, whose
+  // output spelling is platform-native.
+  const std::string expectedMissing =
+      (fs::path(root.path) / "new/deeper/file.mp3").lexically_normal().string();
+  FP_CHECK_EQ(fp::paths::canonicalizePosix(missing), expectedMissing);
   // Nothing exists under a unique name: the lexical normal form is returned.
-  const std::string nothing = "/fp-definitely-missing-" + root.path.substr(1) + "/a/../b";
-  const std::string expected = fp::paths::normalize(nothing, Style::Posix);
+  const std::string nothing = join(root.path, "fp-definitely-missing/a/../b");
+  const std::string expected =
+      fs::path(nothing).lexically_normal().string();
   FP_CHECK_EQ(fp::paths::canonicalizePosix(nothing), expected);
 }
 

@@ -26,8 +26,6 @@
 #include <utility>
 #include <vector>
 
-#include <unistd.h>
-
 #include "fp/core.h"
 #include "fp/json.hpp"
 #include "fp/library.hpp"
@@ -205,10 +203,10 @@ struct SweepFixture {
   explicit SweepFixture(const std::string& tag) {
     dir = fptest::tempDir(tag);
     std::string error;
-    FP_CHECK(library.openConfig(dir + "/config.db", &error));
-    FP_CHECK(library.openTracks(dir + "/tracks.db", &error));
+    FP_CHECK(library.openConfig(fptest::joinNative(dir, "config.db"), &error));
+    FP_CHECK(library.openTracks(fptest::joinNative(dir, "tracks.db"), &error));
     policy.libraryRoot = dir;
-    policy.style = fp::paths::Style::Posix;
+    policy.style = fptest::styleForPath(dir);
   }
   ~SweepFixture() {
     library.closeAll();
@@ -218,7 +216,7 @@ struct SweepFixture {
   SweepFixture& operator=(const SweepFixture&) = delete;
 
   std::string audioPath(const std::string& name) const {
-    return dir + "/audio/" + name;
+    return fptest::joinNative(dir, "audio/" + name);
   }
 
   int64_t addTrack(const std::string& name) {
@@ -473,9 +471,7 @@ FP_TEST(loudness_sweep_skips_paths_outside_the_library) {
   const int64_t insideId = fixture.addTrack("inside.wav");
   // A tampered tracks.db row pointing outside the library root must be flagged
   // instead of decoded.
-  const std::string outsidePath = "/tmp/fp_loudness_sweep_outside_" +
-                                  std::to_string(static_cast<long>(::getpid())) +
-                                  ".wav";
+  const std::string outsidePath = fixture.dir + "-outside.wav";
   const int64_t outsideId = fixture.addTrackAt(outsidePath);
   FP_CHECK(!fixture.policy.isPathInLibrary(outsidePath));
 

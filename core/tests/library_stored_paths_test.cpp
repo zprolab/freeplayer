@@ -37,9 +37,13 @@ std::string joinAll(std::initializer_list<std::string> parts) {
   return result.string();
 }
 
-/// Native absolute join for a library-root child path.
+/// Native absolute join for a library-root child path. make_preferred() turns
+/// the '/' inside the relative part into '\' on Windows; without it the
+/// expected value would be mixed-separator while fp::paths always emits the
+/// host's separator.
 std::string underRoot(const std::string& root, const std::string& relative) {
   fs::path result = fs::path(root) / relative;
+  result.make_preferred();
   return result.string();
 }
 
@@ -62,7 +66,7 @@ struct PathLibrary {
   }
 
   std::string absolute(const std::string& relative) const {
-    return (fs::path(root) / relative).string();
+    return underRoot(root, relative);
   }
 };
 

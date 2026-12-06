@@ -18,7 +18,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { mediaSrcFor } from '@/domain/playback/engine';
 import { AudioEngine } from '@/features/playback/audio';
 
@@ -28,10 +28,13 @@ const root = join(__dirname, '..', 'web');
 // and its own bridge layer; this contract describes the legacy playback seam the
 // UI still uses, so those trees are out of scope.
 function outOfScope(file) {
-  return /(?:^|\/)domain\//.test(file)
-    || /(?:^|\/)bridge\//.test(file)
-    || /(?:^|\/)contract\//.test(file)
-    || /(?:^|\/)app\/backbone/.test(file);
+  // Compare with '/' separators: the sources are scanned from a native path, so
+  // on Windows every absolute path would otherwise miss these patterns.
+  const normalized = file.split(sep).join('/');
+  return /(?:^|\/)domain\//.test(normalized)
+    || /(?:^|\/)bridge\//.test(normalized)
+    || /(?:^|\/)contract\//.test(normalized)
+    || /(?:^|\/)app\/backbone/.test(normalized);
 }
 
 function walk(dir) {
@@ -70,7 +73,7 @@ describe('production playback engine', () => {
       .filter((f) => !outOfScope(f))
       .filter((f) => !f.endsWith('.test.ts') && !f.endsWith('.test.tsx'))
       .filter((f) => /new PlaybackEngine\(/.test(readFileSync(f, 'utf8')))
-      .map((f) => f.replace(`${root}/`, ''));
+      .map((f) => relative(root, f).split(sep).join('/'));
     expect(constructions).toEqual(['app/playback-engine.ts']);
   });
 

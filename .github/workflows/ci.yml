@@ -143,6 +143,44 @@ jobs:
       # it working across runner Xcode versions.
       - run: pnpm test:simulator:unit
 
+  # ── Windows: portable core + Win32/WebView2 host ──
+  # The x64 job runs the whole core suite and the host's headless self-test
+  # (import -> Media Foundation loudness -> WIC cover -> code-page lyrics).
+  # ARM64 is cross-compiled from the same x64 runner: MSVC ships the arm64
+  # toolchain, and a compile gate is what CI can prove without ARM hardware.
+  windows:
+    name: Windows (core tests + host x64, compile arm64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache native SDKs (SQLite amalgamation + WebView2)
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/windows-x64/third_party
+            build/windows-arm64/third_party
+            build/windows-x64/_deps
+            build/windows-arm64/_deps
+          key: windows-native-sqlite-3460100-webview2-3719.77
+      - name: Build web bundle
+        run: pnpm build
+      - name: Core tests + host self-test (x64)
+        shell: pwsh
+        # CMake downloads the SQLite amalgamation and the WebView2 NuGet package
+        # on a cold runner (-DFP_SQLITE_DIR / -DFP_WEBVIEW2_DIR for offline builds).
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch x64 -SkipWeb -Test
+      - name: Cross-compile ARM64 host
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64 -SkipWeb
+
   # ── headless end-to-end smoke (Chromium transport) ──
   # `pnpm smoke:headless` existed but nothing ran it in CI. It is the only test
   # that exercises the page bundle, the bridge shim, the C++ core, SQLite, the

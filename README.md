@@ -1,17 +1,18 @@
 # FreePlayer
 
-本地音乐播放器：macOS 原生 App + iPad/iPhone 兼容层。没有登录、没有账号、没有遥测，你的音乐文件留在你自己的设备上。
+本地音乐播放器：macOS 原生 App + Windows 原生宿主 + iPad/iPhone 兼容层。没有登录、没有账号、没有遥测，你的音乐文件留在你自己的设备上。
 
 - macOS 13+（Apple Silicon，M-系列芯片）
+- Windows 10/11（x64；ARM64 版本可交叉编译，运行需要 Windows on ARM；需要 WebView2 Runtime，Windows 11 自带）
 - iPadOS 17+（iPad）
 - iOS 17+（iPhone，独立 target，源码复用 iPad 平台层）
 - 默认完全离线。只有手动打开 "Auto-Fetch Lyrics & Covers" 并且启用对应内置插件后，遇到缺歌词/封面/元数据的歌曲，才会由你自己的机器把曲目标题、艺人、专辑发给 LRCLIB（歌词）、iTunes Search API（封面）、MusicBrainz（元数据/封面）查询。开关默认关闭。字体从写下这句话开始都是离线加载。
 
 ## 技术栈
 
-前端 React 19 + Vite；数据/元数据/响度/导入/路径策略/桥接/URL scheme 服务是一个平台中立的 C++ 核心（`core/`，同一份代码编进 macOS、iOS，将来 Windows 也复用它）。平台宿主只保留 WebView、窗口/托盘、原生对话框、音频会话和 AVFoundation/ImageIO/URLSession 这类系统机制；SQLite 用系统库，无 Electron、无运行时 npm 依赖，安装包很小。
+前端 React 19 + Vite；数据/元数据/响度/导入/路径策略/桥接/URL scheme 服务是一个平台中立的 C++ 核心（`core/`，同一份代码编进 macOS、iOS、Windows）。平台宿主只保留 WebView、窗口/托盘、原生对话框、音频会话和 AVFoundation（Apple）/ Media Foundation（Windows）、ImageIO / WIC、URLSession / WinHTTP 这类系统机制；SQLite 用系统库（Windows 构建时自动取 amalgamation），无 Electron、无运行时 npm 依赖，安装包很小。
 
-支持格式：MP3、FLAC、WAV、OGG、M4A、AAC、Opus、AIFF。WMA、APE、WavPack、TAK、DTS、AC3、AMR 不在支持范围：WebKit 没有这些格式的解码器，导入时会被跳过（而不是导入后无法播放）。
+支持格式：MP3、FLAC、WAV、OGG、M4A、AAC、Opus、AIFF。WMA、APE、WavPack、TAK、DTS、AC3、AMR 不在支持范围：WebKit / WebView2(Chromium) 没有这些格式的解码器，导入时会被跳过（而不是导入后无法播放）。
 
 ## 源码结构
 
@@ -31,15 +32,23 @@ core/                    唯一实现树 / 唯一 CMake 入口
 ├── src/                 平台中立实现：数据库/元数据/响度/导入/路径策略/网络策略/桥注册/URL scheme 服务/诊断
 │   └── platform/        平台层（唯一允许 OS 代码的地方）
 │       ├── posix.cpp    规范化/软链接/DNS/时间戳（POSIX）
-│       ├── win32.cpp    同上（Windows 实现）
-│       └── apple/       Apple 宿主
-│           ├── shared/  WebKit 传输、C-ABI 适配、SchemeHandler、HostServices（AVFoundation/ImageIO/URLSession）
-│           ├── macos/   AppDelegate、窗口、托盘、平台对话框、音频路由
-│           └── ios/     App 入口、WKWebView 容器、沙盒导入、安全书签
+│       ├── win32.cpp    同上（Windows 实现：GetFinalPathNameByHandleW / reparse point / Winsock）
+│       ├── apple/       Apple 宿主
+│       │   ├── shared/  WebKit 传输、C-ABI 适配、SchemeHandler、HostServices（AVFoundation/ImageIO/URLSession）
+│       │   ├── macos/   AppDelegate、窗口、托盘、平台对话框、音频路由
+│       │   └── ios/     App 入口、WKWebView 容器、沙盒导入、安全书签
+│       └── windows/     Windows 宿主（Win32 + WebView2）
+│           ├── app.cpp / main.cpp     进程入口、窗口/托盘/对话框/单实例、登录项
+│           ├── webview_window.cpp     一个 Win32 窗口 + 一个 WebView2，注入同一份 fp-shim.js
+│           ├── http_server.cpp        127.0.0.1 随机端口 HTTP（dist 资产 + 带 Range 的库内媒体）
+│           ├── web_router.cpp         路由到 core 的 asset/media C ABI，不重复路径策略
+│           ├── bridge.cpp             window.chrome.webview 传输 + 平台专属方法
+│           ├── host_services.cpp      Media Foundation 解码 / WIC 封面 / WinHTTP / 代码页解码
+│           └── self_test.cpp          --self-test：不建窗口地验证导入/响度/封面/歌词链路
 ├── bridge/fp-shim.js    注入的 window.freeplayer（所有宿主共享的唯一一份 JS 契约）
 ├── tools/devhost/       无头宿主：loopback HTTP + 真 dist + headless Chrome 冒烟
 ├── tests/               C++ 单测（含平台中立性门禁）
-└── CMakeLists.txt       唯一构建入口（fpcore / fp_tests / fp_devhost / macOS App）
+└── CMakeLists.txt       唯一构建入口（fpcore / fp_tests / fp_devhost / macOS App / Windows App）
 ```
 
 桥接调用链：渲染层 `window.freeplayer` → 主机传输（WebKit / HTTP / WebView2 / Android）→ **core 的方法注册表优先**（`fp_core_has_method` / `fp_core_invoke`），只有平台专属方法（对话框、托盘、登录项、打开 EQ 窗等）留在宿主。宿主不再知道桥方法清单、URL scheme 的 MIME/Range/库内策略、导航锁定规则或诊断文件格式，这些都从 core 的 C ABI 拿。
@@ -47,8 +56,9 @@ core/                    唯一实现树 / 唯一 CMake 入口
 构建：
 
 - macOS：`cmake -S core -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/macos --target FreePlayerShell`，或直接 `pnpm run bundle` 生成 `build/macos/FreePlayer.app`
+- Windows：`pnpm run build:windows:x64`（产物 `build/windows-x64/FreePlayer.exe` + `web/`）；ARM64 用 `pnpm run build:windows:arm64` 在 x64 机器上交叉编译。CMake 会自动下载 SQLite amalgamation 与 WebView2 NuGet SDK（离线构建用 `-DFP_SQLITE_DIR=...` / `-DFP_WEBVIEW2_DIR=...`）。
 - iPad / iPhone：XcodeGen（`core/project.yml`，引用同一 core 源码树 + iOS 平台层）
-- core 测试：`cmake -S core -B build/core -DFP_SANITIZERS=ON -DFP_BUILD_MACOS_APP=OFF && cmake --build build/core && ./build/core/fp_tests`
+- core 测试：`cmake -S core -B build/core -DFP_SANITIZERS=ON -DFP_BUILD_MACOS_APP=OFF && cmake --build build/core && ./build/core/fp_tests`（Windows 上 `pnpm run test:windows` 会一并跑 core 单测和宿主 `--self-test`）
 - 无头冒烟：`pnpm run smoke:headless`
 - Web 重写树：`pnpm typecheck:web && pnpm test:web && pnpm build:next`（产物 `dist/`，可配合 `fp_devhost --dist dist` 联调）
 
@@ -60,19 +70,21 @@ core/                    唯一实现树 / 唯一 CMake 入口
 - **LRC 歌词**：手动关联 .lrc 文件，自动识别编码（UTF-8 失败后依次尝试 GBK、GB18030、GB2312、Shift_JIS、EUC-KR、Big5），中英日韩歌词都不会乱码。
 - **封面**：导入时自动提取内嵌封面，存到专辑目录下的 `.covers` 子目录；同一专辑目录的封面在内容变化时会刷新。
 - **ReplayGain**：读取内嵌的 ReplayGain 标签（MP3 的 ID3 TXXX、FLAC 的 Vorbis comment 中的 `REPLAYGAIN_TRACK_GAIN/PEAK`），播放时自动调整音量；M4A/OGG 暂未解析（见"已知限制"）。
-- **动态音量（响度归一化）**：设置里开启后，原生层用 AVFoundation 解码每首歌，计算 BS.1770 综合响度（LUFS）与采样峰值，把结果记到 `tracks` 行；播放时自动用 `目标响度 − 实测响度` 调整增益，并按峰值上限（−1 dBFS）防止削波。目标可设 −30 到 −6 LUFS，默认 −18 LUFS（ReplayGain 2.0 参考）。曲线标定与 pyloudnorm 一致；没有测量结果或功能关闭时，仍回退到文件自带的 ReplayGain 标签。开启后旧曲库会在后台逐批补测，新导入的曲目导入完成后自动补测，设置页显示进度，也可以手动 "Analyze now" 重试解码失败的曲目。
-- **音频输出中断恢复**：系统音频被其他 App 占用、通话/Siri 打断、输出设备切换或休眠唤醒后，WebKit 可能让 `<audio>` 继续"播放"但 AudioContext 不再出声。现在监听 `statechange`，把 Safari 的 `interrupted` 状态按 suspended 处理并重试 `resume()`；同时用元素时钟和 AudioContext 时钟做看门狗，发现"元素在走、上下文时钟冻住"时重建 AudioContext 和 `<audio>` 元素（`MediaElementAudioSourceNode` 每个元素只能创建一次，所以必须换元素），保留播放位置与播放状态。macOS 侧用 CoreAudio 监听默认输出设备变化和独占访问（hog mode）的释放，iOS 侧监听 AVAudioSession 中断结束与路由变化，主动让页面在新的输出设备上重建音频链路；macOS 休眠唤醒也会主动触发。
+- **动态音量（响度归一化）**：设置里开启后，原生层解码每首歌（Apple 用 AVFoundation、Windows 用 Media Foundation），计算 BS.1770 综合响度（LUFS）与采样峰值，把结果记到 `tracks` 行；播放时自动用 `目标响度 − 实测响度` 调整增益，并按峰值上限（−1 dBFS）防止削波。目标可设 −30 到 −6 LUFS，默认 −18 LUFS（ReplayGain 2.0 参考）。曲线标定与 pyloudnorm 一致；没有测量结果或功能关闭时，仍回退到文件自带的 ReplayGain 标签。开启后旧曲库会在后台逐批补测，新导入的曲目导入完成后自动补测，设置页显示进度，也可以手动 "Analyze now" 重试解码失败的曲目。
+- **音频输出中断恢复**：系统音频被其他 App 占用、通话/Siri 打断、输出设备切换或休眠唤醒后，WebKit 可能让 `<audio>` 继续"播放"但 AudioContext 不再出声。现在监听 `statechange`，把 Safari 的 `interrupted` 状态按 suspended 处理并重试 `resume()`；同时用元素时钟和 AudioContext 时钟做看门狗，发现"元素在走、上下文时钟冻住"时重建 AudioContext 和 `<audio>` 元素（`MediaElementAudioSourceNode` 每个元素只能创建一次，所以必须换元素），保留播放位置与播放状态。macOS 侧用 CoreAudio 监听默认输出设备变化和独占访问（hog mode）的释放，iOS 侧监听 AVAudioSession 中断结束与路由变化，主动让页面在新的输出设备上重建音频链路；macOS 休眠唤醒也会主动触发。Windows 由 Chromium/WebView2 自己处理输出设备切换，页面侧看门狗同样生效。
 - **全局媒体键**：播放/暂停、上一首、下一首，窗口在后台也能响应。iPad/iPhone 上会把正在播放的信息同步到控制中心（锁屏/控制中心的按钮接线见"已知限制"）。
 - **波形可视化**：播放时实时画波形（Web Audio Analyser），自带频谱图。
 - **均衡器**：10 段（31Hz~16kHz），内置几个预设，独立小窗调节，设置全局持久化。
 - **沉浸模式**：全屏无干扰播放界面。
-- 浅色内容区 + 深色侧栏/沉浸面板，标题栏隐藏，界面字体只用本机已装字体（设置里可以选等宽字体）。
+- 浅色内容区 + 深色侧栏/沉浸面板，标题栏隐藏（Windows 使用系统标题栏并自动跟随深色模式），界面字体只用本机已装字体（设置里可以选等宽字体）。
 
 ## 已知限制
 
-- 支持格式以 WebKit 的解码能力为准（MP3/FLAC/WAV/OGG/M4A/AAC/Opus/AIFF）；WMA/APE/WavPack/TAK/DTS/AC3/AMR 会被导入扫描跳过。ReplayGain 只解析 MP3（ID3 TXXX）与 FLAC（Vorbis comment）里的标签；M4A 的 freeform atom、OGG 容器不做解析，这些格式的曲目增益按 0 处理。
-- 动态音量的测量走 AVFoundation：它不认识的容器（多数 macOS 版本上的 OGG Vorbis/Opus）会被标记为测量失败并跳过，这些曲目继续使用 ReplayGain 标签（没有标签就按 0 dB）。单曲测量上限为 1 小时；超过部分不参与计算。测量结果与文件大小绑定：同一路径的文件被替换后，旧测量作废并在后台重测。
+- 支持格式以 WebKit / WebView2(Chromium) 的解码能力为准（MP3/FLAC/WAV/OGG/M4A/AAC/Opus/AIFF）；WMA/APE/WavPack/TAK/DTS/AC3/AMR 会被导入扫描跳过。ReplayGain 只解析 MP3（ID3 TXXX）与 FLAC（Vorbis comment）里的标签；M4A 的 freeform atom、OGG 容器不做解析，这些格式的曲目增益按 0 处理。
+- 动态音量的测量走系统解码器：macOS 上 AVFoundation、Windows 上 Media Foundation。它们不认识的容器（多数 macOS 版本上的 OGG Vorbis/Opus；Windows 上未安装 Web Media Extensions 时的 OGG/Opus）会被标记为测量失败并跳过，这些曲目继续使用 ReplayGain 标签（没有标签就按 0 dB）。单曲测量上限为 1 小时；超过部分不参与计算。测量结果与文件大小绑定：同一路径的文件被替换后，旧测量作废并在后台重测。
 - iPad/iPhone 只写 Now Playing 信息，锁屏/控制中心/耳机键的播放控制尚未注册（`MPRemoteCommandCenter` 只在 macOS 侧接）。
+- Windows 宿主需要 Microsoft Edge WebView2 Runtime（Windows 11 自带，Windows 10 需要安装）；媒体键通过全局热键注册，被其他程序占用时对应按键不会触发；ARM64 包只能在 Windows on ARM 上运行（x64 Windows 不能执行 ARM64）。
+- Windows 上 `pnpm run dev`（Vite 开发服务器 + 原生外壳热加载）仍是 macOS 专用流程；Windows 开发用 `pnpm build` + `pnpm run build:windows:x64` 构建并运行 `build/windows-x64/FreePlayer.exe`。
 
 ## 插件
 
@@ -104,9 +116,21 @@ core/                    唯一实现树 / 唯一 CMake 入口
 git clone https://github.com/zprolab/FreePlayer
 cd FreePlayer
 pnpm install
-pnpm run install:app  # 可选：构建并安装到 /Applications
-pnpm run dev          # 起 Vite 开发服务器并编译运行原生外壳
+pnpm run install:app  # 可选（macOS）：构建并安装到 /Applications
+pnpm run dev          # 可选（macOS）：起 Vite 开发服务器并编译运行原生外壳
 ```
+
+Windows 开发需要 Visual Studio（C++ 桌面工作负载）、CMake/Ninja、Node 20+ 与 pnpm 11；
+CMake 会自动取 SQLite amalgamation 和 WebView2 SDK，不需要单独装原生依赖：
+
+```powershell
+pnpm install
+pnpm build                          # → dist/
+pnpm run build:windows:x64          # → build/windows-x64/FreePlayer.exe
+.\build\windows-x64\FreePlayer.exe  # WebView2 Runtime 由系统提供
+```
+
+`scripts/build-windows.ps1` 的 `-Test` 会跑 core 单测与宿主自检，`-Package` 会输出 `build/release/` 下的 zip；ARM64 交叉编译用 `-Arch arm64`（不需要 ARM 机器，但运行需要 Windows on ARM）。
 
 测试与检查：
 
@@ -114,6 +138,7 @@ pnpm run dev          # 起 Vite 开发服务器并编译运行原生外壳
 pnpm test                 # vitest：音频引擎、均衡器、metadata、播放状态机、插件、UI token 等
 pnpm lint                 # eslint（CI 里与 test/build 同为门禁）
 bash scripts/test-simulator.sh unit   # iOS 模拟器 XCTest（需要 Xcode）
+pnpm run test:windows     # Windows：core 单测 + 宿主 --self-test（导入/响度/封面/歌词）
 ```
 
 打包：
@@ -122,9 +147,11 @@ bash scripts/test-simulator.sh unit   # iOS 模拟器 XCTest（需要 Xcode）
 pnpm run build        # vite build → dist/
 pnpm run bundle       # 打包 FreePlayer.app
 pnpm run dist         # build + bundle → zip + dmg，输出到 build/release/
+pnpm run build:windows:package  # Windows x64：构建 + 测试 + zip
 ```
 
-产物命名：`FreePlayer-<version>-mac-arm64-<timestamp>.{zip,dmg}`。
+产物命名：`FreePlayer-<version>-mac-arm64-<timestamp>.{zip,dmg}`（macOS）、
+`FreePlayer-<version>-win-<x64|arm64>-<timestamp>.zip`（Windows；zip 内含 `FreePlayer.exe`、`web/` 与许可证文件）。
 
 ### iPad / iPhone 构建
 

@@ -47,16 +47,16 @@ std::string dirName(const std::string& path) {
 
 FP_TEST(media_write_cover_creates_album_shared_file) {
   const std::string root = fptest::tempDir("cover_write");
-  const std::string albumDir = root + "/Artist/Album";
+  const std::string albumDir = fptest::joinNative(root, "Artist/Album");
   std::error_code ec;
   fs::create_directories(albumDir, ec);
   FP_CHECK(!ec);
-  const std::string audioPath = albumDir + "/Song.flac";
+  const std::string audioPath = fptest::joinNative(albumDir, "Song.flac");
   writeFile(audioPath, "audio");
   const Bytes artwork = Bytes("\xFF\xD8\xFF\xE0", 4) + Bytes(32, '\x22');
 
   const std::string coverPath = fmedia::writeEmbeddedCover(artwork, audioPath);
-  FP_CHECK_EQ(coverPath, albumDir + "/.covers/cover.jpg");
+  FP_CHECK_EQ(coverPath, fptest::joinNative(albumDir, ".covers/cover.jpg"));
   FP_CHECK(fs::is_regular_file(coverPath));
   FP_CHECK_EQ(readFile(coverPath), artwork);
   fptest::removeDir(root);
@@ -67,10 +67,10 @@ FP_TEST(media_write_cover_creates_missing_directories) {
   // Neither the album directory nor .covers exists yet (a track path the host
   // imported into a fresh library): createDirectory(withIntermediateDirectories:
   // true) created the whole chain in Swift.
-  const std::string audioPath = root + "/Artist/Album/Song.flac";
+  const std::string audioPath = fptest::joinNative(root, "Artist/Album/Song.flac");
   const Bytes artwork = Bytes("\xFF\xD8\xFF\xE0", 4);
   const std::string coverPath = fmedia::writeEmbeddedCover(artwork, audioPath);
-  FP_CHECK_EQ(coverPath, root + "/Artist/Album/.covers/cover.jpg");
+  FP_CHECK_EQ(coverPath, fptest::joinNative(root, "Artist/Album/.covers/cover.jpg"));
   FP_CHECK_EQ(readFile(coverPath), artwork);
   fptest::removeDir(root);
 }
