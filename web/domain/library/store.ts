@@ -9,6 +9,10 @@ import type { Track, TrackId, TrackUpdate } from '@web/contract/models';
 export class LibraryStore {
   private readonly client: BridgeClient;
   private tracks: Track[] = [];
+  /** Full rows by id; query/filtered loads never remove an entry, so the
+   *  current track can always be resolved to the row the library actually has
+   *  (P1-3: a filtered search result used to truncate it). */
+  private readonly byId = new Map<TrackId, Track>();
   private loaded = false;
   private readonly listeners = new Set<() => void>();
 
@@ -29,7 +33,11 @@ export class LibraryStore {
   }
 
   find(id: TrackId): Track | null {
-    return this.tracks.find((track) => track.id === id) ?? null;
+    return this.byId.get(id) ?? this.tracks.find((track) => track.id === id) ?? null;
+  }
+
+  getById(id: TrackId): Track | null {
+    return this.byId.get(id) ?? null;
   }
 
   async load(params?: { search?: string; sort?: string; [key: string]: unknown }): Promise<readonly Track[]> {
@@ -37,6 +45,11 @@ export class LibraryStore {
       params === undefined ? await this.client.invoke('getTracks') : await this.client.invoke('getTracks', params),
       'getTracks',
     );
+    // A full load replaces the index; a filtered/sorted query only merges the
+    // rows it returned, so previously loaded rows stay addressable by id.
+    const filtered = params !== undefined && typeof params.search === 'string' && params.search !== '';
+    if (!filtered) this.byId.clear();
+    for (const track of tracks) this.byId.set(track.id, track);
     this.tracks = tracks;
     this.loaded = true;
     this.emit();

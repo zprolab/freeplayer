@@ -32,6 +32,19 @@ describe('LibraryStore', () => {
     await expect(store.load()).rejects.toThrow(/expected finite number at \.id/);
   });
 
+  it('keeps full rows addressable by id across a filtered query (P1-3)', async () => {
+    const { fake, store } = setup();
+    await store.load();
+    // Simulate a search that only returns track 2: the query result is filtered,
+    // but find(1) must still resolve the full row loaded earlier.
+    fake.api.getTracks = async () => [makeTrack({ id: 2, title: 'Two' })];
+    await store.load({ search: 'Two', sortBy: 'title', sortDir: 'ASC' });
+    expect(store.all.map((track) => track.id)).toEqual([2]);
+    expect(store.find(1)?.title).not.toBe('Two');
+    expect(store.getById(1)?.id).toBe(1);
+    expect(store.find(2)?.title).toBe('Two');
+  });
+
   it('reloads after a delete', async () => {
     const { fake, store } = setup();
     await store.load();

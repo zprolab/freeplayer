@@ -271,7 +271,6 @@ function mount(overrides: MountOptions = {}) {
     },
     dispatch: vi.fn(),
     audioRef: { current: audio },
-    currentTrackRef: { current: null },
   };
   // `usePlayer` is mocked with vi.fn() above; the imported binding is typed as
   // the real hook, so go through its mock helper.
