@@ -64,7 +64,7 @@ export function usePlaylists() {
     } catch (err) {
       console.error('Failed to create playlist:', err);
     }
-  }, [dispatch, loadPlaylists, state.pendingAddTrack]);
+  }, [dispatch, loadPlaylists, state.pendingAddTrack, playlists]);
 
   const handleRenamePlaylist = useCallback(async ({ name }: { name: string }): Promise<void> => {
     if (state.playlistModal?.playlist) {
@@ -76,7 +76,7 @@ export function usePlaylists() {
         console.error('Failed to rename playlist:', err);
       }
     }
-  }, [dispatch, loadPlaylists, state.playlistModal]);
+  }, [dispatch, loadPlaylists, state.playlistModal, playlists]);
 
   const handleUpdatePlaylistTracks = useCallback(async ({ trackIds }: { trackIds: number[] }, playlistId?: number): Promise<void> => {
     // Use passed playlistId or fall back to modal state
@@ -97,7 +97,7 @@ export function usePlaylists() {
     } catch (err) {
       console.error('Failed to update playlist tracks:', err);
     }
-  }, [dispatch, loadPlaylists, state.playlistModal, state.activePlaylistId]);
+  }, [dispatch, loadPlaylists, state.playlistModal, state.activePlaylistId, playlists]);
 
   const handleDeletePlaylist = useCallback(async (playlistId: number): Promise<void> => {
     try {
@@ -109,7 +109,7 @@ export function usePlaylists() {
     } catch (err) {
       console.error('Failed to delete playlist:', err);
     }
-  }, [dispatch, loadPlaylists, state.activePlaylistId]);
+  }, [dispatch, loadPlaylists, state.activePlaylistId, playlists]);
 
   const handleAddToPlaylist = useCallback(async (playlistId: number, trackId: number): Promise<void> => {
     try {
@@ -122,7 +122,7 @@ export function usePlaylists() {
     } catch (err) {
       console.error('Failed to add track to playlist:', err);
     }
-  }, [dispatch, state.activePlaylistId, loadPlaylists]);
+  }, [dispatch, state.activePlaylistId, loadPlaylists, playlists]);
 
   const handleRemoveFromPlaylist = useCallback(async (trackId: number): Promise<void> => {
     if (state.activePlaylistId === null) return;
@@ -134,7 +134,7 @@ export function usePlaylists() {
     } catch (err) {
       console.error('Failed to remove track from playlist:', err);
     }
-  }, [dispatch, state.activePlaylistId, loadPlaylists]);
+  }, [dispatch, state.activePlaylistId, loadPlaylists, playlists]);
 
   const handleOpenCreateForTrack = useCallback((track: Track): void => {
     dispatch({ type: 'SET', payload: { pendingAddTrack: track, playlistModal: { mode: 'create', playlist: null } } });
