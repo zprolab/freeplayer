@@ -107,7 +107,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
     // The service owns batching (native cap: 1000 files/call) and merges the
     // native replies, including per-file { file, error } rows.
     setProgress({ processed: 0, total: files.length });
-    let lastMerged: ImportSummary = { imported: 0, errors: [], error: null };
+    let lastMerged: ImportSummary = { imported: 0, skipped: 0, errors: [], error: null };
     try {
       const merged = await getBackbone().imports.importFiles(files, {
         onProgress: ({ done, total }) => setProgress({ processed: done, total }),

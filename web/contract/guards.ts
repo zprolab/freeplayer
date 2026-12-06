@@ -15,6 +15,7 @@ import type {
   Track,
   TrackId,
 } from './models';
+import { parseStatsSummary as parseGeneratedStatsSummary } from './generated/validators';
 
 export class BridgeContractError extends Error {
   readonly method: string;
@@ -161,19 +162,9 @@ export function parseBoolean(value: unknown, method: string): boolean {
 }
 
 export function parseStatsSummary(value: unknown, method = 'getStats'): StatsSummary {
-  if (!isRecord(value)) fail(method, `expected a stats object, got ${describe(value)}`);
-  const rows = (key: string): unknown[] => (Array.isArray(value[key]) ? (value[key] as unknown[]) : []);
-  return {
-    totalTracks: readOptionalNumber(value, 'totalTracks') ?? 0,
-    totalDuration: readOptionalNumber(value, 'totalDuration') ?? 0,
-    totalPlays: readOptionalNumber(value, 'totalPlays') ?? 0,
-    uniqueTracks: readOptionalNumber(value, 'uniqueTracks') ?? 0,
-    uniqueTracksPlayed: readOptionalNumber(value, 'uniqueTracksPlayed') ?? readOptionalNumber(value, 'uniqueTracks') ?? 0,
-    totalTime: readOptionalNumber(value, 'totalTime') ?? 0,
-    topTracks: rows('topTracks') as StatsSummary['topTracks'],
-    topArtists: rows('topArtists') as StatsSummary['topArtists'],
-    dailyStats: rows('dailyStats') as StatsSummary['dailyStats'],
-  };
+  // Shape comes from contract.manifest.json (generated validators), not from a
+  // second hand-written description here.
+  return parseGeneratedStatsSummary(value, method);
 }
 
 export function parseLoudnessStatus(value: unknown, method = 'loudnessStatus'): LoudnessStatus {

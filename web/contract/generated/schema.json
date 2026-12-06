@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "schemas": {
+    "SettingValue": {
+      "type": "scalar",
+      "scalar": "SettingValue"
+    },
+    "ScanResult": {
+      "type": "object",
+      "properties": {
+        "files": "string[]",
+        "truncated": "boolean?"
+      }
+    },
+    "ImportFailure": {
+      "type": "object",
+      "properties": {
+        "file": "string",
+        "error": "string"
+      }
+    },
+    "ImportResult": {
+      "type": "object",
+      "properties": {
+        "imported": "number",
+        "skipped": "number?",
+        "errors": "ImportFailure[]?",
+        "error": "string|null"
+      }
+    },
+    "StatsTrackRow": {
+      "type": "object",
+      "properties": {
+        "id": "number",
+        "title": "string",
+        "artist": "string",
+        "play_count": "number",
+        "total_listen_time": "number"
+      }
+    },
+    "StatsArtistRow": {
+      "type": "object",
+      "properties": {
+        "artist": "string",
+        "play_count": "number",
+        "total_listen_time": "number"
+      }
+    },
+    "StatsDailyRow": {
+      "type": "object",
+      "properties": {
+        "date": "string",
+        "total_time": "number",
+        "plays": "number"
+      }
+    },
+    "StatsSummary": {
+      "type": "object",
+      "properties": {
+        "totalTracks": "number",
+        "totalDuration": "number",
+        "totalPlays": "number",
+        "uniqueTracks": "number",
+        "uniqueTracksPlayed": "number",
+        "totalTime": "number",
+        "topTracks": "StatsTrackRow[]",
+        "topArtists": "StatsArtistRow[]",
+        "dailyStats": "StatsDailyRow[]"
+      }
+    },
+    "Playlist": {
+      "type": "object",
+      "properties": {
+        "id": "number",
+        "name": "string",
+        "description": "string|null",
+        "created_at": "string",
+        "updated_at": "string",
+        "track_count": "number?"
+      }
+    },
+    "Track": {
+      "type": "object",
+      "properties": {
+        "id": "number",
+        "title": "string",
+        "artist": "string",
+        "album": "string",
+        "track_number": "number|null",
+        "disc_number": "number|null",
+        "genre": "string|null",
+        "year": "number|null",
+        "duration": "number",
+        "file_path": "string",
+        "file_name": "string",
+        "file_size": "number",
+        "file_format": "string|null",
+        "bitrate": "number|null",
+        "sample_rate": "number|null",
+        "channels": "number|null",
+        "cover_path": "string|null",
+        "replaygain_gain": "number",
+        "replaygain_peak": "number",
+        "loudness_lufs": "number|null",
+        "loudness_peak": "number|null",
+        "loudness_failed": "number",
+        "loudness_measured_at": "string|null",
+        "meta_source": "string|null",
+        "cover_source": "string|null",
+        "lyrics_source": "string|null",
+        "lrc_path": "string|null",
+        "imported_at": "string",
+        "updated_at": "string"
+      }
+    },
+    "EqState": {
+      "type": "object",
+      "properties": {
+        "enabled": "boolean",
+        "gains": "number[]",
+        "preset": "string|null?"
+      }
+    }
+  },
+  "methods": {
+    "getStats": "StatsSummary",
+    "scanDirectory": "ScanResult",
+    "importFiles": "ImportResult",
+    "getTracks": "Track[]",
+    "getPlaylistTracks": "Track[]",
+    "getPlaylists": "Playlist[]",
+    "getEqState": "EqState | null",
+    "getSetting": "SettingValue",
+    "getTrackCount": "number",
+    "getTotalDuration": "number"
+  }
+}

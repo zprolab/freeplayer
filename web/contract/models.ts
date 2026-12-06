@@ -79,11 +79,18 @@ export interface ImportRequest {
   files: string[];
 }
 
+/** One per-file failure row, as serialised by core import appendError(). */
+export interface ImportFailure {
+  file: string;
+  error: string;
+}
+
+/** The native importFiles batch reply (core/src/import/import.cpp). */
 export interface ImportResult {
   imported: number;
-  failed?: number;
-  errors?: string[];
-  [key: string]: unknown;
+  skipped: number;
+  errors: ImportFailure[];
+  error: string | null;
 }
 
 export interface ScanResult {

@@ -210,7 +210,7 @@ export class FakeBridge {
         return { files: [...this.scanFiles], truncated: false };
       case 'importFiles': {
         const payload = args[0] as { files?: string[] } | undefined;
-        return { imported: payload?.files?.length ?? 0, errors: [] };
+        return { imported: payload?.files?.length ?? 0, skipped: 0, errors: [], error: null };
       }
       case 'getEqState':
         return this.eq;

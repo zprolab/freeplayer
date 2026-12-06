@@ -20,5 +20,5 @@
       }
     }
   ],
-  "ignorePatterns": ["dist/**", "build/**", "node_modules/**", "core/**", "scripts/**"]
+  "ignorePatterns": ["dist/**", "build/**", "node_modules/**", "core/**", "scripts/**", "web/contract/generated/**"]
 }

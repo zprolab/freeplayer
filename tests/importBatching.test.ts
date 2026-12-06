@@ -70,8 +70,8 @@ describe('chunkFiles', () => {
 
 describe('mergeImportResults', () => {
   it('returns an empty result shape for no batches', () => {
-    expect(mergeImportResults([])).toEqual({ imported: 0, errors: [], error: null });
-    expect(mergeImportResults(null)).toEqual({ imported: 0, errors: [], error: null });
+    expect(mergeImportResults([])).toEqual({ imported: 0, skipped: 0, errors: [], error: null });
+    expect(mergeImportResults(null)).toEqual({ imported: 0, skipped: 0, errors: [], error: null });
   });
 
   it('sums imported counts and concatenates per-file errors', () => {
@@ -116,7 +116,7 @@ describe('mergeImportResults', () => {
       { errors: 'not-an-array' },
       { imported: 2, errors: [{ file: '/ok.flac', error: 'bad tag' }] },
     ]);
-    expect(merged.imported).toBe(9);
+    expect(merged.imported).toBe(2); // string counters are not native numbers; ignored
     expect(merged.errors).toEqual([{ file: '/ok.flac', error: 'bad tag' }]);
     expect(merged.error).toBeNull();
   });

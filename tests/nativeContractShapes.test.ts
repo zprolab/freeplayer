@@ -41,6 +41,7 @@ describe('importFiles wire shape', () => {
     ]);
     expect(merged).toEqual({
       imported: 1,
+      skipped: 0,
       errors: [{ file: '/a.flac', error: 'decode failed' }],
       error: null,
     });

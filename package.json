@@ -11,7 +11,7 @@
     "dist": "bash scripts/package.sh",
     "install:app": "bash scripts/install.sh",
     "test": "vitest run",
-    "lint": "eslint . && oxlint web tests --max-warnings 29 && node scripts/any-budget.mjs",
+    "lint": "eslint . && oxlint web tests --max-warnings 29 && node scripts/any-budget.mjs && node scripts/generate-contract.mjs --check",
     "test:watch": "vitest",
     "clean": "bash scripts/clean.sh",
     "run:app": "bash scripts/run-app.sh",
@@ -29,7 +29,9 @@
     "typecheck:web": "tsc -p web/tsconfig.json",
     "lint:any": "node scripts/any-budget.mjs",
     "typecheck:tests": "tsc -p tests/tsconfig.json",
-    "typecheck": "pnpm typecheck:web && pnpm typecheck:tests"
+    "typecheck": "pnpm typecheck:web && pnpm typecheck:tests",
+    "contract:generate": "node scripts/generate-contract.mjs",
+    "contract:check": "node scripts/generate-contract.mjs --check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

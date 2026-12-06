@@ -51,7 +51,8 @@ describe('import service', () => {
       { imported: '3' },
       { errors: ['not-an-object'] },
     ])).toEqual({
-      imported: 5,
+      imported: 2, // string counters are not native numbers; ignored
+      skipped: 0,
       errors: [{ file: '/a.wav', error: 'decode failed' }],
       error: 'fatal',
     });

@@ -154,7 +154,7 @@ describe('Backbone', () => {
     const scan = await context.backbone.imports.scan('/src');
     expect(scan.files).toEqual(['/src/a.wav']);
     const summary = await context.backbone.imports.importFiles(scan.files);
-    expect(summary).toEqual({ imported: 1, errors: [], error: null });
+    expect(summary).toEqual({ imported: 1, skipped: 0, errors: [], error: null });
     disposeAll(context);
   });
 });

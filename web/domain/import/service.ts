@@ -7,6 +7,8 @@
 // version typed per-file errors as strings and dropped them all.
 
 import type { BridgeClient } from '@web/bridge';
+import type { ImportFailure, ImportResult } from '@web/contract/models';
+import { parseImportResult } from '@web/contract/generated/validators';
 
 export const IMPORT_CHUNK_SIZE = 500;
 
@@ -15,28 +17,12 @@ export interface ScanResult {
   truncated: boolean;
 }
 
-/** One per-file failure row: the shape `appendError` serialises. */
-export interface ImportFailure {
-  file: string;
-  error: string;
-}
-
-export interface ImportSummary {
-  imported: number;
-  errors: ImportFailure[];
-  error: string | null;
-}
+export type ImportSummary = ImportResult & { error: string | null };
+export type { ImportFailure };
 
 export interface ImportProgress {
   done: number;
   total: number;
-}
-
-/** Raw per-batch native reply, before merging. */
-interface ImportBatchReply {
-  imported: number;
-  errors: ImportFailure[];
-  error: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -66,29 +52,20 @@ export function chunkFiles(files: unknown, size: number = IMPORT_CHUNK_SIZE): un
   return chunks;
 }
 
-function parseBatchReply(value: unknown): ImportBatchReply {
-  if (!isRecord(value)) return { imported: 0, errors: [], error: null };
-  const imported = Number(value['imported']);
-  const errors: ImportFailure[] = [];
-  if (Array.isArray(value['errors'])) {
-    for (const entry of value['errors']) {
-      if (!isRecord(entry)) continue;
-      const file = entry['file'];
-      const message = entry['error'];
-      if (typeof file === 'string' && typeof message === 'string') errors.push({ file, error: message });
-    }
+function parseBatchReply(value: unknown): ImportResult {
+  if (!isRecord(value)) return { imported: 0, skipped: 0, errors: [], error: null };
+  try {
+    return parseImportResult(value, 'importFiles');
+  } catch {
+    // Malformed batch after a partial import: keep the previous rows rather
+    // than crashing the wizard mid-way.
+    return { imported: 0, skipped: 0, errors: [], error: null };
   }
-  const error = value['error'];
-  return {
-    imported: Number.isFinite(imported) ? imported : 0,
-    errors,
-    error: typeof error === 'string' && error !== '' ? error : null,
-  };
 }
 
 /** Merge raw batch replies; tolerant of malformed replies after a partial import. */
 export function mergeImportResults(results: unknown): ImportSummary {
-  const merged: ImportSummary = { imported: 0, errors: [], error: null };
+  const merged: ImportSummary = { imported: 0, skipped: 0, errors: [], error: null };
   if (!Array.isArray(results)) return merged;
   for (const result of results) {
     const batch = parseBatchReply(result);

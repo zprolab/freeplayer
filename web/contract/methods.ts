@@ -11,25 +11,21 @@
 import type {
   EqState,
   ImportRequest,
-  ImportResult,
   LoginItemSettings,
   LoudnessStatus,
   PlayEndInput,
   PlatformId,
-  Playlist,
   PlaylistId,
   PluginManifest,
   QueryStatsInput,
-  ScanResult,
-  SettingValue,
   SettingWrite,
   SetupState,
   StatsMetric,
-  StatsSummary,
   Track,
   TrackId,
   TrackUpdate,
 } from './models';
+import type { GeneratedMethodResults } from './generated/results';
 
 export const RPC_METHODS = [
   'importDialog',
@@ -159,36 +155,36 @@ export interface MethodArgs {
  *  listed here is `unknown` and must pass a guard before use. */
 export interface MethodResults {
   importDialog: string[] | null;
-  scanDirectory: ScanResult;
-  importFiles: ImportResult;
-  getTracks: Track[];
+  scanDirectory: GeneratedMethodResults['scanDirectory'];
+  importFiles: GeneratedMethodResults['importFiles'];
+  getTracks: GeneratedMethodResults['getTracks'];
   getTrack: Track | null;
   updateTrack: boolean;
   deleteTrack: boolean;
-  getTrackCount: number;
-  getTotalDuration: number;
+  getTrackCount: GeneratedMethodResults['getTrackCount'];
+  getTotalDuration: GeneratedMethodResults['getTotalDuration'];
   httpGetJson: unknown;
   httpGetBase64: string | null;
   playStart: number | boolean;
   playEnd: boolean;
   getPlayHistory: unknown[];
-  getStats: StatsSummary;
+  getStats: GeneratedMethodResults['getStats'];
   queryStats: unknown;
   loudnessStatus: LoudnessStatus;
   analyzeLoudness: unknown;
   getCover: string | null;
-  getSetting: SettingValue;
+  getSetting: GeneratedMethodResults['getSetting'];
   setSetting: boolean;
   getPlatform: PlatformId;
   isSetup: SetupState;
   selectLibraryDir: string | null;
   resetDatabase: boolean;
   createPlaylist: number;
-  getPlaylists: Playlist[];
+  getPlaylists: GeneratedMethodResults['getPlaylists'];
   addToPlaylist: boolean;
   addTracksToPlaylist: boolean;
   setPlaylistTracks: boolean;
-  getPlaylistTracks: Track[];
+  getPlaylistTracks: GeneratedMethodResults['getPlaylistTracks'];
   removeFromPlaylist: boolean;
   deletePlaylist: boolean;
   renamePlaylist: boolean;
@@ -203,7 +199,7 @@ export interface MethodResults {
   getLoginItemSettings: Partial<LoginItemSettings>;
   setLoginItemSettings: boolean;
   openEq: boolean;
-  getEqState: EqState | null;
+  getEqState: GeneratedMethodResults['getEqState'];
   setEq: boolean;
   setAppearance: boolean;
   setDiagnosticsEnabled: boolean;
