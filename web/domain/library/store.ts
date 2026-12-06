@@ -32,8 +32,11 @@ export class LibraryStore {
     return this.tracks.find((track) => track.id === id) ?? null;
   }
 
-  async load(): Promise<readonly Track[]> {
-    const tracks = parseTracks(await this.client.invoke('getTracks'), 'getTracks');
+  async load(params?: { search?: string; sort?: string; [key: string]: unknown }): Promise<readonly Track[]> {
+    const tracks = parseTracks(
+      params === undefined ? await this.client.invoke('getTracks') : await this.client.invoke('getTracks', params),
+      'getTracks',
+    );
     this.tracks = tracks;
     this.loaded = true;
     this.emit();

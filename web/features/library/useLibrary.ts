@@ -3,7 +3,7 @@ import { usePlayer } from '@/shell/PlayerProvider';
 import { applyMonoFont } from '@/utils/fonts';
 import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';
-import { fetchTracks } from '@/features/library/store';
+import { getBackbone } from '@/app/instance';
 
 /**
  * What the import wizard hands back. The modal reports `{ canceled }`; the
@@ -37,7 +37,7 @@ export function useLibrary(): UseLibraryResult {
   const loadTracks = useCallback(async (): Promise<void> => {
     const seq = ++loadSeqRef.current;
     try {
-      const data = await fetchTracks({
+      const data = await getBackbone().library.load({
         search: state.searchQuery,
         sortBy: state.sortBy,
         sortDir: state.sortDir,
@@ -52,9 +52,20 @@ export function useLibrary(): UseLibraryResult {
   const checkSetup = useCallback(async (isCancelled?: () => boolean): Promise<void> => {
     const cancelled = isCancelled || (() => false);
     try {
-      const result = (await client.library.isSetup()) as { setup: boolean; libraryDir?: string | null };
+      // Startup load goes through the backbone: settings, library, playlists and
+      // EQ load once, persisted volume/play mode are applied, and the queue is
+      // seeded. The reducer then mirrors the snapshot for the legacy UI.
+      const snapshot = await getBackbone().start();
       if (cancelled()) return;
-      dispatch({ type: 'SET', payload: { isSetup: result.setup, libraryDir: result.libraryDir || '' } });
+      dispatch({
+        type: 'SET',
+        payload: {
+          isSetup: snapshot.setup.setup,
+          libraryDir: snapshot.setup.libraryDir ?? '',
+          tracks: snapshot.tracks,
+          playlists: snapshot.playlists,
+        },
+      });
       const impMode = await client.settings.get(KEYS.importMode);
       if (impMode && !cancelled()) dispatch({ type: 'SET', payload: { importMode: impMode } });
       // Global persistent volume: restore last-used value; fall back to
@@ -81,15 +92,14 @@ export function useLibrary(): UseLibraryResult {
       if (collapsed === '1' && !cancelled()) {
         dispatch({ type: 'SET', payload: { sidebarCollapsed: true } });
       }
-      if (result.setup && !cancelled()) {
-        await loadTracks();
-      }
+      // The snapshot already contains the track list; later search/sort changes
+      // reload through the same store.
     } catch (err) {
       console.error('Setup check failed:', err);
     } finally {
       if (!cancelled()) dispatch({ type: 'SET', payload: { isLoading: false } });
     }
-  }, [dispatch, loadTracks]);
+  }, [dispatch]);
 
   const debounceRef = useRef<number | null>(null);
 

@@ -1,3 +1,4 @@
+import { getBackbone } from '@/app/instance';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from '@/ui/shell/Sidebar';
 import type { SidebarPlaylist } from '@/ui/shell/Sidebar';
@@ -132,7 +133,7 @@ async function getPluginRuntime(liveBridge: PluginLiveBridge): Promise<PluginRun
           getBase64: (url: string) => client.http.getBase64(url),
         },
         stats: {
-          query: (params: unknown) => client.stats.query(params),
+          query: (params: unknown) => getBackbone().stats.query(params as Record<string, unknown>),
         },
         metadata: {
           getTrackInfo: (id: number) => client.library.track(id),

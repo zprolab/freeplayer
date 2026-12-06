@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Button, Modal } from '@/ui/components/index';
 import * as client from '@/core/client';
+import { getBackbone } from '@/app/instance';
 import {
   chunkFiles,
   mergeImportResults,
@@ -84,7 +85,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
       const pickedDir = typeof dialogReply['sourceDir'] === 'string' ? dialogReply['sourceDir'] : '';
       setSourceDir(pickedDir);
       setStep('scanning');
-      const foundFiles: unknown = await client.library.scanDirectory(pickedDir);
+      const foundFiles: unknown = await getBackbone().imports.scan(pickedDir);
       // Native returns { files, truncated, scannedCount } so the UI can warn on
       // truncation; older builds may return a bare array — accept both. Treating
       // the dict as an array here crashed the confirm screen (files.slice is not
@@ -115,7 +116,7 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
     setProgress({ processed: 0, total: files.length });
     try {
       for (let i = 0; i < batches.length; i += 1) {
-        const res: unknown = await client.library.importFiles({ files: batches[i] });
+        const res: unknown = await getBackbone().imports.importFiles((batches[i] as string[] | undefined) ?? []);
         results.push(res);
         processed += batches[i]!.length;
         setProgress({ processed, total: files.length });
