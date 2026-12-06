@@ -6,56 +6,38 @@ function baseState(overrides = {}): Parameters<typeof reducer>[0] {
   // its production defaults, which the reducer under test never reads.
   return {
     tracks: [],
-    currentTrack: null,
-    queue: [],
-    queueIndex: -1,
-    shuffledQueue: [],
     playlistTracks: [],
     playlists: [],
     activePlaylistId: null,
-    isPlaying: false,
     ...overrides,
   } as unknown as Parameters<typeof reducer>[0];
 }
 
 describe('PlayerContext reducer', () => {
-  it('SET_TRACK_FIELDS merges fields into the matching track everywhere', () => {
+  it('SET_TRACK_FIELDS merges fields into the matching track everywhere the reducer owns', () => {
     const trackA = { id: 1, title: 'A', cover_path: null };
     const trackB = { id: 2, title: 'B', cover_path: null };
     const state = baseState({
-      currentTrack: trackA,
       tracks: [{ ...trackA }, { ...trackB }],
-      queue: [{ ...trackB }],
       playlistTracks: [{ ...trackA }],
     });
 
     const next = reducer(state, { type: 'SET_TRACK_FIELDS', payload: { id: 1, fields: { cover_path: '/covers/1.jpg' } } });
 
-    expect(next.currentTrack).toEqual({ id: 1, title: 'A', cover_path: '/covers/1.jpg' });
     expect(next.tracks[0].cover_path).toBe('/covers/1.jpg');
     expect(next.playlistTracks[0].cover_path).toBe('/covers/1.jpg');
     // Track B untouched everywhere
     expect(next.tracks[1].cover_path).toBeNull();
-    expect(next.queue[0].cover_path).toBeNull();
-    // Other state preserved
-    expect(next.queueIndex).toBe(-1);
-    expect(next.isPlaying).toBe(false);
   });
 
-  it('SET_TRACK_FIELDS does not clobber a different current track', () => {
-    const state = baseState({
-      currentTrack: { id: 2, title: 'B', cover_path: null },
-      tracks: [{ id: 1, title: 'A', cover_path: null }],
-    });
-
-    const next = reducer(state, { type: 'SET_TRACK_FIELDS', payload: { id: 1, fields: { cover_path: '/covers/1.jpg' } } });
-
-    expect(next.currentTrack).toEqual({ id: 2, title: 'B', cover_path: null });
-    expect(next.tracks[0].cover_path).toBe('/covers/1.jpg');
+  it('SET_TRACK_FIELDS leaves non-matching rows alone', () => {
+    const state = baseState({ tracks: [{ id: 1, title: 'A', cover_path: null }] });
+    const next = reducer(state, { type: 'SET_TRACK_FIELDS', payload: { id: 2, fields: { cover_path: '/covers/2.jpg' } } });
+    expect(next.tracks[0].cover_path).toBeNull();
   });
 
   it('SET_TRACK_FIELDS is a no-op without an id or fields', () => {
-    const state = baseState({ currentTrack: { id: 1 } });
+    const state = baseState();
     expect(reducer(state, { type: 'SET_TRACK_FIELDS', payload: {} })).toBe(state);
     expect(reducer(state, { type: 'SET_TRACK_FIELDS', payload: null })).toBe(state);
   });
@@ -79,25 +61,14 @@ describe('PlayerContext reducer', () => {
     expect(next.audioElement).toBe(element);
   });
 
-  // Transport actions (SET_CURRENT_TRACK/SET_IS_PLAYING/SET_PLAYBACK_ERROR)
-  // moved to the backbone player store; the reducer keeps UI-only state.
-  it('SET_QUEUE / SET_QUEUE_INDEX / SET_SHUFFLED_QUEUE still mirror the QueueStore', () => {
-    let state = baseState();
-    state = reducer(state, { type: 'SET_QUEUE', payload: [{ id: 1 }, { id: 2 }] });
-    expect(state.queue).toHaveLength(2);
-    state = reducer(state, { type: 'SET_QUEUE_INDEX', payload: 1 });
-    expect(state.queueIndex).toBe(1);
-    state = reducer(state, { type: 'SET_SHUFFLED_QUEUE', payload: [{ id: 2 }, { id: 1 }] });
-    expect(state.shuffledQueue).toEqual([{ id: 2 }, { id: 1 }]);
-  });
-
-  it('SET_PLAY_MODE clears the shuffle mirror only when leaving shuffle', () => {
-    let state = baseState({ shuffledQueue: [{ id: 2 }] });
-    state = reducer(state, { type: 'SET_PLAY_MODE', payload: 'shuffle' });
-    expect(state.playMode).toBe('shuffle');
-    expect(state.shuffledQueue).toEqual([{ id: 2 }]);
-    state = reducer(state, { type: 'SET_PLAY_MODE', payload: 'sequential' });
-    expect(state.shuffledQueue).toEqual([]);
+  // Transport facts (status/position/queue/mode/currentTrack) belong to
+  // Backbone.transport now; the reducer must not own or mirror them.
+  it('the reducer owns no transport fields and ignores their old actions', () => {
+    for (const key of ['queue', 'queueIndex', 'shuffledQueue', 'playMode', 'currentTrack', 'isPlaying', 'playbackError']) {
+      expect(initialState).not.toHaveProperty(key);
+    }
+    const next = reducer(initialState, { type: 'SET_QUEUE', payload: [{ id: 1 }] });
+    expect(next).not.toHaveProperty('queue');
   });
 
   it('SET_VOLUME mirrors the volume slider state', () => {
