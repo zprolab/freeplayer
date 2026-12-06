@@ -1,42 +1,60 @@
-# FreePlayer 2.0.0-alpha.3
+# FreePlayer 2.0.0-alpha.4
 
 ## This is an alpha, not a production release
 
 2.0 is the engine rewrite (portable C++ core + thin native hosts). The UI is
-unchanged from alpha.2; this alpha finishes the web-layer architecture work
-underneath it.
+unchanged from alpha.3; alpha.4 finishes the web-layer architecture refactor
+that started after the 2026-12-06 code review.
 
 **Back up your library before launching it.** The first run upgrades
 `tracks.db` to schema v2 (library-relative paths). The upgrade is one-way:
-1.x cannot open a v2 database. To roll back, restore the pre-upgrade databases
-and the 1.x app.
+1.x cannot open a v2 database. alpha.3 and alpha.4 share schema v2, so
+upgrading from alpha.3 does not migrate the database again.
 
-## What changed in alpha.3
+## What changed in alpha.4
 
-- **The web layer is now strictly TypeScript with no escape hatches.** Every
-  explicit `any` is gone (516 → 0) and `no-explicit-any` is a lint error with a
-  zero budget. The 52-test behaviour suite and the Vite/Vitest configs were
-  migrated from JavaScript to TypeScript; `tsc --strict` covers both `web/` and
-  `tests/`. The only JavaScript left is the browser-injected bridge shim
-  (`core/bridge/fp-shim.js`) and tooling scripts.
-- **Playback control lives in the typed backbone.** The 700-line UI-side
-  playback engine is deleted. The shipping engine is
-  `domain/playback/engine.ts`, driven by a `PlaybackController` that owns the
-  player state store; queue navigation is `domain/playback/queue-store.ts`;
-  media keys/tray control register through the controller; the visualiser, EQ
-  and transport share one audio graph.
-- **Stores own their data.** Settings (cached `SettingsStore`), playlists,
-  library loading, import batching and stats all go through the typed domain
-  stores. `Backbone.start()` is the startup load: settings/library/playlists/EQ
-  load once, persisted volume and play mode apply, and the queue is seeded.
-- **The UI shell is decomposed.** `App` 712→239 lines, `WaveformVisualizer`
-  864→54 (drawing/animation split into focused modules), `PluginPage` 590→290
-  (dialogs/list/detail/settings split out), `Settings` 583→181 (sections split
-  out). No DOM, class-name or stylesheet changes.
-- **Verification.** 601 behaviour tests, 141 backbone/domain tests, strict
-  typecheck, lint (0 errors, 0 explicit `any`), `vite build`, and the headless
-  Chrome smoke (real C++ core + audio) all pass. The smoke screenshot is
-  pixel-identical to the previous build.
+This release implements the 2026-12-06 review (11 P1 findings) and its target
+architecture (PR-1…PR-5).
+
+- **Contract single source.** `web/contract/contract.manifest.json` generates
+  the Tier-A result types and runtime validators; `pnpm lint` fails if the
+  generated files drift. `pnpm contract:verify` checks 17 methods against the
+  REAL C++ core in the headless smoke, and the FakeBridge test host validates
+  every covered reply through the same generated validators.
+- **Three state owners.** A TransportStore now owns player + queue + play mode;
+  `setMode` is the only writer (queue + persisted `play_mode`), so shuffle/
+  repeat-one survive a restart. The library store keeps a by-id index, so the
+  current track never degrades to a filtered search row. Session state is a
+  separate store; the shell reducer owns no transport fields.
+- **The compatibility seam is gone.** `web/core/client.ts` is deleted; its 26
+  call sites moved to `web/platform/*` named ports. `as unknown as` is down
+  from 15 to 0 and a gate rejects new ones. `MainContent` uses the real screen
+  prop contracts (5 casts removed).
+- **Errors are visible and lifecycle is symmetric.** Bridge failures are
+  classified (`timeout/closed/denied/badShape/native`); a single ErrorBus feeds
+  an ErrorSurface banner, and user-facing catches must report or be explicitly
+  marked silent. Native push channels are a multicast hub; Backbone disposal
+  releases its listeners.
+- **Audio/import/metadata authority.** The AudioGraph is the only volume/mute
+  executor (muted maps to gain 0; rebuilt elements are re-filled from state).
+  Imports can be cancelled; each batch has a 60s timeout and one retry.
+  Plugin metadata writes and the core `updateTrack` no longer overwrite
+  `meta_source='user'` fields.
+- **Gates.** 606 behaviour tests, 158 web/domain tests, 396 C++ tests, strict
+  typecheck, lint (zero `any`, zero assertion escapes, architecture, error
+  reporting, contract check), Vite build and the real-core Chrome smoke all
+  pass. The smoke screenshot is pixel-identical to alpha.3.
+
+## Known issues (non-blocking, tracked)
+
+- Cover art can briefly show the previous track's artwork when the new fetch
+  fails (no immediate clear).
+- Statistics labels the chart "30 days" but renders 14 bars, and groups days in
+  UTC while rendering local labels.
+- Queue seeding after a fresh play can reshuffle instead of preserving the
+  selected track's order in shuffle mode.
+- Settings/NowPlaying still lack dedicated screen render tests (Library, Stats
+  and the playback error banner have them).
 
 ## Notes
 
