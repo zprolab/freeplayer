@@ -97,9 +97,15 @@ export const settings = {
   async get(key: string): Promise<SettingValue> {
     if (!isKnownSetting(key)) return call('getSetting', key) as Promise<SettingValue>;
     if (!loadedKeys.has(key)) {
-      const value = await call('getSetting', key).catch(() => undefined);
-      store().applyCached(key, (value ?? null) as SettingValue);
-      loadedKeys.add(key);
+      try {
+        const value = await call('getSetting', key);
+        store().applyCached(key, (value ?? null) as SettingValue);
+        loadedKeys.add(key);
+      } catch {
+        // Do not pin a failed read as null: the next call retries. A transient
+        // bridge error must not look like "setting was erased" for the process.
+        return null;
+      }
     }
     return (store().get(key) ?? null) as SettingValue;
   },
@@ -114,7 +120,9 @@ export const settings = {
     // No cache load on the write path: a write must not wait for the full key
     // set, and the native answer is the source of truth for success.
     const result = await call('setSetting', { key, value });
-    store().applyCached(key, value as SettingValue);
+    // A `false` answer is a rejected write: keep the old value visible instead
+    // of caching what native refused.
+    if (result !== false) store().applyCached(key, value as SettingValue);
     return result;
   },
   async getOr(key: string, fallback: unknown): Promise<unknown> {
@@ -226,7 +234,7 @@ export const http = {
 // ── diagnostics ─────────────────────────────────────────────────────────────
 export const diagnostics = {
   log: (pluginId: string, level: string, message: string): Promise<unknown> =>
-    call('logDiagnostic', { pluginId, level, message }),
+    call('logDiagnostic', pluginId, level, message),
   enable: (enabled: boolean): Promise<unknown> => call('setDiagnosticsEnabled', !!enabled),
   path: (): Promise<unknown> => call('getDiagnosticsPath'),
   clear: (): Promise<unknown> => call('clearDiagnostics'),

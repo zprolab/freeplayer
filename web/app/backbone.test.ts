@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BridgeClient, FakeBridge } from '@web/bridge';
 import { Backbone } from '@web/app/backbone';
+import { SETTING_KEYS } from '@web/domain/settings/model';
 import { PlaybackEngine } from '@web/domain/playback/engine';
 import {
   createFakeAudioElement,
@@ -79,7 +80,9 @@ describe('Backbone', () => {
     await context.backbone.start();
     const first = context.backbone.library.all[0];
     if (first === undefined) return;
-    context.backbone.setPlayMode('repeat-one');
+    await context.backbone.setPlayMode('repeat-one');
+    // Persisted through the same command, so a restart restores it.
+    expect(context.backbone.settings.getString(SETTING_KEYS.playMode)).toBe('repeat-one');
     context.backbone.playTrack(first);
     await vi.waitFor(() => expect(context.backbone.player.getState().status).toBe('playing'));
     context.audio.element.currentTime = 10;

@@ -210,9 +210,9 @@ export class Backbone {
     this.applyMove(this.queue.previous(this.engine.currentTime));
   }
 
-  setPlayMode(mode: PlayMode): void {
+  async setPlayMode(mode: PlayMode): Promise<void> {
     this.queue.setMode(mode);
-    void this.settings.set(SETTING_KEYS.playMode, mode).catch(() => {});
+    await this.settings.set(SETTING_KEYS.playMode, mode);
   }
 
   // ── settings / eq commands ──

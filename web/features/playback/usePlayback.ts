@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Track } from '@/contract/models';
 import type { TrackRef } from '@/domain/player/state';
-import { usePlayer } from '@/shell/PlayerProvider';
+import { usePlayer, type ShellTrack } from '@/shell/PlayerProvider';
 import { getBackbone } from '@/app/instance';
 import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';
@@ -14,7 +14,7 @@ import { KEYS } from '@/core/settings';
 // and all session/listening accounting live in src/player/playbackEngine.js and
 // no longer depend on React — see that file for the reasoning.
 export function usePlayback() {
-  const { state, dispatch, audioRef } = usePlayer();
+  const { state, dispatch, audioRef, currentTrackRef } = usePlayer();
   const backbone = getBackbone();
   const { engine, controller } = backbone;
   const queueStore = backbone.queue;
@@ -66,6 +66,10 @@ export function usePlayback() {
         // playTrackFromList already dispatch it) — doing it here from a stale
         // closure would overwrite the index the caller just set.
         if (!track) return;
+        // Callers pass library rows (full Track) even though queue/controller
+        // only need TrackRef; keep the full row for PlayerProvider so a filtered
+        // search result cannot truncate the current track.
+        currentTrackRef.current = track as ShellTrack;
         // Publish the track BEFORE attempting to start it. PlaybackEngine.play()
         // adopts the new track (its _track/_trackId fields are assigned) before
         // it points the <audio> element at the file and awaits play(), so from
@@ -90,7 +94,7 @@ export function usePlayback() {
     } catch (err) {
       console.error('Playback transition failed:', err);
     }
-  }, [controller, dispatch]);
+  }, [controller, currentTrackRef]);
 
   const togglePlayPause = useCallback(() => {
     if (!engine.audio) return;

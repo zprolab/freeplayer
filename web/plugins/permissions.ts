@@ -295,6 +295,14 @@ export function consentDefaults(plugin: PermissionPluginView | null | undefined)
     && !defaults.includes('metadata:write')) {
     defaults.push('metadata:write');
   }
+  // Built-in providers ship with the app and are integrity-bound by the build,
+  // but their http permission has no `:read` suffix, so the generic rule above
+  // would leave the default lyrics/cover/metadata backends offline after the
+  // first consent click. Pre-grant it for built-ins only; third-party plugins
+  // keep http unchecked.
+  if (plugin?.builtin === true && permissions.includes('http') && !defaults.includes('http')) {
+    defaults.push('http');
+  }
   return defaults;
 }
 

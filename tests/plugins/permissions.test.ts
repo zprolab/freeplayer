@@ -335,3 +335,24 @@ describe('permission toggle flow', () => {
     expect(consentDefaults(makePlugin())).toEqual(['player:read', 'metadata:write']);
   });
 });
+
+describe('consentDefaults: built-in providers can reach the network after consent', () => {
+  it('pre-grants http for a built-in provider (their http permission has no :read suffix)', () => {
+    const builtin = {
+      id: 'lrclib-lyrics',
+      builtin: true,
+      manifest: { permissions: ['http', 'metadata:write'], provides: { lyrics: true } },
+    };
+    expect(consentDefaults(builtin)).toContain('http');
+    expect(consentDefaults(builtin)).toContain('metadata:write');
+  });
+
+  it('keeps http unchecked for a third-party plugin', () => {
+    const thirdParty = {
+      id: 'user-plugin',
+      builtin: false,
+      manifest: { permissions: ['http'], provides: { lyrics: true } },
+    };
+    expect(consentDefaults(thirdParty)).not.toContain('http');
+  });
+});

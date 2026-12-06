@@ -2,6 +2,7 @@
 // callbacks and the handlers wrapped with the loudness-coverage refreshes.
 // Extracted verbatim from App.tsx; the dependency arrays are unchanged, so the
 // identities that MainContent's memo() compares are preserved.
+import { getBackbone } from '@/app/instance';
 import { useCallback } from 'react';
 import type { Dispatch } from 'react';
 import type { SidebarPlaylist } from '@/ui/shell/Sidebar';
@@ -105,9 +106,12 @@ export function useShellActions({
   }, [dispatch, loadTracks]);
 
   const onPlayModeChange = useCallback((mode: string) => {
-    // The backbone QueueStore seeds the shuffle order itself when the mode
-    // changes; the reducer only carries the UI mirror.
+    // Single write point: the backbone updates the QueueStore AND persists
+    // play_mode; the reducer only carries the UI mirror.
     dispatch({ type: 'SET_PLAY_MODE', payload: mode });
+    void getBackbone().setPlayMode(mode as 'sequential' | 'repeat-one' | 'shuffle').catch((err: unknown) => {
+      console.error('Failed to persist play mode:', err);
+    });
   }, [dispatch]);
 
   const dismissPlaybackError = useCallback(() => {

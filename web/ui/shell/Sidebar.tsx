@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   IconMusicNote, IconPlayCircle, IconPuzzle, IconGear,
   IconImport, IconList, IconPlus, IconEdit, IconTrash,
 } from '@/ui/shell/icons';
 import logoUrl from '@assets/logo.svg';
-import { useBlockingOverlay } from '@/ui/overlay-stack';
+import { useBlockingOverlay, useOverlayGuard } from '@/ui/overlay-stack';
+import { Button } from '@/ui/components/index';
 
 export interface SidebarPlaylist {
   id: number;
@@ -41,6 +42,9 @@ export default function Sidebar({
 }: SidebarProps) {
   const [playlistContextMenu, setPlaylistContextMenu] = useState<ContextMenuState | null>(null);
   useBlockingOverlay(playlistContextMenu !== null, () => setPlaylistContextMenu(null));
+  const [deleteTarget, setDeleteTarget] = useState<SidebarPlaylist | null>(null);
+  const deleteDialogRef = useRef<HTMLDivElement | null>(null);
+  useOverlayGuard(deleteTarget !== null, () => setDeleteTarget(null), deleteDialogRef);
 
   const navItems = [
     {
@@ -185,7 +189,7 @@ export default function Sidebar({
               Edit Tracks
             </button>
             <button className="context-menu-item" onClick={() => {
-              onDeletePlaylist(playlistContextMenu.playlist.id);
+              setDeleteTarget(playlistContextMenu.playlist);
               setPlaylistContextMenu(null);
             }}>
               <IconTrash size={14} />
@@ -193,6 +197,29 @@ export default function Sidebar({
             </button>
           </div>
         </>
+      )}
+
+      {deleteTarget !== null && (
+        <div className="confirm-overlay" onClick={() => setDeleteTarget(null)}>
+          <div ref={deleteDialogRef} className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
+            <h3 className="confirm-title">Delete “{deleteTarget.name}”?</h3>
+            <p className="confirm-message">
+              This removes the playlist and its track links. Your music files are not deleted.
+            </p>
+            <div className="confirm-actions">
+              <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  onDeletePlaylist(deleteTarget.id);
+                  setDeleteTarget(null);
+                }}
+              >
+                Delete Playlist
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

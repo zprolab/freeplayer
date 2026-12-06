@@ -77,6 +77,8 @@ export interface PlayerContextValue {
   state: PlayerState;
   dispatch: Dispatch<PlayerAction>;
   audioRef: MutableRefObject<HTMLAudioElement | null>;
+  /** Full row of the track being played; survives a filtered track list. */
+  currentTrackRef: MutableRefObject<ShellTrack | null>;
   playSessionIdRef: MutableRefObject<number | null>;
   playStartTimeRef: MutableRefObject<number | null>;
 }
@@ -224,6 +226,7 @@ export function PlayerProvider({ children }: { children?: ReactNode }) {
   );
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const currentTrackRef = useRef<ShellTrack | null>(null);
   if (!audioRef.current) {
     // The playback engine owns the media element: recovery swaps it for a fresh
     // one (a MediaElementAudioSourceNode can never be re-created for the same
@@ -257,7 +260,7 @@ export function PlayerProvider({ children }: { children?: ReactNode }) {
   const playSessionIdRef = useRef<number | null>(null);
   const playStartTimeRef = useRef<number | null>(null);
 
-  const value: PlayerContextValue = { state, dispatch, audioRef, playSessionIdRef, playStartTimeRef };
+  const value: PlayerContextValue = { state, dispatch, audioRef, currentTrackRef, playSessionIdRef, playStartTimeRef };
   return (
     <PlayerContext.Provider value={value}>
       {children}
