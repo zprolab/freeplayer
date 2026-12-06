@@ -19,24 +19,18 @@ export function usePlayback() {
   const { engine, controller } = backbone;
   const queueStore = backbone.queue;
 
-  // The reducer's playMode is UI state; the queue store is the navigation
-  // authority, so keep it in sync (entering shuffle seeds the order there).
-  useEffect(() => {
-    queueStore.setMode(state.playMode);
-  }, [queueStore, state.playMode]);
-
-  // Handlers run from native callbacks (media keys, tray) that can fire before
-  // React has committed a state update, so they adopt the reducer's queue
-  // explicitly instead of relying on an effect having run.
-  const syncQueueFromState = (): void => {
-    queueStore.setMode(state.playMode);
+  // Play mode and the queue are owned by TransportStore (Backbone.transport):
+  // `state.playMode/queue` are its snapshot, so handlers read them directly and
+  // never mirror them back with a dispatch. The queue store is only seeded when
+  // a caller (tests, reset) hands the hook a different list than it holds.
+  const ensureQueue = (): void => {
     const stored = queueStore.snapshot.tracks;
     const same = stored.length === state.queue.length
       && stored.every((track, index) => track === state.queue[index]);
     if (!same) queueStore.setTracks(state.queue, state.queueIndex);
   };
 
-  // The reducer can replace the queue from outside playback (reset, playlist
+  // The queue store can be replaced from outside playback (reset, playlist
   // switches). Adopt that list when it is not the one the store already holds;
   // the hook's own writes dispatch the same array elements, so this is a no-op
   // after play/next/prev and never resets the index mid-play.
@@ -109,19 +103,16 @@ export function usePlayback() {
       queueStore.setMode(state.playMode);
       queueStore.setTracks(seed);
       queueStore.selectById(track.id);
-      dispatch({ type: 'SET_QUEUE', payload: seed });
-      dispatch({ type: 'SET_QUEUE_INDEX', payload: queueStore.snapshot.index });
-      dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: queueStore.snapshot.shuffled });
       playTrack(track);
       return;
     }
     controller.resume();
-  }, [engine, controller, state.tracks, state.currentTrack, state.playMode, dispatch, playTrack]);
+  }, [engine, controller, state.tracks, state.currentTrack, state.playMode, playTrack]);
 
   const handleNext = useCallback(() => {
     const { queue: uiQueue, playMode, currentTrack } = state;
     if (!uiQueue.length) return;
-    syncQueueFromState();
+    ensureQueue();
 
     if (playMode === 'repeat-one') {
       // Replays through the engine so the loop is reported as one play per
@@ -137,15 +128,13 @@ export function usePlayback() {
       playTrack(state.currentTrack);
       return;
     }
-    dispatch({ type: 'SET_QUEUE_INDEX', payload: move.index });
-    dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: queueStore.snapshot.shuffled });
     playTrack(move.track);
-  }, [state, dispatch, engine, playTrack]);
+  }, [state, engine, playTrack]);
 
   const handlePrev = useCallback(() => {
     const { queue: uiQueue } = state;
     if (!uiQueue.length) return;
-    syncQueueFromState();
+    ensureQueue();
 
     const move = queueStore.previous(engine.currentTime);
     if (move.kind === 'none') return;
@@ -153,10 +142,8 @@ export function usePlayback() {
       engine.seek(0);
       return;
     }
-    dispatch({ type: 'SET_QUEUE_INDEX', payload: move.index });
-    dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: queueStore.snapshot.shuffled });
     playTrack(move.track);
-  }, [state, dispatch, engine, playTrack]);
+  }, [state, engine, playTrack]);
 
   const handleSeek = useCallback((time: number): void => {
     controller.seek(time);
@@ -177,12 +164,9 @@ export function usePlayback() {
     queueStore.setMode(state.playMode);
     queueStore.setTracks(trackList);
     queueStore.selectById(track.id);
-    dispatch({ type: 'SET_QUEUE', payload: trackList });
-    dispatch({ type: 'SET_QUEUE_INDEX', payload: queueStore.snapshot.index });
-    dispatch({ type: 'SET_SHUFFLED_QUEUE', payload: queueStore.snapshot.shuffled });
 
     await playTrack(track);
-  }, [dispatch, state.playMode, playTrack]);
+  }, [state.playMode, playTrack]);
 
   // Latest playback handlers behind a ref so the event subscription below
   // registers once — the handlers are rebuilt on every state change and

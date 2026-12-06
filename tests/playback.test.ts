@@ -412,14 +412,14 @@ describe('usePlayback session lifecycle', () => {
 describe('usePlayback empty transport', () => {
   it('starts the first track instead of resuming an element with no src', async () => {
     fp.playStart = vi.fn(async () => 7);
-    const { audio, dispatch } = mount({ state: {
+    const { audio, backbone } = mount({ state: {
       tracks, queue: [], queueIndex: -1, playMode: 'sequential',
       shuffledQueue: [], volume: 0.8, isPlaying: false, currentTrack: null,
     } });
     handlers.togglePlayPause();
     await flush();
-    expect(dispatch).toHaveBeenCalledWith({ type: 'SET_QUEUE', payload: tracks });
-    expect(dispatch).toHaveBeenCalledWith({ type: 'SET_QUEUE_INDEX', payload: 0 });
+    expect(backbone.queue.snapshot.tracks).toEqual(tracks);
+    expect(backbone.queue.snapshot.index).toBe(0);
     expect(audio.src).toBe('media://path-A');
     expect(fp.playStart).toHaveBeenCalledWith(tracks[0].id);
   });
@@ -451,9 +451,9 @@ describe('usePlayback volume', () => {
 describe('usePlayback next/prev wiring (real logic from playQueue)', () => {
   it('handleNext dispatches the next index and plays that track', async () => {
     fp.playStart = vi.fn(async () => 1);
-    const { dispatch, audio } = mount();
+    const { audio, backbone } = mount();
     handlers.handleNext();
-    expect(dispatch).toHaveBeenCalledWith({ type: 'SET_QUEUE_INDEX', payload: 1 });
+    expect(backbone.queue.snapshot.index).toBe(1);
     await flush();
     expect(audio.src).toBe('media://path-B');
     expect(fp.playStart).toHaveBeenCalledWith(tracks[1].id);
@@ -483,18 +483,18 @@ describe('usePlayback next/prev wiring (real logic from playQueue)', () => {
   });
 
   it('handlePrev restarts the track when more than 3s elapsed', () => {
-    const { dispatch, audio } = mount();
+    const { audio, backbone } = mount();
     audio.currentTime = 5;
     handlers.handlePrev();
     expect(audio.currentTime).toBe(0);
-    expect(dispatch).not.toHaveBeenCalledWith({ type: 'SET_QUEUE_INDEX', payload: expect.anything() });
+    expect(backbone.queue.snapshot.index).toBe(0);
   });
 
   it('handlePrev dispatches the previous index when restarting is not needed', async () => {
     fp.playStart = vi.fn(async () => 1);
-    const { dispatch } = mount();
+    const { backbone } = mount();
     handlers.handlePrev(); // queueIndex 0 → wraps to last track
-    expect(dispatch).toHaveBeenCalledWith({ type: 'SET_QUEUE_INDEX', payload: 3 });
+    expect(backbone.queue.snapshot.index).toBe(3);
     await flush();
     expect(fp.playStart).toHaveBeenCalledWith(tracks[3].id);
   });

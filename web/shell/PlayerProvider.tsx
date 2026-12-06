@@ -216,11 +216,11 @@ export function reducer(state: PlayerState, action: PlayerAction): PlayerState {
 export function PlayerProvider({ children }: { children?: ReactNode }) {
   const [uiState, dispatch] = useReducer(reducer, initialState);
   const backbone = getBackbone();
-  // Transport state is owned by the backbone player store; the reducer above
+  // Transport is one store (player machine + queue + mode); the reducer above
   // keeps the UI-only state (library, view, dialogs, search, settings mirrors).
-  const player = useSyncExternalStore(
-    (listener) => backbone.player.subscribe(listener),
-    () => backbone.player.getState(),
+  const transport = useSyncExternalStore(
+    (listener) => backbone.transport.subscribe(listener),
+    () => backbone.transport.getState(),
   );
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -231,7 +231,7 @@ export function PlayerProvider({ children }: { children?: ReactNode }) {
     audioRef.current = (backbone.engine.audio || new Audio()) as HTMLAudioElement;
   }
 
-  const storedTrack = player.track;
+  const storedTrack = transport.track;
   // currentTrack is always the library's row (byId), never a filtered query
   // result. Before the row is loaded the transport's TrackRef is the fallback.
   const fullTrack = storedTrack === null
@@ -240,18 +240,22 @@ export function PlayerProvider({ children }: { children?: ReactNode }) {
   const state: PlayerState = {
     ...uiState,
     // Derived transport view for the legacy components.
-    isPlaying: player.status === 'playing',
-    currentTime: player.position,
-    duration: player.duration,
+    isPlaying: transport.status === 'playing',
+    currentTime: transport.position,
+    duration: transport.duration,
+    playMode: transport.mode,
+    queue: transport.queue as Track[],
+    queueIndex: transport.queueIndex,
+    shuffledQueue: transport.shuffled,
     // The backbone's TrackRef is a subset of a library row; when the row is not
     // loaded yet the transport snapshot is the only track the shell has.
     currentTrack: fullTrack as ShellTrack | null,
-    playbackError: player.error !== null
+    playbackError: transport.error !== null
       ? {
-          name: player.error.code,
-          message: player.error.message,
+          name: transport.error.code,
+          message: transport.error.message,
           src: '',
-          trackId: player.error.trackId ?? undefined,
+          trackId: transport.error.trackId ?? undefined,
           trackTitle: storedTrack?.title ?? undefined,
         }
       : uiState.playbackError,

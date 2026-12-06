@@ -106,13 +106,13 @@ export function useShellActions({
   }, [dispatch, loadTracks]);
 
   const onPlayModeChange = useCallback((mode: string) => {
-    // Single write point: the backbone updates the QueueStore AND persists
-    // play_mode; the reducer only carries the UI mirror.
-    dispatch({ type: 'SET_PLAY_MODE', payload: mode });
+    // Single write point: TransportStore updates the queue AND persists
+    // play_mode. The shell derives the mode from its snapshot, so no reducer
+    // mirror is written here.
     void getBackbone().setPlayMode(mode as 'sequential' | 'repeat-one' | 'shuffle').catch((err: unknown) => {
       console.error('Failed to persist play mode:', err);
     });
-  }, [dispatch]);
+  }, []);
 
   const dismissPlaybackError = useCallback(() => {
     // The banner is derived from Backbone.player, so dismissal clears the

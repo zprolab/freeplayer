@@ -10,6 +10,7 @@ import { parsePlatform, parseSetupState } from '@web/contract/guards';
 import type { Playlist, PlatformId, SetupState, Track } from '@web/contract/models';
 import { EqStore } from '@web/domain/eq/store';
 import { ImportService } from '@web/domain/import/service';
+import { TransportStore } from '@web/domain/transport/store';
 import { LibraryStore } from '@web/domain/library/store';
 import { PlaylistStore } from '@web/domain/playlists/store';
 import { PlaybackController } from '@web/domain/playback/controller';
@@ -70,6 +71,7 @@ export class Backbone {
   readonly engine: PlaybackEngine;
   readonly player: Store<PlayerState, PlayerEvent>;
   readonly queue: QueueStore;
+  readonly transport: TransportStore;
   readonly settings: SettingsStore;
   readonly library: LibraryStore;
   readonly playlists: PlaylistStore;
@@ -92,6 +94,7 @@ export class Backbone {
     this.queue = options.queue ?? new QueueStore();
     this.player = createStore(playerReducer, initialPlayerState);
     this.settings = options.settings ?? new SettingsStore(this.client);
+    this.transport = new TransportStore(this.player, this.queue, (value) => this.settings.set(SETTING_KEYS.playMode, value));
     this.library = new LibraryStore(this.client);
     this.playlists = new PlaylistStore(this.client);
     this.imports = new ImportService(this.client);
@@ -211,8 +214,8 @@ export class Backbone {
   }
 
   async setPlayMode(mode: PlayMode): Promise<void> {
-    this.queue.setMode(mode);
-    await this.settings.set(SETTING_KEYS.playMode, mode);
+    // TransportStore owns queue + persisted mode.
+    await this.transport.setMode(mode);
   }
 
   // ── settings / eq commands ──
