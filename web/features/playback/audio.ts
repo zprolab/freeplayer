@@ -27,6 +27,7 @@ export class AudioEngine {
   // Pending graph state applied when the graph is first built (launch path:
   // volume/gain/EQ are set before anything has played, so no context exists).
   private pendingVolume = 1;
+  private pendingMuted = false;
   private pendingGainDb = 0;
   private pendingEqGains: number[] | null = null;
   private pendingEqEnabled = true;
@@ -191,6 +192,11 @@ export class AudioEngine {
     if (!Number.isFinite(volume)) return;
     this.pendingVolume = Math.min(Math.max(volume, 0), 1);
     this.graph?.setVolume(this.pendingVolume);
+  }
+
+  setMuted(muted: boolean): void {
+    this.pendingMuted = muted === true;
+    this.graph?.setMuted(this.pendingMuted);
   }
 
   applyEq(gains: number[], enabled = true): void {

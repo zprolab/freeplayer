@@ -247,6 +247,9 @@ export class PlaybackEngine {
     audio.addEventListener('error', handlers['error']!);
     this.handlers = handlers;
     this.boundElement = audio;
+    // Element is never the authority: input volume/mute live in the graph.
+    audio.volume = 1;
+    audio.muted = false;
     if (!audio.paused) this.startHealthMonitor();
   }
 
@@ -321,16 +324,15 @@ export class PlaybackEngine {
   setVolume(volume: number): void {
     if (!Number.isFinite(volume)) return;
     this.volume = Math.min(Math.max(volume, 0), 1);
-    // While routed through the graph, the element volume is not the authority;
-    // the graph applies the effective volume. Setting it too keeps the
-    // pre-connect fallback correct.
-    this.audio.volume = this.volume;
+    // The graph is the only executor: element.volume is normalized to 1 on
+    // adoption/connect so a re-created element cannot double-apply the level.
     this.graph.setVolume(this.volume);
   }
 
   setMuted(muted: boolean): void {
-    this.muted = muted;
-    this.audio.muted = muted;
+    this.muted = muted === true;
+    // Mute is a gain=0 state; element.muted is never used.
+    this.graph.setMuted(this.muted);
   }
 
   setNormalization(settings: Partial<NormalizationSettings>): void {
@@ -581,7 +583,11 @@ export class PlaybackEngine {
       this.audio = next;
       this.attach(next);
       next.src = src;
-      next.volume = this.volume;
+      // Re-apply the output state to the fresh element through the graph; the
+      // element itself stays normalized (P1-8: rebuilt element used to bring
+      // back stale volume/mute).
+      this.graph.setVolume(this.volume);
+      this.graph.setMuted(this.muted);
       if (position > 0) {
         try {
           next.currentTime = position;

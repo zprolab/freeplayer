@@ -46,6 +46,29 @@ describe('AudioEngine volume authority (graph connected)', () => {
     expect(el.volume).toBe(1);
   });
 
+  it('setMuted is a gain=0 state, never element.muted', () => {
+    const el = { volume: 1, muted: false };
+    engine.connect(el);
+    const spy = vi.spyOn(engine.gainNode.gain, 'setTargetAtTime');
+    engine.setMuted(true);
+    expect(spy).toHaveBeenLastCalledWith(0, expect.any(Number), expect.any(Number));
+    expect(el.muted).toBe(false);
+    expect(el.volume).toBe(1);
+    engine.setMuted(false);
+    expect(spy).toHaveBeenLastCalledWith(1, expect.any(Number), expect.any(Number));
+  });
+
+  it('the element is normalized on connect so level is applied exactly once', () => {
+    const el = { volume: 0.35, muted: true };
+    engine.connect(el);
+    expect(el.volume).toBe(1);
+    expect(el.muted).toBe(false);
+    engine.setVolume(0.2);
+    // Neither setter writes the element: the graph gain is the only authority.
+    expect(el.volume).toBe(1);
+    expect(el.muted).toBe(false);
+  });
+
   it('setVolume clamps to the 0..1 range', () => {
     engine.connect({});
     const spy = vi.spyOn(engine.gainNode.gain, 'setTargetAtTime');

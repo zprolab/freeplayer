@@ -89,6 +89,7 @@ export class AudioGraph {
   private readonly capturedElements = new WeakSet<HTMLAudioElement>();
   private burntElement: HTMLAudioElement | null = null;
   private pendingVolume = 1;
+  private pendingMuted = false;
   private pendingGainDb = 0;
   private pendingEqGains: readonly number[] | null = null;
   private pendingEqEnabled = true;
@@ -224,8 +225,9 @@ export class AudioGraph {
         const source = this.ctx.createMediaElementSource(element);
         this.capturedElements.add(element);
         this.burntElement = null;
-        // The graph owns volume from here on.
+        // The graph owns volume/mute from here on.
         element.volume = 1;
+        element.muted = false;
         source.connect(this.eqFilters[0] as BiquadFilterLike);
         for (let i = 1; i < this.eqFilters.length; i += 1) {
           this.eqFilters[i - 1]!.connect(this.eqFilters[i]!);
@@ -292,6 +294,12 @@ export class AudioGraph {
     this.applyGain(0.02);
   }
 
+  /** Mute is a gain=0 state, never `element.muted`: the element is normalized. */
+  setMuted(muted: boolean): void {
+    this.pendingMuted = muted === true;
+    this.applyGain(0.02);
+  }
+
   setGainDb(gainDb: number): void {
     this.pendingGainDb = Number.isFinite(gainDb) ? gainDb : 0;
     this.applyGain(0.05);
@@ -323,7 +331,7 @@ export class AudioGraph {
 
   private applyGain(timeConstant: number): void {
     if (this.gainNode === null || this.ctx === null || this.ctx.state === 'closed') return;
-    const target = this.pendingVolume * Math.pow(10, this.pendingGainDb / 20);
+    const target = (this.pendingMuted ? 0 : this.pendingVolume) * Math.pow(10, this.pendingGainDb / 20);
     const now = this.ctx.currentTime;
     this.gainNode.gain.cancelScheduledValues(now);
     this.gainNode.gain.setTargetAtTime(target, now, timeConstant);

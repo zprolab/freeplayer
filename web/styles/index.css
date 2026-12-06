@@ -40,3 +40,6 @@
    is migrated). */
 @import '../ui/components/Button.css';
 @import '../ui/components/Control.css';
+
+/* Loaded last so the reduced-motion override wins over component transitions. */
+@import './motion.css';

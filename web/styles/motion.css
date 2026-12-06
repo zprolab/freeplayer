@@ -1,0 +1,13 @@
+/* Motion: honor the OS reduced-motion preference. The app's transitions are
+   decorative (panels, hover, page fades); playback/position updates are not
+   animated by CSS, so collapsing durations cannot desync the transport. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

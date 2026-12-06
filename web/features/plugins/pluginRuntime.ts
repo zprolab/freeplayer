@@ -19,6 +19,7 @@ import { lyrics } from '@/platform/lyrics';
 import { http } from '@/platform/http';
 import { tracks } from '@/platform/tracks';
 import { library } from '@/platform/library';
+import { protectUserMetadata } from '@/domain/metadata/user-protection';
 import type { PluginRuntime } from '@/features/plugins/ui/PluginPage';
 
 let pluginRuntime: PluginRuntime | null = null;
@@ -28,6 +29,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Player/audio/events surface handed to the plugin runtime. */
+/**
+ * Plugin writes go through the same updateTrack native command as a user edit,
+ * but must not overwrite user-edited descriptive fields (P1-11). The core UPSERT
+ * protects re-imports; this covers provider refreshes.
+ */
+async function updateTrackProtected(id: number, fields: Record<string, unknown>): Promise<unknown> {
+  const existing = await library.track(id).catch(() => null);
+  return tracks.update({ id, ...protectUserMetadata(existing, fields) });
+}
+
 export interface PluginLiveBridge {
   player: {
     getState: () => unknown;
@@ -91,7 +102,7 @@ export async function getPluginRuntime(
           }),
           saveLyrics: (id: number, content: string) => lyrics.save(id, content),
           saveCover: (id: number, base64: string) => lyrics.saveCover(id, base64),
-          updateTrack: (id: number, fields: Record<string, unknown>) => tracks.update({ id, ...fields }),
+          updateTrack: updateTrackProtected,
           removeLyrics: (id: number) => lyrics.remove(id),
         },
       },
@@ -125,7 +136,7 @@ export async function getPluginRuntime(
     getSetting: (k: string) => settings.get(k),
     saveLyrics: (trackId: number, content: string) => lyrics.save(trackId, content),
     saveCover: (trackId: number, base64: string) => lyrics.saveCover(trackId, base64),
-    updateTrack: (id: number, fields: Record<string, unknown>) => tracks.update({ id, ...fields }),
+    updateTrack: updateTrackProtected,
   });
   pluginRuntime = { registry, meta };
   return pluginRuntime;
