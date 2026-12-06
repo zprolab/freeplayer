@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import {
   IconMusicNote, IconPlayCircle, IconPuzzle, IconGear,
   IconImport, IconList, IconPlus, IconEdit, IconTrash,
-} from '@/ui/shell/icons';
+} from '@/ui/navigation/icons';
 import logoUrl from '@assets/logo.svg';
 import { useBlockingOverlay, useOverlayGuard } from '@/ui/overlay-stack';
 import { Button } from '@/ui/components/index';

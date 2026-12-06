@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useMemo, useCallback, type CSSProperties } from 'react';
 import type { Track } from '@/contract/models';
 import { parseLRC } from '@/features/lyrics/lrc';
-import { formatTime } from '@/utils/format';
+import { formatTime } from '@/ui/format';
 import { useActiveLineScroll } from '@/features/lyrics/useActiveLineScroll';
 import { accentFor, cssRgb } from '@/features/playback/ambientColor';
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { usePlayer } from '@/shell/PlayerProvider';
-import { applyMonoFont } from '@/utils/fonts';
+import { applyMonoFont } from '@/ui/fonts';
 import { settings } from '@/platform/settings';
 import { SETTING_KEYS } from '@/domain/settings/model';
 import { getBackbone } from '@/app/instance';

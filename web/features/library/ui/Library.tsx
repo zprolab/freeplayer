@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, memo, type MouseEvent } from 'react';
 import type { Playlist, Track } from '@web/contract/models';
 import EditModal from '@/features/metadata/ui/EditModal';
 import PlaylistMenu from '@/features/playlists/ui/PlaylistMenu';
-import { formatTime } from '@/utils/format';
+import { formatTime } from '@/ui/format';
 import { IconButton } from '@/ui/components/index';
 import { getBackbone } from '@/app/instance';
 import { lyrics } from '@/platform/lyrics';

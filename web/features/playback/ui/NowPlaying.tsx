@@ -4,7 +4,7 @@ import WaveformVisualizer from '@/features/playback/ui/WaveformVisualizer';
 import LyricsDisplay from '@/features/lyrics/ui/LyricsDisplay';
 import ImmersiveMode from '@/features/playback/ui/ImmersiveMode';
 import CoverArt from '@/features/playback/ui/CoverArt';
-import { formatTime } from '@/utils/format';
+import { formatTime } from '@/ui/format';
 import { useCoverArt } from '@/features/lyrics/useCoverArt';
 import { invalidateCachedCover } from '@/features/lyrics/coverCache';
 import { sourceLabel, sourceKind } from '@/features/metadata/provenance';

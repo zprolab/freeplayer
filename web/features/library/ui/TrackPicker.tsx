@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import type { Track } from '@web/contract/models';
-import { formatTime } from '@/utils/format';
+import { formatTime } from '@/ui/format';
 import { Button } from '@/ui/components/index';
 
 export interface TrackPickerProps {

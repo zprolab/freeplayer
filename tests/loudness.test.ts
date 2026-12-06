@@ -5,7 +5,7 @@ import {
   formatGainDb, formatLufs, hasLoudnessMeasurement, measuredPercent,
   normalizeLoudnessStatus,
 } from '@/features/playback/loudness';
-import { KEYS, DEFAULTS } from '@/core/settings';
+import { SETTING_KEYS as KEYS, SETTING_DEFAULTS as DEFAULTS } from '@/domain/settings/model';
 
 // The partial rows below are deliberately incomplete: the helpers are specified
 // to tolerate missing columns, so the literals are asserted to the row shape.

@@ -8,13 +8,13 @@
 
 import { useState, useEffect, memo } from 'react';
 import { useTraySettings } from '@/features/preferences/useTraySettings';
-import { applyMonoFont } from '@/utils/fonts';
+import { applyMonoFont } from '@/ui/fonts';
 import licenseText from '@root/LICENSE?raw';
 import noticesText from '@root/THIRD-PARTY-NOTICES.txt?raw';
 import { settings } from '@/platform/settings';
 import { shell } from '@/platform/shell';
 import { getBackbone } from '@/app/instance';
-import { KEYS } from '@/core/settings';
+import { SETTING_KEYS as KEYS } from '@/domain/settings/model';
 import LibrarySettings from './settings/LibrarySettings';
 import PlaybackSettings from './settings/PlaybackSettings';
 import LoudnessSection from './settings/LoudnessSection';

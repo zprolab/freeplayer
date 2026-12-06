@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { settings } from '@/platform/settings';
 import { shell } from '@/platform/shell';
 import { reportError } from '@/platform/error-bus';
-import { KEYS, asBool } from '@/core/settings';
+import { SETTING_KEYS as KEYS, parseBoolSetting as asBool } from '@/domain/settings/model';
 
 const SAVE_FAILED = 'Could not save this setting — the change was not applied. Please try again.';
 

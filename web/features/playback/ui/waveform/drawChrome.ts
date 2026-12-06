@@ -2,7 +2,7 @@
 // Everything here is a pure function of the canvas size and the panel layout, so
 // it can be drawn in any order relative to the data-dependent layers as long as
 // the call sites keep their existing order inside the frame.
-import { monoFontStack } from '@/utils/fonts';
+import { monoFontStack } from '@/ui/fonts';
 import { FREQ_LABELS, logFracOfFreq } from './axis';
 import {
   BG_COLOR,

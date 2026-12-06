@@ -1,6 +1,6 @@
 // Time-domain waveform layer (the oscilloscope trace in waveform mode).
 // Min/max envelope scratch buffers are per-instance and sized on demand.
-import { WAVEFORM_WINDOW_SAMPLES, waveformWindow } from '@/utils/waveform';
+import { WAVEFORM_WINDOW_SAMPLES, waveformWindow } from '@/domain/playback/waveform';
 import { WAVEFORM_COLOR, WAVEFORM_GLOW } from './constants';
 import type { WaveformScratch } from './scratch';
 

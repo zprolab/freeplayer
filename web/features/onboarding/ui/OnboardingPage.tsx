@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 import licenseText from '@root/LICENSE?raw';
 import logoUrl from '@assets/logo.svg';
 import { Button } from '@/ui/components/index';
-import { canAdvance, nextStep, prevStep, ONBOARDING_STEPS, type OnboardingStep } from '@/core/onboardingSteps';
+import { canAdvance, nextStep, prevStep, ONBOARDING_STEPS, type OnboardingStep } from '@/domain/onboarding/steps';
 import { getBackbone } from '@/app/instance';
 import { reportError } from '@/platform/error-bus';
 

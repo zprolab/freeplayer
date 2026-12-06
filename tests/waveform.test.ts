@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { waveformWindow, WAVEFORM_WINDOW_SAMPLES } from '@/utils/waveform';
+import { waveformWindow, WAVEFORM_WINDOW_SAMPLES } from '@/domain/playback/waveform';
 
 // Analysis Quality changes the analyser's fftSize (2048/8192/16384 samples =
 // 46/186/371 ms at 44.1 kHz). The spectrum is supposed to follow that trade-off;

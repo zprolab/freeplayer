@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { compareTracks, sortTracks, SORTABLE_KEYS } = await import('@/features/library/store');
+const { compareTracks, sortTracks, SORTABLE_KEYS } = await import('@/domain/library/sort');
 
 const T = (over = {}) => ({
   id: 1, title: 'Alpha', artist: 'Beta', album: 'Gamma', genre: 'Delta',

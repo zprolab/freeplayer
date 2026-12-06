@@ -3,7 +3,7 @@ import { usePlayer } from '@/shell/PlayerProvider';
 import { settings } from '@/platform/settings';
 import { reportError } from '@/platform/error-bus';
 import { loudness } from '@/platform/loudness';
-import { KEYS, asBool, boolToStored } from '@/core/settings';
+import { SETTING_KEYS as KEYS, parseBoolSetting as asBool, boolToStored } from '@/domain/settings/model';
 import {
   DEFAULT_TARGET_DB, clampTargetDb, parseTargetDb, measuredPercent,
   normalizeLoudnessStatus,

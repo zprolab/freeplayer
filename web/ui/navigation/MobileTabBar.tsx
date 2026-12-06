@@ -1,4 +1,4 @@
-import { IconMusicNote, IconPlayCircle, IconPuzzle, IconGear } from '@/ui/shell/icons';
+import { IconMusicNote, IconPlayCircle, IconPuzzle, IconGear } from '@/ui/navigation/icons';
 import type { ReactNode } from 'react';
 import { VIEWS } from '@/shell/PlayerProvider';
 

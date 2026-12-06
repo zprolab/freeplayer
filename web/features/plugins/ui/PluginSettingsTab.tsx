@@ -6,7 +6,8 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { Button, ToggleSwitch } from '@/ui/components/index';
 import { settings } from '@/platform/settings';
-import { KEYS, writePluginSetting } from '@/core/settings';
+import { SETTING_KEYS as KEYS } from '@/domain/settings/model';
+import { writePluginSetting } from '@/domain/settings/plugin';
 import { isBackfillRunning } from '@/features/library/backfill';
 import PluginBackendSelect from './PluginBackendSelect';
 import {

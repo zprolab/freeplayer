@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { parseLRC } from '@/features/lyrics/lrc';
-import { formatTime } from '@/utils/format';
+import { formatTime } from '@/ui/format';
 import { useActiveLineScroll } from '@/features/lyrics/useActiveLineScroll';
 import { sourceLabel, sourceKind } from '@/features/metadata/provenance';
 

@@ -5,7 +5,7 @@
 import { getBackbone } from '@/app/instance';
 import { useCallback } from 'react';
 import type { Dispatch } from 'react';
-import type { SidebarPlaylist } from '@/ui/shell/Sidebar';
+import type { SidebarPlaylist } from '@/ui/navigation/Sidebar';
 import type { ImportCompletion } from '@/features/metadata/ui/ImportModal';
 import type { PlayerAction } from '@/shell/PlayerProvider';
 

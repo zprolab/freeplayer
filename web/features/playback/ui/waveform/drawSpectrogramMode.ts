@@ -2,8 +2,8 @@
 // lives in the caller's per-instance scratch and is shifted one row per frame;
 // the ImageData buffer is written at device-pixel resolution and blitted with
 // putImageData, then the log-frequency grid and labels are overlaid on top.
-import { monoFontStack } from '@/utils/fonts';
-import { pushSpectrogramFrame } from '@/utils/spectrogram';
+import { monoFontStack } from '@/ui/fonts';
+import { pushSpectrogramFrame } from '@/domain/playback/spectrogram';
 import { FREQ_LABELS, getLogBinMap } from './axis';
 import {
   BG_COLOR,

@@ -19,7 +19,7 @@ import {
   pluginSettingKey,
   readPluginSetting,
   writePluginSetting,
-} from '../web/core/settings';
+} from '@/domain/settings/plugin';
 
 const PLUGIN = 'musicbrainz-meta';
 

@@ -16,7 +16,7 @@ import type {
   MainContentPlaylistsProps, MainContentPluginsProps, MainContentSettingsProps,
 } from '@/shell/MainContent';
 import type { PluginRuntime, PluginMetaRegistry } from '@/features/plugins/ui/PluginPage';
-import { sortTracks } from '@/features/library/store';
+import { sortTracks } from '@/domain/library/sort';
 
 /** The slice of useDynamicVolume the shell renders and forwards. */
 interface DynamicVolumeSource {

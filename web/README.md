@@ -14,29 +14,35 @@ stores and app bootstrap run through the typed backbone.
 ## Layout
 
 ```
-App.tsx main.tsx     app entry + orchestration
-shell/               React shell: AppStates, MainContent, PlayerProvider, ErrorBoundary
-features/            user-facing slices (playback UI, library, lyrics, metadata,
-                     playlists, preferences, plugins page, onboarding)
-core/                data seam used by the UI: typed bridge facade (client.ts),
-                     settings keys/defaults + plugin-settings codec, onboarding steps
-bridge/ contract/    typed C-ABI client (timeouts/errors/push events/FakeBridge) and
-                     the 60-method contract + runtime guards (parity-tested vs fp-shim.js)
-domain/ app/         typed backbone: player store/controller, playback engine/queue,
-                     EQ/loudness, library/playlists/settings/import/stats stores;
-                     app/ = composition root (Backbone facade, process singleton,
-                     playback engine + queue wiring)
-ui/                  design-system components, shell icons, tokens
-plugins/             plugin runtime (manifest/permissions/registry/loader/sandbox/api),
-                     built-in plugins, metadata registry
-utils/ shared/       pure helpers (formatting, waveform/spectrogram, etc.)
-styles/              design tokens + stylesheets (byte-for-byte from the legacy UI)
+App.tsx main.tsx     app entry + shell composition
+app/                 composition root: Backbone facade, process singleton,
+                     playback-engine/queue wiring
+bridge/              typed C-ABI client, push-event hub, FakeBridge + test host
+contract/            contract.manifest.json (single source), generated result
+                     types/validators/schema, runtime guards
+domain/              framework-free state + logic: transport, library, session,
+                     playback (graph/engine/queue), player machine, EQ, import,
+                     playlists, settings, metadata, stats
+features/            user-facing slices: React UI + slice hooks (playback,
+                     library, lyrics, metadata, playlists, preferences, plugins
+                     page, onboarding, shortcuts, appearance)
+platform/            the only native-facing ports: client, settings, shell,
+                     diagnostics, lyrics, plugins, http, loudness, library,
+                     tracks, eq; plus BridgeError classification and ErrorBus
+plugins/             plugin runtime (manifest/permissions/registry/loader/
+                     sandbox/api), built-in plugins, metadata registry
+shell/               React app shell: AppStates, MainContent, PlayerProvider,
+                     ErrorBoundary/ErrorSurface, shell action hooks
+ui/                  design system: components, navigation (sidebar/tab bar/
+                     icons), tokens, formatting/font helpers
+styles/              design tokens + stylesheets (byte-for-byte legacy UI)
+types/ test/         global runtime declarations + test setup
 ```
 
-Dependency direction: `features/shell → app/backbone (domain stores + playback)
-→ bridge/contract → shared`; `core/client.ts` is the remaining compatibility
-seam for a few edge calls and owns the shared settings cache. Only that seam
-(and the `bridge/` client it wraps) touches `window.freeplayer`.
+Dependency direction: `ui/features → shell/app → domain → bridge/contract`.
+`platform/*` are the native-facing ports used by features/app; only
+`bridge/client.ts` reads `window.freeplayer`. No `core/`, `utils/` or `shared/`
+compatibility directories remain.
 
 ## Status
 
@@ -60,9 +66,10 @@ seam for a few edge calls and owns the shared settings cache. Only that seam
       process-lifetime `Backbone` (shared engine + QueueStore), `usePlayback`
       commands go through its `PlaybackController`, and `PlayerProvider` derives
       the transport view from `Backbone.player` (the reducer is UI-only).
-- [x] Playback queue: navigation (next/prev/shuffle/repeat) is the backbone
-      `domain/playback/queue-store.ts`; `usePlayback` mirrors its snapshot into
-      the UI reducer instead of computing indices itself.
+- [x] Playback queue/transport: `domain/transport/store.ts` composes the player
+      machine + QueueStore into one snapshot; `setMode` is the only writer of
+      queue + persisted `play_mode`. `PlayerProvider` derives transport from it,
+      and the UI reducer owns no transport fields (no mirror dispatches).
 - [x] Playback transport: the legacy 700-line UI engine is gone. The UI drives
       `domain/playback/engine.ts` through `app/playback-engine.ts`, shares one
       audio graph with the visualiser/EQ seam, and the behaviour suite now
@@ -73,9 +80,11 @@ seam for a few edge calls and owns the shared settings cache. Only that seam
       against the same manifest (`pnpm contract:verify`); the FakeBridge test
       host validates every manifest-covered reply through the generated
       validators, so a fake cannot invent a shape.
-- [x] Gate scripts: `check-architecture.mjs` enforces layer direction and a
-      ratcheted `core/client` seam budget; `check-assertions.mjs` rejects new
-      `as unknown as` escapes.
+- [x] Gate scripts: `check-architecture.mjs` enforces layer direction, zero
+      `core/client` seam, no direct `window.freeplayer` reads, no test-only
+      modules and a ratcheted screen-render budget; `check-assertions.mjs`
+      rejects new `as unknown as` escapes; `check-error-reporting.mjs` requires
+      every user-facing catch to report or be marked `// no-report:`.
 - [x] Stores control transfer: settings go through `SettingsStore` (per-key
       cache, raw-value writes preserved); playlists use `PlaylistStore`;
       library loads through `LibraryStore` with the host query params; import

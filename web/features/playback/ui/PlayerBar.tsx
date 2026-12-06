@@ -1,5 +1,5 @@
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react';
-import { formatTime } from '@/utils/format';
+import { formatTime } from '@/ui/format';
 import CoverArt from '@/features/playback/ui/CoverArt';
 
 // Keyboard seek step (matches the 5s granularity users expect from a media bar).

@@ -1,8 +1,8 @@
 import { useEffect, useMemo } from 'react';
-import Sidebar from '@/ui/shell/Sidebar';
+import Sidebar from '@/ui/navigation/Sidebar';
 import PlayerBar from '@/features/playback/ui/PlayerBar';
 import PlaybackErrorNotice from '@/features/playback/ui/PlaybackErrorNotice';
-import MobileTabBar from '@/ui/shell/MobileTabBar';
+import MobileTabBar from '@/ui/navigation/MobileTabBar';
 import ImportModal from '@/features/metadata/ui/ImportModal';
 import PlaylistModal from '@/features/playlists/ui/PlaylistModal';
 import EqWindow from '@/features/playback/ui/EqWindow';
@@ -25,7 +25,7 @@ import { useAppearance } from '@/features/appearance/useAppearance';
 import { useShellActions } from '@/shell/useShellActions';
 import { useMainContentProps } from '@/shell/useMainContentProps';
 import { IconButton } from '@/ui/components/index';
-import { readPluginSetting, writePluginSetting } from '@/core/settings';
+import { readPluginSetting, writePluginSetting } from '@/domain/settings/plugin';
 
 export default function App() {
   const { state, dispatch, audioRef } = usePlayer();

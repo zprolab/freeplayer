@@ -6,7 +6,7 @@ import { getBackbone } from '@/app/instance';
 import { settings } from '@/platform/settings';
 import { diagnostics } from '@/platform/diagnostics';
 import { reportError } from '@/platform/error-bus';
-import { KEYS } from '@/core/settings';
+import { SETTING_KEYS as KEYS } from '@/domain/settings/model';
 
 // React adapter over PlaybackEngine.
 //
