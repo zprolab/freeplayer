@@ -4,6 +4,7 @@
 
 import type { EqState, MediaAction, Playlist, SettingValue, SetupState, StatsSummary, Track } from '@web/contract/models';
 import type { BridgeGlobal } from './global';
+import { validateBridgeReply } from './test-host';
 
 export interface FakeBridgeSeed {
   tracks?: Track[];
@@ -107,6 +108,12 @@ export class FakeBridge {
   }
 
   private async invoke(method: string, args: unknown[]): Promise<unknown> {
+    const reply = await this.dispatch(method, args);
+    validateBridgeReply(method, reply);
+    return reply;
+  }
+
+  private async dispatch(method: string, args: unknown[]): Promise<unknown> {
     switch (method) {
       case 'getPlatform':
         return 'devhost';

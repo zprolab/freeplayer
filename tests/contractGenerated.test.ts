@@ -51,3 +51,12 @@ describe('contract manifest generation', () => {
     }
   });
 });
+
+describe('test host contract', () => {
+  it('rejects a FakeBridge reply that lies about a manifest-covered shape', async () => {
+    const bad = { ...makeTrack({ id: 1 }), duration: 'fast' };
+    const fake = new FakeBridge({ tracks: [bad as never] });
+    const client = new BridgeClient({ api: fake.api });
+    await expect(client.invoke('getTracks')).rejects.toThrow(/expected number/);
+  });
+});

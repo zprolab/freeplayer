@@ -70,7 +70,9 @@ seam for a few edge calls and owns the shared settings cache. Only that seam
 - [x] Contract single source: `contract.manifest.json` generates the Tier-A
       result types and runtime validators; `pnpm lint` runs `--check` so generated
       code cannot drift, and the headless smoke validates the real core's replies
-      against the same manifest (`pnpm contract:verify`).
+      against the same manifest (`pnpm contract:verify`); the FakeBridge test
+      host validates every manifest-covered reply through the generated
+      validators, so a fake cannot invent a shape.
 - [x] Stores control transfer: settings go through `SettingsStore` (per-key
       cache, raw-value writes preserved); playlists use `PlaylistStore`;
       library loads through `LibraryStore` with the host query params; import
