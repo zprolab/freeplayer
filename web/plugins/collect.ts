@@ -13,7 +13,7 @@ export function resolveRelPath(fromRel: string, spec: string | null | undefined)
     else if (seg && seg !== '.') break;
   }
   if (leading > baseDepth + 1) return null;
-  const parts = [];
+  const parts: string[] = [];
   for (const seg of `${baseDir ? baseDir + '/' : ''}${spec}`.split('/')) {
     if (!seg || seg === '.') continue;
     if (seg === '..') {
@@ -177,11 +177,26 @@ export function extractImports(source: string): string[] {
   return specs;
 }
 
+/** One module of a collected plugin graph, in post-order (dependencies first). */
+export interface CollectedModule {
+  path: string;
+  source: string;
+}
+
+/** Result of `collectModuleGraph`: either the module graph or a human-readable
+ *  failure (import resolution, circular import, size cap). The failure shape is
+ *  returned rather than thrown so the loader can reject activation with the
+ *  exact reason. */
+export interface CollectedModuleGraph {
+  modules?: CollectedModule[];
+  error?: string;
+}
+
 export async function collectModuleGraph(
   entryPath: string,
   readFile: (path: string) => Promise<{ source: string; bytes: number } | null | undefined>,
-): Promise<any> {
-  const modules: Array<{ path: string; source: string }> = [];
+): Promise<CollectedModuleGraph> {
+  const modules: CollectedModule[] = [];
   const seen = new Set<string>();
   const stack: string[] = [];
   let total = 0;

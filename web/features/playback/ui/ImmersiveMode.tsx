@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useMemo, useCallback, type CSSProperties } from 'react';
+import type { Track } from '@/contract/models';
 import { parseLRC } from '@/features/lyrics/lrc';
 import { formatTime } from '@/utils/format';
 import { useActiveLineScroll } from '@/features/lyrics/useActiveLineScroll';
@@ -7,11 +8,8 @@ import { accentFor, cssRgb } from '@/features/playback/ambientColor';
 // Zoom ladder. Module scope because it is a constant, not state.
 const ZOOM_STEPS = [-2, -1, 0, 1, 2, 3, 4];
 
-export interface ImmersiveModeTrack {
-  title: string;
-  artist: string;
-  [key: string]: unknown;
-}
+/** The track fields the immersive overlay renders. */
+export type ImmersiveModeTrack = Pick<Track, 'title' | 'artist'>;
 
 export interface ImmersiveModeProps {
   track: ImmersiveModeTrack | null;

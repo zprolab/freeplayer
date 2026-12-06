@@ -1,4 +1,6 @@
-import { useState, useRef, useCallback, useEffect, useMemo, type CSSProperties } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo, type CSSProperties, type ChangeEvent } from 'react';
+import type { EqState } from '@/contract/models';
+import { parseEqState } from '@/contract/guards';
 import {
   EQ_BANDS, EQ_MIN, EQ_MAX, EQ_STEP, EQ_PRESETS, sliderFrac, normalizePreset,
   eqOctaveAt, eqResponseDb,
@@ -15,7 +17,21 @@ const FREQ_H = 14;    // frequency label strip below the fader
 const THUMB_H = 14;   // fader cap height
 const SAMPLE_STEP = 0.5; // svg units between response samples
 
-const api = (): any => (window as any).freeplayer || null;
+/**
+ * The slice of the injected `window.freeplayer` shim the EQ window uses.
+ * Payloads are narrowed at the call sites (getEqState's reply is untrusted).
+ */
+interface EqBridge {
+  getEqState?: () => Promise<unknown>;
+  setEq?: (state: EqState) => void;
+  onEqChange?: (callback: (state: EqState | null) => void) => void;
+}
+
+const api = (): EqBridge | null => {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { freeplayer?: EqBridge }).freeplayer;
+  return bridge ?? null;
+};
 
 function dbToY(db: number): number {
   const f = sliderFrac(db);
@@ -66,7 +82,7 @@ export default function EqWindow() {
   const commitTimer = useRef<number | null>(null);
   stateRef.current = { enabled, preset, gains };
 
-  const push = useCallback((next: any): void => {
+  const push = useCallback((next: EqState): void => {
     setEnabled(next.enabled);
     // States saved by older builds carry Chinese preset names.
     setPreset(normalizePreset(next.preset));
@@ -76,20 +92,23 @@ export default function EqWindow() {
   useEffect(() => {
     const a = api();
     if (a?.getEqState) {
-      a.getEqState().then((s: any) => { if (s) push(s); })
-        .catch((err: any) => console.warn('Failed to load EQ state:', err));
+      a.getEqState().then((raw) => {
+        const state = parseEqState(raw);
+        if (state) push(state);
+      })
+        .catch((err: unknown) => console.warn('Failed to load EQ state:', err));
     }
     if (a?.onEqChange) {
-      a.onEqChange((s: any) => {
-        if (s && (s.preset !== stateRef.current.preset || s.enabled !== stateRef.current.enabled
-            || s.gains.some((g: number, i: number) => g !== stateRef.current.gains[i]))) {
-          push(s);
+      a.onEqChange((state) => {
+        if (state && (state.preset !== stateRef.current.preset || state.enabled !== stateRef.current.enabled
+            || state.gains.some((g, i) => g !== stateRef.current.gains[i]))) {
+          push(state);
         }
       });
     }
   }, [push]);
 
-  const commit = useCallback((next: any): void => {
+  const commit = useCallback((next: EqState): void => {
     push(next);
     if (commitTimer.current !== null) window.clearTimeout(commitTimer.current);
     commitTimer.current = window.setTimeout(() => {
@@ -97,14 +116,14 @@ export default function EqWindow() {
     }, 150);
   }, [push]);
 
-  const handleSlider = (i: number) => (e: any): void => {
+  const handleSlider = (i: number) => (e: ChangeEvent<HTMLInputElement>): void => {
     const v = parseFloat(e.target.value);
     const g = gains.slice();
     g[i] = v;
     commit({ enabled, preset: 'Custom', gains: g });
   };
 
-  const handlePreset = (p: any): void => {
+  const handlePreset = (p: (typeof EQ_PRESETS)[number]): void => {
     commit({ enabled, preset: p.name, gains: p.values.slice() });
   };
 

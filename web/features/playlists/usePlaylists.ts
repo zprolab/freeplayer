@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import type { Track } from '@web/contract/models';
 import { usePlayer } from '@/shell/PlayerProvider';
 import * as client from '@/core/client';
 
@@ -131,7 +132,7 @@ export function usePlaylists() {
     }
   }, [dispatch, state.activePlaylistId, loadPlaylists]);
 
-  const handleOpenCreateForTrack = useCallback((track: any): void => {
+  const handleOpenCreateForTrack = useCallback((track: Track): void => {
     dispatch({ type: 'SET', payload: { pendingAddTrack: track, playlistModal: { mode: 'create', playlist: null } } });
   }, [dispatch]);
 

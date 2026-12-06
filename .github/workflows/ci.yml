@@ -21,7 +21,7 @@ jobs:
     name: Web (lint + test + build)
     runs-on: ubuntu-latest
     steps:
-      # full history + tags: vite.config.js derives __APP_VERSION__ from git
+      # full history + tags: vite.config.ts derives __APP_VERSION__ from git
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -36,6 +36,8 @@ jobs:
       # it here is what keeps it from rot repeating.
       - name: Lint
         run: pnpm lint
+      - name: Typecheck (web + behaviour tests)
+        run: pnpm typecheck
       - name: Unit tests
         run: pnpm test
       - name: Build web bundle

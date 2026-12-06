@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, memo } from 'react';
+import { useState, useRef, useEffect, memo, type MouseEvent } from 'react';
+import type { Playlist, Track } from '@web/contract/models';
 import EditModal from '@/features/metadata/ui/EditModal';
 import PlaylistMenu from '@/features/playlists/ui/PlaylistMenu';
 import { formatTime } from '@/utils/format';
@@ -14,14 +15,37 @@ const SORT_COLUMNS = [
   { key: 'imported_at', label: 'Added', width: '130px' },
 ];
 
+export interface LibraryProps {
+  tracks: Track[];
+  onPlay: (track: Track, tracks: Track[]) => void;
+  currentTrack: Track | null;
+  isPlaying: boolean;
+  sortBy: string;
+  sortDir: string;
+  onSort: (key: string) => void;
+  onTracksChanged?: () => void;
+  activePlaylistId: number | null;
+  playlists: Playlist[];
+  onAddToPlaylist: (playlistId: number, trackId: number) => void;
+  onRemoveFromPlaylist: (trackId: number) => void;
+  onCreatePlaylistForTrack: (track: Track) => void;
+  onSelectPlaylist?: (playlistId: number | null) => void;
+}
+
+interface TrackContextMenu {
+  x: number;
+  y: number;
+  track: Track;
+}
+
 const Library = memo(function Library({
   tracks, onPlay, currentTrack, isPlaying, sortBy, sortDir, onSort, onTracksChanged,
   activePlaylistId, playlists, onAddToPlaylist, onRemoveFromPlaylist, onCreatePlaylistForTrack,
   onSelectPlaylist,
-}: any) {
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; track: any } | null>(null);
-  const [editTrack, setEditTrack] = useState<any | null>(null);
-  const [playlistSubmenu, setPlaylistSubmenu] = useState<{ x: number; y: number; track: any } | null>(null);
+}: LibraryProps) {
+  const [contextMenu, setContextMenu] = useState<TrackContextMenu | null>(null);
+  const [editTrack, setEditTrack] = useState<Track | null>(null);
+  const [playlistSubmenu, setPlaylistSubmenu] = useState<TrackContextMenu | null>(null);
 
   // M1: incremental rendering — large libraries mount in 200-row pages via a
   // scroll sentinel instead of building the whole tbody at once
@@ -53,11 +77,11 @@ const Library = memo(function Library({
 
   const visibleTracks = tracks.slice(0, visibleCount);
 
-  const handleRowClick = (track: any): void => {
+  const handleRowClick = (track: Track): void => {
     onPlay(track, tracks);
   };
 
-  const handleContextMenu = (e: any, track: any): void => {
+  const handleContextMenu = (e: MouseEvent<HTMLTableRowElement>, track: Track): void => {
     e.preventDefault();
     setContextMenu({ x: e.clientX, y: e.clientY, track });
   };
@@ -111,7 +135,7 @@ const Library = memo(function Library({
       >
         All Tracks
       </button>
-      {playlists.map((pl: any) => (
+      {playlists.map((pl) => (
         <button
           key={pl.id}
           className={`playlist-chip ${activePlaylistId === pl.id ? 'playlist-chip--active' : ''}`}
@@ -169,8 +193,8 @@ const Library = memo(function Library({
             </tr>
           </thead>
           <tbody>
-            {visibleTracks.map((track: any, idx: number) => {
-              const isActive = currentTrack && currentTrack.id === track.id;
+            {visibleTracks.map((track, idx) => {
+              const isActive = currentTrack?.id === track.id;
               return (
                 <tr
                   key={track.id}

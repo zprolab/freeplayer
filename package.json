@@ -11,7 +11,7 @@
     "dist": "bash scripts/package.sh",
     "install:app": "bash scripts/install.sh",
     "test": "vitest run",
-    "lint": "eslint . && oxlint web --max-warnings 559 && node scripts/any-budget.mjs",
+    "lint": "eslint . && oxlint web tests --max-warnings 30 && node scripts/any-budget.mjs",
     "test:watch": "vitest",
     "clean": "bash scripts/clean.sh",
     "run:app": "bash scripts/run-app.sh",
@@ -27,7 +27,9 @@
     "smoke:headless": "node scripts/smoke-headless.mjs",
     "test:web": "vitest run --config vitest.web.config.ts",
     "typecheck:web": "tsc -p web/tsconfig.json",
-    "lint:any": "node scripts/any-budget.mjs"
+    "lint:any": "node scripts/any-budget.mjs",
+    "typecheck:tests": "tsc -p tests/tsconfig.json",
+    "typecheck": "pnpm typecheck:web && pnpm typecheck:tests"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

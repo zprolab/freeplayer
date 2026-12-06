@@ -1,15 +1,33 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type FormEvent } from 'react';
+import type { Playlist, Track } from '@web/contract/models';
+import { parseTracks } from '@web/contract/guards';
 import { usePlayer } from '@/shell/PlayerProvider';
 import { Button, Modal } from '@/ui/components/index';
 import TrackPicker from '@/features/library/ui/TrackPicker';
 import * as client from '@/core/client';
 
+/**
+ * Payload the modal hands to whichever shell handler is active for the open
+ * mode: create/rename send `name` (+`description`), edit sends `trackIds` and
+ * a second `playlistId` argument.
+ */
+export interface PlaylistSubmitPayload {
+  name?: string;
+  description?: string;
+  trackIds?: number[];
+  [key: string]: unknown;
+}
+
 export interface PlaylistModalProps {
   mode: 'create' | 'rename' | 'edit';
-  playlist: any;
-  allTracks: any[];
+  playlist: Playlist | null;
+  allTracks: Track[];
   onClose: () => void;
-  onSubmit: (...args: any[]) => void;
+  // Declared as a method on purpose: the shell supplies one of three handlers
+  // (create / rename / edit), each taking its own payload subset. Method
+  // parameters are checked bivariantly, so that union flows in without
+  // widening the payload back to `any` at this boundary.
+  onSubmit(payload: PlaylistSubmitPayload, playlistId?: number): void;
 }
 
 export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSubmit }: PlaylistModalProps) {
@@ -46,10 +64,10 @@ export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSu
       setIsLoadingTracks(true);
       setTracksLoaded(false);
       setTracksError(null);
-      client.playlists.tracks(playlist.id).then((raw: unknown) => {
-        const tracks = raw as any[];
+      client.playlists.tracks(playlist.id).then((raw) => {
+        const tracks = parseTracks(raw, 'getPlaylistTracks');
         if (stale) return;
-        setSelectedIds(new Set(tracks.map((t: any) => t.id)));
+        setSelectedIds(new Set(tracks.map((t) => t.id)));
         setIsLoadingTracks(false);
         setTracksLoaded(true);
       }).catch((err) => {
@@ -92,7 +110,7 @@ export default function PlaylistModal({ mode, playlist, allTracks, onClose, onSu
     });
   };
 
-  const handleSubmit = (e: any): void => {
+  const handleSubmit = (e: FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
     if (mode === 'create') {
       const trimmed = name.trim();

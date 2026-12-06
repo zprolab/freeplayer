@@ -43,7 +43,7 @@ export function sanitizeSvgIcon(input: unknown): string | null {
 
   const tagRe = /<\/?([a-zA-Z][\w-]*)((?:\s+[a-zA-Z-]+(?:\s*=\s*"[^"]*")?)*)\s*\/?>/g;
   const attrRe = /([a-zA-Z-]+)(?:\s*=\s*"([^"]*)")?/g;
-  const shapes = [];
+  const shapes: string[] = [];
   let m;
 
   // The root's presentation attributes are the icon's style. They used to be
@@ -63,7 +63,7 @@ export function sanitizeSvgIcon(input: unknown): string | null {
     const tag = m[1]!.toLowerCase();
     if (!ALLOWED_ELEMENTS.has(tag) || tag === 'svg') continue;
     const allowed = SHAPE_ATTRS;
-    const attrs = [];
+    const attrs: string[] = [];
     let am;
     while ((am = attrRe.exec(m[2] ?? '')) !== null) {
       const name = am[1]!.toLowerCase();

@@ -2,21 +2,35 @@ import { useState, useEffect } from 'react';
 import { getCachedCover, setCachedCover } from '@/features/lyrics/coverCache';
 import * as client from '@/core/client';
 
-export function useCoverArt(track: any): string | null {
+/** Track fields cover loading reads; exported for the CoverArt props type. */
+export interface CoverArtTrack {
+  id?: number;
+  cover_path?: string | null;
+}
+
+/** Read `cover_path` off an untyped track row (the only field this hook uses). */
+function coverPathOf(track: unknown): string | null {
+  if (typeof track !== 'object' || track === null) return null;
+  const coverPath = (track as { cover_path?: unknown }).cover_path;
+  return typeof coverPath === 'string' && coverPath !== '' ? coverPath : null;
+}
+
+export function useCoverArt(track: unknown): string | null {
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let stale = false;
-    if (track && track.cover_path) {
-      const cached = getCachedCover(track.cover_path);
+    const coverPath = coverPathOf(track);
+    if (coverPath) {
+      const cached = getCachedCover(coverPath);
       if (cached) {
         setCoverUrl(cached);
         return;
       }
-      client.lyrics.getCover(track.cover_path)
+      client.lyrics.getCover(coverPath)
         .then((url) => {
           if (!stale && typeof url === 'string' && url) {
-            setCachedCover(track.cover_path, url);
+            setCachedCover(coverPath, url);
             setCoverUrl(url);
           }
         })

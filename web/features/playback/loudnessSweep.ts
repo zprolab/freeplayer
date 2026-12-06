@@ -35,15 +35,29 @@ const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => set
  * @returns {Promise<{total: number, measured: number, pending: number}>}
  */
 export interface LoudnessSweepOptions {
-  analyze?: (params: { limit: number; retryFailed: boolean }) => Promise<any>;
+  analyze?: (params: { limit: number; retryFailed: boolean }) => Promise<unknown>;
   batchSize?: number;
   retryFailed?: boolean;
   isCancelled?: () => boolean;
-  onProgress?: (status: LoudnessStatus, result: any) => void;
-  onRows?: (rows: any[]) => void;
+  onProgress?: (status: LoudnessStatus, result: unknown) => void;
+  onRows?: (rows: LoudnessRow[]) => void;
   sleep?: (ms: number) => Promise<void>;
   maxIdleBatches?: number;
   maxBatches?: number;
+}
+
+/** One measured row, as the shell reports it back after a batch. */
+export interface LoudnessRow {
+  id: number;
+  loudness_lufs: number;
+  loudness_peak?: number | null;
+}
+
+/** Narrow one `updated` entry from a bridge reply. Invalid rows are skipped. */
+function isLoudnessRow(value: unknown): value is LoudnessRow {
+  if (value === null || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.id === 'number' && Number.isFinite(row.loudness_lufs);
 }
 
 export async function runLoudnessSweep({
@@ -73,18 +87,17 @@ export async function runLoudnessSweep({
     if (!result || typeof result !== 'object') {
       throw new Error('loudness analysis returned no result');
     }
+    const reply = result as Record<string, unknown>;
 
-    status = normalizeLoudnessStatus(result);
-    onProgress(status, result);
+    status = normalizeLoudnessStatus(reply);
+    onProgress(status, reply);
 
-    const updated = Array.isArray(result.updated) ? result.updated.filter(
-      (row: any) => row && typeof row.id === 'number' && Number.isFinite(row.loudness_lufs),
-    ) : [];
+    const updated = Array.isArray(reply.updated) ? reply.updated.filter(isLoudnessRow) : [];
     if (updated.length > 0) onRows(updated);
 
     if (status.pending <= 0) break;
 
-    const analyzed = Number(result.analyzed);
+    const analyzed = Number(reply.analyzed);
     if (!Number.isFinite(analyzed) || analyzed <= 0) {
       idleBatches += 1;
       if (idleBatches >= maxIdleBatches) break;

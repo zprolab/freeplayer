@@ -1,6 +1,6 @@
 import { useState, useEffect, memo } from 'react';
 import { SegmentedControl } from '@/ui/components/index';
-import ExtendedStats from '@/features/library/ui/ExtendedStats';
+import ExtendedStats, { type StatsRegistry } from '@/features/library/ui/ExtendedStats';
 import { formatDuration, formatNumber } from '@/features/library/statsFormat';
 import * as client from '@/core/client';
 
@@ -9,18 +9,80 @@ const RANK_OPTIONS = [
   { value: 'time', label: 'Play Time' },
 ];
 
+/**
+ * Rows behind the stats tables. These are aggregate query results owned by the
+ * native host (not `tracks` rows), so each surface declares exactly the columns
+ * it renders.
+ */
+interface TopTrackRow {
+  id: number;
+  title: string;
+  artist: string;
+  play_count: number;
+  total_listen_time: number;
+}
+
+interface TopArtistRow {
+  artist: string;
+  play_count: number;
+  total_listen_time: number;
+}
+
+interface DailyStatRow {
+  date: string;
+  total_time: number;
+  plays: number;
+}
+
+interface HistoryRow {
+  id: number;
+  title: string;
+  artist: string;
+  started_at: string;
+  duration_seconds: number;
+  play_percentage: number;
+}
+
 interface StatsData {
   totalTime: number;
   totalPlays: number;
   uniqueTracksPlayed: number;
-  topTracks: any[];
-  topArtists: any[];
-  dailyStats: any[];
+  topTracks: TopTrackRow[];
+  topArtists: TopArtistRow[];
+  dailyStats: DailyStatRow[];
 }
 
-const Stats = memo(function Stats({ registry, onOpenPlugins }: any) {
+export interface StatsProps {
+  registry?: StatsRegistry | null;
+  onOpenPlugins?: () => void;
+}
+
+/** Narrow a bridge reply to the aggregate-object shape the tables expect. */
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** Keep only the rows when the host actually sent an array (anything else is
+ *  "no data", never a crash). Row columns stay host-owned. */
+function rowsOf<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+/** `err.message || fallback` without assuming the rejection is an Error. */
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return '';
+}
+
+const Stats = memo(function Stats({ registry, onOpenPlugins }: StatsProps) {
   const [stats, setStats] = useState<StatsData | null>(null);
-  const [history, setHistory] = useState<any[]>([]);
+  const [history, setHistory] = useState<HistoryRow[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   // The host orders the top lists (LIMIT 20) by the selected metric, so the
@@ -28,7 +90,7 @@ const Stats = memo(function Stats({ registry, onOpenPlugins }: any) {
   const [rankBy, setRankBy] = useState<string>('plays');
   const [tab, setTab] = useState<string>('overview');
   const [extendedView, setExtendedView] = useState<string>('top_tracks');
-  const extendedPlugin = registry?.getPlugin?.('extended-stats');
+  const extendedPlugin = registry?.getPlugin('extended-stats');
   const hasExtended = !!extendedPlugin;
   const extendedReady = !!(extendedPlugin
     && (extendedPlugin.status === 'enabled' || extendedPlugin.status === 'active')
@@ -42,25 +104,26 @@ const Stats = memo(function Stats({ registry, onOpenPlugins }: any) {
     let cancelled = false;
     async function load() {
       try {
-        const [s, h]: any[] = await Promise.all([
+        const [statsReply, historyReply] = await Promise.all([
           client.library.stats(rankBy),
           client.library.history(30),
         ]);
         if (cancelled) return;
         // Normalize responses from older shells as well as the full stats
         // shape. Missing arrays must never crash rendering of the whole app.
+        const s = asRecord(statsReply);
         setStats({
-          totalTime: s?.totalTime ?? 0,
-          totalPlays: s?.totalPlays ?? 0,
-          uniqueTracksPlayed: s?.uniqueTracksPlayed ?? s?.uniqueTracks ?? 0,
-          topTracks: Array.isArray(s?.topTracks) ? s.topTracks : [],
-          topArtists: Array.isArray(s?.topArtists) ? s.topArtists : [],
-          dailyStats: Array.isArray(s?.dailyStats) ? s.dailyStats : [],
+          totalTime: Number(s['totalTime'] ?? 0),
+          totalPlays: Number(s['totalPlays'] ?? 0),
+          uniqueTracksPlayed: Number(s['uniqueTracksPlayed'] ?? s['uniqueTracks'] ?? 0),
+          topTracks: rowsOf<TopTrackRow>(s['topTracks']),
+          topArtists: rowsOf<TopArtistRow>(s['topArtists']),
+          dailyStats: rowsOf<DailyStatRow>(s['dailyStats']),
         });
-        setHistory(Array.isArray(h) ? h : []);
+        setHistory(rowsOf<HistoryRow>(historyReply));
         setError(null);
-      } catch (err: any) {
-        if (!cancelled) setError(err.message || 'Failed to load statistics');
+      } catch (err) {
+        if (!cancelled) setError(messageOf(err) || 'Failed to load statistics');
       } finally {
         if (!cancelled) setLoading(false);
       }

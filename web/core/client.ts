@@ -144,8 +144,11 @@ export const lyrics = {
 export const playback = {
   // Pass the BOOLEAN, not { isPlaying }: the bridge wraps it as `{ isPlaying }`.
   sendState: (isPlaying: boolean): Promise<unknown> => call('sendPlaybackState', isPlaying),
-  onControl: (cb: (payload: any) => void): (() => void) => on('control', 'onPlaybackControl', cb),
-  onMediaKey: (cb: (payload: any) => void): (() => void) => on('mediakey', 'onMediaKey', cb),
+  // Payloads are pushed by the native shim (`{ action }` for control, a bare
+  // action string for media keys); the bridge event layer (web/bridge/events.ts)
+  // owns the narrowing, so this raw registration seam stays `unknown`.
+  onControl: (cb: (payload: unknown) => void): (() => void) => on('control', 'onPlaybackControl', cb),
+  onMediaKey: (cb: (payload: unknown) => void): (() => void) => on('mediakey', 'onMediaKey', cb),
 };
 
 // ── equalizer ───────────────────────────────────────────────────────────────

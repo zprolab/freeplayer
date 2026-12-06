@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Button, SegmentedControl, Select, TextField } from '@/ui/components/index';
 import { formatDateTime, formatDuration, formatNumber } from '@/features/library/statsFormat';
-import { sanitizeViews, type StatsView } from '@/plugins/statsViews';
+import { sanitizeViews, type StatsView, type StatsViewColumn } from '@/plugins/statsViews';
 
 const PAGE_SIZE = 50;
 const RANK_OPTIONS = [
@@ -9,7 +9,52 @@ const RANK_OPTIONS = [
   { value: 'time', label: 'Play Time' },
 ];
 
-function formatCell(column: any, value: any) {
+/** The plugin record the stats surfaces read off the plugin registry. */
+export interface StatsPluginInfo {
+  status?: string;
+  perms?: { granted?: string[] };
+  lastError?: string;
+}
+
+/**
+ * The slice of the plugin registry the Stats screens use. Declared here (and
+ * re-used by the overview) so both surfaces agree on the two calls they make.
+ */
+export interface StatsRegistry {
+  getPlugin: (id: string) => StatsPluginInfo | null | undefined;
+  invokeHook: (pluginId: string, hook: string, payload?: Record<string, unknown>) => Promise<unknown>;
+}
+
+export interface ExtendedStatsProps {
+  registry?: StatsRegistry | null;
+  initialView?: string;
+  onOpenPlugins?: () => void;
+}
+
+/** One host-owned result row: columns are addressed by the view's column keys. */
+type StatsRow = Record<string, unknown> & { id?: number | string };
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asStatsRow(value: unknown): StatsRow {
+  return typeof value === 'object' && value !== null ? (value as StatsRow) : {};
+}
+
+/** `err.message || fallback` without assuming the rejection is an Error. */
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return '';
+}
+
+function formatCell(column: StatsViewColumn, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
   switch (column.format) {
     case 'duration': return formatDuration(value);
@@ -20,8 +65,8 @@ function formatCell(column: any, value: any) {
   }
 }
 
-export default function ExtendedStats({ registry, initialView = 'top_tracks', onOpenPlugins }: any) {
-  const plugin = registry?.getPlugin?.('extended-stats');
+export default function ExtendedStats({ registry, initialView = 'top_tracks', onOpenPlugins }: ExtendedStatsProps) {
+  const plugin = registry?.getPlugin('extended-stats');
   const ready = !!(plugin
     && (plugin.status === 'enabled' || plugin.status === 'active')
     && plugin.perms?.granted?.includes('stats:read'));
@@ -33,17 +78,17 @@ export default function ExtendedStats({ registry, initialView = 'top_tracks', on
   const [querySearch, setQuerySearch] = useState<string>('');
   const [sort, setSort] = useState<{ view: string; by: string; dir: 'asc' | 'desc' }>({ view: '', by: '', dir: 'desc' });
   const [page, setPage] = useState<number>(0);
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<StatsRow[]>([]);
   const [total, setTotal] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState<number>(0);
 
-  const view = views?.find((v: any) => v.id === viewId) || null;
+  const view = views?.find((v) => v.id === viewId) || null;
   const defaultBy = view?.defaultSort?.by || '';
   const defaultDir = view?.defaultSort?.dir || 'desc';
   const sortBy = view && sort.view === viewId
-    && view.columns.some((c: any) => c.key === sort.by) ? sort.by : defaultBy;
+    && view.columns.some((c) => c.key === sort.by) ? sort.by : defaultBy;
   const sortDir = sortBy === sort.by && sort.view === viewId ? sort.dir : defaultDir;
 
   const beginLoad = () => {
@@ -54,14 +99,14 @@ export default function ExtendedStats({ registry, initialView = 'top_tracks', on
   useEffect(() => {
     if (!ready || !registry) return undefined;
     let cancelled = false;
-    registry.invokeHook('extended-stats', 'getViews', {}).then((raw: any) => {
+    registry.invokeHook('extended-stats', 'getViews', {}).then((raw) => {
       if (cancelled) return;
       const clean = sanitizeViews(raw);
       if (!clean.length) throw new Error('Extended Stats returned no views');
       setViews(clean);
-      setViewId((current: string) => (clean.some((v: any) => v.id === current) ? current : clean[0]!.id));
-    }).catch((err: any) => {
-      if (!cancelled) setError(err.message || 'Could not load Extended Stats');
+      setViewId((current: string) => (clean.some((v) => v.id === current) ? current : clean[0]!.id));
+    }).catch((err) => {
+      if (!cancelled) setError(messageOf(err) || 'Could not load Extended Stats');
     });
     return () => { cancelled = true; };
   }, [ready, registry, reload]);
@@ -85,18 +130,20 @@ export default function ExtendedStats({ registry, initialView = 'top_tracks', on
       sortDir,
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
-    }).then((res: any) => {
+    }).then((res) => {
       if (cancelled) return;
       if (res === null) throw new Error('Extended Stats is not available');
-      setRows(Array.isArray(res?.rows) ? res.rows : []);
-      const nextTotal = Number(res?.total) || 0;
+      const payload = asRecord(res);
+      const rawRows = payload['rows'];
+      setRows(Array.isArray(rawRows) ? rawRows.map(asStatsRow) : []);
+      const nextTotal = Number(payload['total']) || 0;
       setTotal(nextTotal);
       // The current page can fall outside the result set after a search or a
       // view change; correct it from the response, not from an effect.
       const maxPage = Math.max(0, Math.ceil(nextTotal / PAGE_SIZE) - 1);
       if (page > maxPage) setPage(maxPage);
-    }).catch((err: any) => {
-      if (!cancelled) setError(err.message || 'Query failed');
+    }).catch((err) => {
+      if (!cancelled) setError(messageOf(err) || 'Query failed');
     }).finally(() => {
       if (!cancelled) setLoading(false);
     });
@@ -114,7 +161,7 @@ export default function ExtendedStats({ registry, initialView = 'top_tracks', on
     setPage(0);
   }, []);
 
-  const changeSort = (column: any): void => {
+  const changeSort = (column: StatsViewColumn): void => {
     if (!column.sortable) return;
     beginLoad();
     setSort((current: { view: string; by: string; dir: 'asc' | 'desc' }) => {

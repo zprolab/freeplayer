@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
+import type { Track } from '@/contract/models';
+import type { TrackRef } from '@/domain/player/state';
 import { usePlayer } from '@/shell/PlayerProvider';
 import { getBackbone } from '@/app/instance';
 import * as client from '@/core/client';
@@ -30,7 +32,7 @@ export function usePlayback() {
     queueStore.setMode(state.playMode);
     const stored = queueStore.snapshot.tracks;
     const same = stored.length === state.queue.length
-      && stored.every((track: any, index: number) => track === state.queue[index]);
+      && stored.every((track, index) => track === state.queue[index]);
     if (!same) queueStore.setTracks(state.queue, state.queueIndex);
   };
 
@@ -41,7 +43,7 @@ export function usePlayback() {
   useEffect(() => {
     const stored = queueStore.snapshot.tracks;
     const same = stored.length === state.queue.length
-      && stored.every((track: any, index: number) => track === state.queue[index]);
+      && stored.every((track, index) => track === state.queue[index]);
     if (!same) queueStore.setTracks(state.queue, state.queueIndex);
   }, [queueStore, state.queue, state.queueIndex]);
 
@@ -56,7 +58,7 @@ export function usePlayback() {
   // before it, so rapid calls each end the session the previous one left.
   const sessionTransitionRef = useRef(Promise.resolve());
 
-  const playTrack = useCallback(async (track: any): Promise<void> => {
+  const playTrack = useCallback(async (track: TrackRef | null | undefined): Promise<void> => {
     const transition = sessionTransitionRef.current
       .catch(() => {})
       .then(async () => {
@@ -75,7 +77,7 @@ export function usePlayback() {
         // clears a stale playback error from an earlier failure; the catch below
         // republishes the new one.
         try {
-          await controller.play(track as Parameters<typeof controller.play>[0]);
+          await controller.play(track as Track);
         } catch (err: unknown) {
           // The controller already recorded the failure in the player store;
           // PlayerProvider derives the error banner from it.
@@ -171,7 +173,7 @@ export function usePlayback() {
       .catch(() => {});
   }, [controller, dispatch]);
 
-  const playTrackFromList = useCallback(async (track: any, trackList: any[]): Promise<void> => {
+  const playTrackFromList = useCallback(async (track: Track, trackList: Track[]): Promise<void> => {
     queueStore.setMode(state.playMode);
     queueStore.setTracks(trackList);
     queueStore.selectById(track.id);
@@ -261,11 +263,14 @@ export function usePlayback() {
   // only if the context stays dead, rebuilds the pipeline.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    (window as any).__freeplayerAudioRecovery = (reason: string, force: boolean) => {
+    const recoveryWindow = window as unknown as {
+      __freeplayerAudioRecovery?: (reason: string, force: boolean) => void;
+    };
+    recoveryWindow.__freeplayerAudioRecovery = (reason: string, force: boolean) => {
       engine.requestRecovery(reason || 'native', { force: force === true });
     };
     return () => {
-      if ((window as any).__freeplayerAudioRecovery) delete (window as any).__freeplayerAudioRecovery;
+      delete recoveryWindow.__freeplayerAudioRecovery;
     };
   }, [engine]);
 

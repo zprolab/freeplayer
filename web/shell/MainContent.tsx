@@ -10,14 +10,20 @@
 // silently wire the wrong thing (the previous shape had ~20 handlers in one
 // scope) and the signature documents what each area needs.
 
-import { useCallback, type ReactElement } from 'react';
+import { useCallback, type Dispatch, type ReactElement } from 'react';
 import { VIEWS } from '@/shell/PlayerProvider';
+import type { PlayerAction, PlayerState } from '@/shell/PlayerProvider';
+import type { LoudnessStatus, Track } from '@web/contract/models';
+import type { QualityTier } from '@/features/preferences/useVisualizerQuality';
+import type {
+  PluginMetaRegistry, PluginRuntime,
+} from '@/features/plugins/ui/PluginPage';
 import { Button } from '@/ui/components/index';
 import { AppWelcome } from '@/shell/AppStates';
 // These screens are still JS modules (next migration slices). Their inferred
 // types are too narrow to express the prop groups MainContent forwards, so they
 // are widened here; the JSX structure and props are unchanged.
-type LegacyComponent = (props: Record<string, any>) => ReactElement;
+type LegacyComponent = (props: Record<string, unknown>) => ReactElement;
 import LibraryImpl from '@/features/library/ui/Library';
 import NowPlayingImpl from '@/features/playback/ui/NowPlaying';
 import StatsImpl from '@/features/library/ui/Stats';
@@ -31,11 +37,11 @@ const Settings = SettingsImpl as unknown as LegacyComponent;
 const PluginPage = PluginPageImpl as unknown as LegacyComponent;
 
 /** Header title per view. Playlist views show the playlist's name instead. */
-function titleFor(state: any): string {
+function titleFor(state: PlayerState): string {
   switch (state.view) {
     case VIEWS.LIBRARY:
       if (state.activePlaylistId === null) return 'Library';
-      return state.playlists.find((p: any) => p.id === state.activePlaylistId)?.name || 'Playlist';
+      return state.playlists.find((p) => p.id === state.activePlaylistId)?.name || 'Playlist';
     case VIEWS.NOW_PLAYING: return 'Now Playing';
     case VIEWS.STATS: return 'Statistics';
     case VIEWS.PLUGINS: return 'Plugins';
@@ -44,15 +50,73 @@ function titleFor(state: any): string {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Playback handlers forwarded to the library/now-playing views. */
+export interface MainContentPlayerProps {
+  onTogglePlay: () => void;
+  onNext: () => void;
+  onPrev: () => void;
+  onSeek: (time: number) => void;
+  playTrackFromList: (track: Track, trackList: Track[]) => Promise<void>;
+  audioElement: HTMLAudioElement | null;
+}
+
+/** Library list interactions (kept stable so the memoised table stays put). */
+export interface MainContentLibraryProps {
+  onTracksChanged: () => void;
+  onSort: (column: string) => void;
+}
+
+/** Live dynamic-volume state, shared by Settings and Now Playing. */
+export interface MainContentLoudnessProps {
+  loaded: boolean;
+  enabled: boolean;
+  targetDb: number;
+  status: LoudnessStatus;
+  percent: number;
+  analyzing: boolean;
+  error: string | null;
+  onChangeEnabled: (next: boolean) => Promise<void>;
+  onChangeTarget: (value: unknown) => Promise<void>;
+  onScanNow: () => void;
+}
+
+export interface MainContentSettingsProps {
+  onImportModeChange: (mode: string) => Promise<void>;
+  onLibraryDirChange: (directory: string) => void;
+  onDefaultVolumeChange: (volume: number) => Promise<void>;
+  onDefaultVisualizerChange: (mode: string) => Promise<void>;
+  qualityTier: QualityTier;
+  qualityTiers: QualityTier[];
+  onQualityChange: (tierId: unknown) => void;
+  onResetDatabase: () => Promise<void>;
+  loudness: MainContentLoudnessProps;
+}
+
+export interface MainContentPlaylistsProps {
+  onAddToPlaylist: (playlistId: number, trackId: number) => Promise<void>;
+  onRemoveFromPlaylist: (trackId: number) => Promise<void>;
+  onCreatePlaylistForTrack: (track: Track) => void;
+  onSelectPlaylist: (playlistId: number | null) => Promise<void>;
+}
+
+export interface MainContentPluginsProps {
+  runtime: PluginRuntime | null;
+  meta: PluginMetaRegistry | null;
+}
+
 export interface MainContentProps {
-  state: any;
-  dispatch: (action: { type: string; payload?: any }) => void;
-  displayedTracks: any[];
-  player: any;
-  library: any;
-  settings: any;
-  playlists: any;
-  plugins: any;
+  state: PlayerState;
+  dispatch: Dispatch<PlayerAction>;
+  displayedTracks: Track[];
+  player: MainContentPlayerProps;
+  library: MainContentLibraryProps;
+  settings: MainContentSettingsProps;
+  playlists: MainContentPlaylistsProps;
+  plugins: MainContentPluginsProps;
 }
 
 export default function MainContent({
@@ -178,16 +242,16 @@ export default function MainContent({
                 audioElement={player.audioElement}
                 loudness={settings.loudness}
                 visualizerMode={state.visualizerMode}
-                onVisualizerModeChange={(m: any) => dispatch({ type: 'SET', payload: { visualizerMode: m } })}
-                onCoverSaved={(coverPath: any) => dispatch({
+                onVisualizerModeChange={(visualizerMode: unknown) => dispatch({ type: 'SET', payload: { visualizerMode } })}
+                onCoverSaved={(coverPath: unknown) => dispatch({
                   type: 'SET_TRACK_FIELDS',
                   payload: { id: state.currentTrack?.id, fields: { cover_path: coverPath, cover_source: 'plugin' } },
                 })}
-                onTrackReset={(fresh: any) => {
+                onTrackReset={(fresh: unknown) => {
                   // "Reset from file" rewrote tags/cover in the DB from the audio
                   // file: mirror the fresh row (sources included) into the current
                   // track and the lists so the badges and cover follow immediately.
-                  if (!fresh || !fresh.id) return;
+                  if (!isRecord(fresh) || !fresh['id']) return;
                   const { id, ...fields } = fresh;
                   dispatch({ type: 'SET_TRACK_FIELDS', payload: { id, fields } });
                 }}

@@ -1,3 +1,21 @@
+/** The metadata fields the match helpers read from a track/hook payload. The
+ *  payload crosses the host/plugin boundary, so field values stay `unknown`
+ *  and are normalised by `normalizeForMatch` before comparison. */
+export interface TrackLike {
+  id?: unknown;
+  title?: unknown;
+  artist?: unknown;
+  album?: unknown;
+  duration?: unknown;
+  [field: string]: unknown;
+}
+
+/** One provider search hit; keys are configurable per provider, so the only
+ *  guarantee is "some record". */
+export interface MatchCandidate {
+  [field: string]: unknown;
+}
+
 export function normalizeForMatch(s: unknown): string {
   const str = typeof s === 'string' ? s : '';
   return str
@@ -15,7 +33,7 @@ export function similarity(a: unknown, b: unknown): number {
   if (na.includes(nb) || nb.includes(na)) return 0.9;
   const ta = na.split(' ');
   const tb = nb.split(' ');
-  const common = ta.filter((w: string) => tb.includes(w)).length;
+  const common = ta.filter((w) => tb.includes(w)).length;
   return common / Math.max(ta.length, tb.length);
 }
 
@@ -26,13 +44,13 @@ export interface MatchOptions {
   artistMin?: number;
 }
 
-export function pickBestMatch(candidates: any[], track: any, opts: MatchOptions = {}): any {
+export function pickBestMatch<T extends MatchCandidate>(candidates: T[], track: TrackLike, opts: MatchOptions = {}): T | null {
   const titleKey = opts.titleKey || 'title';
   const artistKey = opts.artistKey || 'artist';
   const titleMin = opts.titleMin ?? 0.8;
   const artistMin = opts.artistMin ?? 0.5;
   const artistUnknown = !track.artist || track.artist === 'Unknown Artist';
-  let best: any = null;
+  let best: T | null = null;
   let bestScore = 0;
   for (const c of candidates) {
     const titleSim = similarity(c[titleKey], track.title);

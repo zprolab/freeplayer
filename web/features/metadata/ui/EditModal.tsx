@@ -1,11 +1,22 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, type KeyboardEvent } from 'react';
 import { Button, Modal } from '@/ui/components/index';
+import type { Track } from '@web/contract/models';
 import * as client from '@/core/client';
 
 export interface EditModalProps {
-  track: any;
+  track: Track;
   onClose: () => void;
   onSaved?: () => void;
+}
+
+/** `err.message || fallback` without assuming the rejection is an Error. */
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return '';
 }
 
 export default function EditModal({ track, onClose, onSaved }: EditModalProps) {
@@ -32,7 +43,7 @@ export default function EditModal({ track, onClose, onSaved }: EditModalProps) {
     // JSON-serialises to null, binds as SQL NULL and silently CLEARS a year the
     // track already had; negative and out-of-range values were stored as-is
     // because the column carries no constraint.
-    let yearValue = null;
+    let yearValue: number | null = null;
     const rawYear = year.trim();
     if (rawYear) {
       const parsed = Number.parseInt(rawYear, 10);
@@ -63,8 +74,8 @@ export default function EditModal({ track, onClose, onSaved }: EditModalProps) {
         meta_source: 'user',
       });
       onSaved?.();
-    } catch (err: any) {
-      setError(err.message || 'Failed to save');
+    } catch (err) {
+      setError(messageOf(err) || 'Failed to save');
     } finally {
       // Released on success too: the caller may keep the dialog mounted, and a
       // stuck `saving` leaves the Save button disabled forever.
@@ -72,7 +83,7 @@ export default function EditModal({ track, onClose, onSaved }: EditModalProps) {
     }
   };
 
-  const handleKeyDown = (e: any): void => {
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     // Ignore while a save is in flight so the shortcut cannot queue a second one.
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !saving) {
       e.preventDefault();

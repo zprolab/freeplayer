@@ -30,10 +30,11 @@
 // The config line (prepended by the host) must define __fpSandboxConfig:
 //   { entry: <blob url of the plugin main module>, meta: { id, name, version } }
   // The host prepends this global into the worker scope.
-const config: any = (globalThis as any).__fpSandboxConfig;
-if (!config || typeof config.entry !== 'string') {
+const rawConfig = (globalThis as unknown as { __fpSandboxConfig?: unknown }).__fpSandboxConfig;
+if (!rawConfig || typeof (rawConfig as { entry?: unknown }).entry !== 'string') {
   throw new Error('sandbox: missing __fpSandboxConfig.entry');
 }
+const config = rawConfig as { entry: string; meta: { id?: unknown; name?: unknown; version?: unknown } };
 
 const HOOK_NAMES = [
   'fetchLyrics', 'fetchCover', 'fetchMetadata',
@@ -50,43 +51,63 @@ const API_METHODS: Record<string, string[]> = {
   pluginSettings: ['get', 'set'],
 };
 
-let seq = 0;
-const pendingApi = new Map<number, { resolve: (value: any) => void; reject: (reason: any) => void }>(); // seq -> { resolve, reject }
-const eventCbs = new Map<string, Set<(payload: any) => void>>(); // channel -> Set<cb>
-let mainModule: any = null;
-let hooks: any = null;
+type EventCallback = (payload: unknown) => void;
 
-function post(msg: any): void {
+interface SandboxEvents {
+  on(channel: string, cb: EventCallback): void;
+  off(channel: string, cb: EventCallback): void;
+}
+
+interface SandboxApi {
+  events: SandboxEvents;
+  log(level: string, msg: string): void;
+  meta: { info: Record<string, unknown> };
+  [member: string]: unknown;
+}
+
+let seq = 0;
+const pendingApi = new Map<number, { resolve: (value: unknown) => void; reject: (reason: unknown) => void }>(); // seq -> { resolve, reject }
+const eventCbs = new Map<string, Set<EventCallback>>(); // channel -> Set<cb>
+let mainModule: Record<string, unknown> | null = null;
+let hooks: Record<string, unknown> | null = null;
+
+function post(msg: Record<string, unknown>): void {
   globalThis.postMessage(msg);
 }
 
-function makeApiShim(): any {
-  const api: any = {};
+/** `err.message || err` for a caught value without assuming an Error instance. */
+function messageOf(err: unknown): string {
+  return String((err && (err as { message?: unknown }).message) || err);
+}
+
+function makeApiShim(): SandboxApi {
+  const api: Record<string, unknown> = {};
   for (const [ns, methods] of Object.entries(API_METHODS)) {
-    api[ns] = {};
+    const namespace: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
     for (const method of methods) {
-      api[ns][method] = (...args: any[]) => new Promise((resolve, reject) => {
+      namespace[method] = (...args: unknown[]) => new Promise((resolve, reject) => {
         const id = ++seq;
         pendingApi.set(id, { resolve, reject });
         post({ type: 'apiCall', seq: id, method: `${ns}.${method}`, args });
       });
     }
+    api[ns] = namespace;
   }
   // events are handled locally (callbacks cannot cross the postMessage
   // boundary); the host forwards { type: 'event' } messages after gating the
   // subscription permission (events:on/off require player:read).
   api.events = {
-    on(channel: string, cb: any) {
+    on(channel: string, cb: unknown) {
       if (typeof cb !== 'function') return;
       if (!eventCbs.has(channel)) eventCbs.set(channel, new Set());
       const set = eventCbs.get(channel)!;
-      set.add(cb);
+      set.add(cb as EventCallback);
       if (set.size === 1) post({ type: 'eventsOn', channel });
     },
-    off(channel: string, cb: any) {
+    off(channel: string, cb: unknown) {
       const set = eventCbs.get(channel);
       if (!set) return;
-      set.delete(cb);
+      set.delete(cb as EventCallback);
       if (set.size === 0) {
         eventCbs.delete(channel);
         post({ type: 'eventsOff', channel });
@@ -95,68 +116,78 @@ function makeApiShim(): any {
   };
   api.log = (level: string, msg: string) => post({ type: 'log', level, msg });
   api.meta = { info: { id: config.meta.id, name: config.meta.name, version: config.meta.version } };
-  return api;
+  return api as SandboxApi;
 }
 
 function handleActivate(pluginId: string): void {
   (async () => {
-    const mod = await import(config.entry);
-    mainModule = mod;
+    const mod: unknown = await import(config.entry);
+    mainModule = mod as Record<string, unknown>;
     if (typeof mainModule.activate !== 'function') {
       throw new Error('activate failed: plugin does not export activate(api)');
     }
-    const result = await mainModule.activate(makeApiShim());
+    const activate = mainModule.activate as (this: unknown, api: SandboxApi) => unknown;
+    const result = await activate.call(mainModule, makeApiShim());
     if (!result || typeof result !== 'object') {
       throw new Error('activate failed: activate(api) must return a hooks object');
     }
-    hooks = {};
-    const names = [];
+    const collected: Record<string, unknown> = {};
+    const names: string[] = [];
+    const resultRecord = result as Record<string, unknown>;
     for (const name of HOOK_NAMES) {
-      if (typeof result[name] === 'function') {
-        hooks[name] = result[name];
+      if (typeof resultRecord[name] === 'function') {
+        collected[name] = resultRecord[name];
         names.push(name);
       }
     }
+    hooks = collected;
     post({ type: 'activated', hooks: names, pluginId });
   })().catch((err) => {
-    post({ type: 'activateError', error: String((err && err.message) || err) });
+    post({ type: 'activateError', error: messageOf(err) });
   });
 }
 
-(globalThis as any).onmessage = (e: any) => {
-  const msg = e && e.data;
-  if (!msg || typeof msg !== 'object') return;
-  switch (msg.type) {
+(globalThis as unknown as { onmessage: ((event: { data?: unknown }) => void) | null }).onmessage = (event) => {
+  const rawMsg = event && event.data;
+  if (!rawMsg || typeof rawMsg !== 'object') return;
+  const msg = rawMsg as Record<string, unknown>;
+  switch (msg.type as string | undefined) {
     case 'activate':
-      handleActivate(msg.pluginId);
+      handleActivate(msg.pluginId as string);
       break;
     case 'invokeHook': {
-      const { hook, seq: hookSeq, payload } = msg;
+      const hook = msg.hook as string;
+      const hookSeq = msg.seq as number;
+      const payload = msg.payload;
       const fn = hooks && hooks[hook];
       if (typeof fn !== 'function') {
         post({ type: 'hookResult', seq: hookSeq, error: `hook missing: ${hook}` });
         return;
       }
       Promise.resolve()
-        .then(() => fn(payload))
+        .then(() => (fn as (hookPayload: unknown) => unknown)(payload))
         .then((result) => post({ type: 'hookResult', seq: hookSeq, result: result === undefined ? null : result }))
-        .catch((err) => post({ type: 'hookResult', seq: hookSeq, error: String((err && err.message) || err) }));
+        .catch((err) => post({ type: 'hookResult', seq: hookSeq, error: messageOf(err) }));
       break;
     }
     case 'deactivate':
-      try { if (mainModule && typeof mainModule.deactivate === 'function') mainModule.deactivate(); } catch { /* isolated */ }
+      try {
+        if (mainModule && typeof mainModule.deactivate === 'function') {
+          (mainModule.deactivate as (this: unknown) => unknown).call(mainModule);
+        }
+      } catch { /* isolated */ }
       post({ type: 'deactivated' });
       break;
     case 'apiResult': {
-      const p = pendingApi.get(msg.seq);
+      const p = pendingApi.get(msg.seq as number);
       if (!p) return;
-      pendingApi.delete(msg.seq);
-      if (msg.error) p.reject(new Error(msg.error));
+      pendingApi.delete(msg.seq as number);
+      if (msg.error) p.reject(new Error(msg.error as string));
       else p.resolve(msg.result);
       break;
     }
     case 'event': {
-      const set = eventCbs.get(msg.channel);
+      const set = eventCbs.get(msg.channel as string);
       if (!set) return;
       for (const cb of [...set]) {
         try { cb(msg.payload); } catch { /* plugin listener error is isolated */ }

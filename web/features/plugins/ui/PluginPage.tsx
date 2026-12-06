@@ -10,7 +10,129 @@ import { useOverlayGuard } from '@/ui/overlay-stack';
 import { backfillMissing, isBackfillRunning, needsMetadataFill } from '@/features/library/backfill';
 import * as client from '@/core/client';
 import { KEYS, readPluginSetting, writePluginSetting } from '@/core/settings';
+import type { Track } from '@web/contract/models';
+import type { MetaTrack } from '@/features/metadata/metaPersistence';
+import type { MetadataRegistry } from '@/plugins/metadataRegistry';
 
+// ── Plugin runtime contract ─────────────────────────────────────────────────
+// The registry/metadata-registry modules are still JS-shaped (their migration
+// is tracked separately), so the page declares the slice of their public
+// surface it consumes. Keeping the structural type here means the page stays
+// checkable without depending on the runtime module's internal shapes.
+
+export type PluginStatus = 'disabled' | 'enabled' | 'active' | 'incompatible' | 'error';
+
+export interface PluginProvides {
+  lyrics?: boolean;
+  cover?: boolean;
+  metadata?: boolean;
+  stats?: boolean;
+}
+
+export interface PluginSettingOption {
+  label?: string;
+  value?: string;
+}
+
+export interface PluginSettingDeclaration {
+  key: string;
+  type: string;
+  label?: string;
+  description?: string;
+  default?: unknown;
+  min?: number;
+  max?: number;
+  options?: Array<string | PluginSettingOption>;
+}
+
+export interface PluginManifestInfo {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  author?: string;
+  icon?: string;
+  provides?: PluginProvides;
+  permissions?: string[];
+  settings?: PluginSettingDeclaration[];
+  notice?: string;
+}
+
+export interface PluginPermissionsState {
+  enabled: boolean;
+  granted: string[];
+}
+
+/** One audit row. `at` is an ISO timestamp (string) from the registry; the log
+ *  detail is whatever the operation passed, so it can be a number (track id). */
+export interface PluginAuditEntry {
+  at: string | number;
+  op: string;
+  detail?: string | number;
+  ok: boolean;
+}
+
+export interface PluginRecord {
+  id: string;
+  status: PluginStatus;
+  manifest: PluginManifestInfo;
+  perms: PluginPermissionsState;
+  lastError?: string;
+  builtin?: boolean;
+  /** Extra registry fields (activation callbacks, hooks, ...) are forwarded
+   *  through the page untouched. */
+  [field: string]: unknown;
+}
+
+export interface PluginRegistry {
+  refresh(): Promise<void>;
+  getPlugins(): PluginRecord[];
+  enable(id: string, grants: string[]): Promise<void>;
+  disable(id: string): Promise<void>;
+  getAuditLog(pluginId: string): PluginAuditEntry[];
+  emit(channel: string, payload: unknown): void;
+  subscribe(channel: string, callback: (payload: unknown) => void): void;
+}
+
+/** The metadata registry surface the plugin page and the shell consume. The
+ *  runtime module owns the shape; keeping the alias means the page cannot drift
+ *  from it. */
+export type PluginMetaRegistry = MetadataRegistry;
+
+/** A backfill track is a full library row that also carries the structural
+ *  metadata subset the provider hooks accept. */
+type BackfillTrack = Track & MetaTrack;
+
+export interface PluginRuntime {
+  registry: PluginRegistry;
+  meta: PluginMetaRegistry;
+}
+
+export interface PluginPageProps {
+  registry: PluginRegistry;
+  meta: PluginMetaRegistry | null;
+  tracks?: Track[];
+}
+
+type BackfillKind = 'lyrics' | 'cover' | 'metadata';
+
+interface BackfillProgress {
+  key: string;
+  done: number;
+  total: number;
+  ok: number;
+  fail: number;
+  noMatch: number;
+}
+
+/** Detail-panel settings store: plugin settings are namespaced per plugin id,
+ *  while the three backend selects live at the top level (legacy shape). */
+interface PluginSettingsValues {
+  lyricsBackend?: string;
+  coverBackend?: string;
+  metadataBackend?: string;
+  [scope: string]: unknown;
+}
 
 const PERM_DESC: Record<string, string> = {
   http: 'Make network requests (GET) — HTTPS only; loopback and LAN addresses are blocked',
@@ -26,10 +148,41 @@ const PERM_DESC: Record<string, string> = {
   'stats:read': 'Query listening history, tracks and playlists',
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Read one declared setting value (falling back exactly like the old
+ *  `values[plugin]?.[key] ?? default` expression). */
+function settingValue(
+  values: PluginSettingsValues,
+  pluginId: string,
+  key: string,
+  fallback: unknown,
+): unknown {
+  const scoped = values[pluginId];
+  const stored = isRecord(scoped) ? scoped[key] : undefined;
+  return stored ?? fallback;
+}
+
+function settingText(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return undefined;
+}
+
+function storedText(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : value == null ? undefined : String(value);
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 // Icon string is only ever injected as HTML through the SVG sanitizer —
 // never raw. Error/incompatible plugins keep their raw (unvalidated)
 // manifest, so this second gate matters even though the registry sanitizes.
-function renderableIcon(icon: any) {
+function renderableIcon(icon: unknown): { svg: string | null; img: string | null } {
   if (typeof icon !== 'string' || !icon) return { svg: null, img: null };
   if (icon.includes('<')) return { svg: sanitizeSvgIcon(icon), img: null };
   return { svg: null, img: null };
@@ -39,18 +192,18 @@ function permDesc(perm: string): string {
   return PERM_DESC[perm] || 'Access requested by this plugin';
 }
 
-export default function PluginPage({ registry, meta, tracks }: any) {
-  const [plugins, setPlugins] = useState<any[]>([]);
+export default function PluginPage({ registry, meta, tracks }: PluginPageProps) {
+  const [plugins, setPlugins] = useState<PluginRecord[]>([]);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [pendingPlugin, setPendingPlugin] = useState<any | null>(null); // 权限弹窗对象 { id, manifest }
-  const [refetchConfirm, setRefetchConfirm] = useState<any | null>(null); // { p, kind } 强制重新获取确认
+  const [pendingPlugin, setPendingPlugin] = useState<PluginRecord | null>(null); // 权限弹窗对象 { id, manifest }
+  const [refetchConfirm, setRefetchConfirm] = useState<{ p: PluginRecord; kind: BackfillKind } | null>(null); // { p, kind } 强制重新获取确认
   const [pendingGrants, setPendingGrants] = useState<string[]>([]);
   const [openDetail, setOpenDetail] = useState<string | null>(null); // 详情面板插件 id
   const [detailTab, setDetailTab] = useState<string>('settings');
-  const [settingsValues, setSettingsValues] = useState<Record<string, any>>({});
+  const [settingsValues, setSettingsValues] = useState<PluginSettingsValues>({});
   const [diagnosticsPath, setDiagnosticsPath] = useState<string>('');
   const [autoFetch, setAutoFetch] = useState<Record<string, boolean>>({}); // { [pluginId]: boolean }
-  const [backfillProgress, setBackfillProgress] = useState<any | null>(null); // { pluginId, done, total, ok, fail, noMatch }
+  const [backfillProgress, setBackfillProgress] = useState<BackfillProgress | null>(null); // { pluginId, done, total, ok, fail, noMatch }
   const [seen, setSeen] = useState<Record<string, boolean>>({}); // { [pluginId]: true } — user opened the detail
   const [seenLoaded, setSeenLoaded] = useState<boolean>(false);
   const consentDialogRef = useRef<HTMLDivElement | null>(null);
@@ -77,34 +230,38 @@ export default function PluginPage({ registry, meta, tracks }: any) {
     client.settings.set(`plugin.${pluginId}.autoFetch`, val ? '1' : '0').catch(() => {});
   };
 
-  const handleBackfill = async (p: any, kind: string, force = false): Promise<void> => {
+  const handleBackfill = async (p: PluginRecord, kind: BackfillKind, force = false): Promise<void> => {
     if (isBackfillRunning() || !meta) return;
+    const metadata = meta;
     // Progress is keyed per plugin+kind so a plugin with several
     // capabilities (e.g. musicbrainz: cover + metadata) keeps each
     // row's progress isolated from the others.
     const key = `${p.id}:${kind}`;
     setBackfillProgress({ key, done: 0, total: tracks?.length || 0, ok: 0, fail: 0, noMatch: 0 });
+    // Library rows are a superset of the structural track shape the provider
+    // hooks accept, so the backfill can hand the same rows through.
+    const backfillTracks = (tracks ?? []) as BackfillTrack[];
     await backfillMissing({
-      tracks,
+      tracks: backfillTracks,
       kind,
       force,
-      fetchForTrack: (t: any) => (
-        kind === 'lyrics' ? meta.fetchLyrics(t)
-          : kind === 'cover' ? meta.fetchCover(t)
-          : meta.fetchMetadata(t)
+      fetchForTrack: (t: BackfillTrack) => (
+        kind === 'lyrics' ? metadata.fetchLyrics(t)
+          : kind === 'cover' ? metadata.fetchCover(t)
+          : metadata.fetchMetadata(t)
       ),
-      missingCheck: async (t: any) => {
+      missingCheck: async (t: BackfillTrack) => {
         if (kind === 'lyrics') {
-          const lrc: any = await client.lyrics.get(t.id).catch(() => null);
-          return !lrc || !lrc.content;
+          const lrc = await client.lyrics.get(t.id).catch(() => null);
+          return !isRecord(lrc) || !lrc['content'];
         }
         if (kind === 'cover') {
-          return !t.cover_path
-            || !(await client.lyrics.getCover(t.cover_path).catch(() => null));
+          if (!t.cover_path) return true;
+          return !(await client.lyrics.getCover(t.cover_path).catch(() => null));
         }
         return needsMetadataFill(t);
       },
-      onProgress: (prog: any) => setBackfillProgress({ key, ...prog }),
+      onProgress: (prog) => setBackfillProgress({ key, ...prog }),
     });
     setBackfillProgress(null);
   };
@@ -115,28 +272,29 @@ export default function PluginPage({ registry, meta, tracks }: any) {
   // intact and legacy bare-string rows still decode.
   useEffect(() => {
     if (!openDetail) return;
-    const p = plugins.find((x: any) => x.id === openDetail);
-    if (!p || !Array.isArray(p.manifest.settings)) return;
+    const p = plugins.find((x) => x.id === openDetail);
+    const declarations = p?.manifest.settings;
+    if (!p || !Array.isArray(declarations)) return;
     let cancelled = false;
     (async () => {
-      const entries = await Promise.all(p.manifest.settings.map(async (s: any) => (
+      const entries = await Promise.all(declarations.map(async (s): Promise<[string, unknown]> => (
         [s.key, await readPluginSetting(p.id, s.key, s.default)]
       )));
       if (cancelled) return;
-      setSettingsValues((v: any) => ({ ...v, [p.id]: Object.fromEntries(entries) }));
+      setSettingsValues((v) => ({ ...v, [p.id]: Object.fromEntries(entries) }));
     })();
     return () => { cancelled = true; };
   }, [openDetail, plugins]);
 
   useEffect(() => {
     if (openDetail !== 'diagnostics-log') return;
-    client.diagnostics.path().then((v: any) => setDiagnosticsPath(String(v ?? ''))).catch(() => {});
+    client.diagnostics.path().then((v) => setDiagnosticsPath(String(v ?? ''))).catch(() => {});
   }, [openDetail]);
 
   // NEW badge/banner: never enabled AND not viewed yet. seenLoaded gates the
   // derivation so a remount doesn't flash the banner before settings load.
   // isNeverEnabled is the same predicate the enable/consent flow uses.
-  const isNew = (p: any): boolean => isNeverEnabled(p) && seenLoaded && !seen[p.id];
+  const isNew = (p: PluginRecord): boolean => isNeverEnabled(p) && seenLoaded && !seen[p.id];
 
   // Persisted per plugin (plugin_seen_<id>): opening the detail marks it seen,
   // otherwise the banner reappears on every page switch (settings are the
@@ -147,7 +305,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
     client.settings.set(`plugin_seen_${id}`, '1').catch(() => {});
   }
 
-  function openPlugin(id: any) {
+  function openPlugin(id: string) {
     setOpenDetail(id);
     setDetailTab('settings');
     markSeen(id);
@@ -157,7 +315,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
     let cancelled = false;
     setSeenLoaded(false);
     (async () => {
-      const entries = await Promise.all(plugins.map(async (p) => {
+      const entries = await Promise.all(plugins.map(async (p): Promise<[string, boolean]> => {
         try {
           return [p.id, (await client.settings.get(`plugin_seen_${p.id}`)) === '1'];
         } catch { return [p.id, false]; }
@@ -169,8 +327,11 @@ export default function PluginPage({ registry, meta, tracks }: any) {
     return () => { cancelled = true; };
   }, [plugins]);
 
-  function handleSettingChange(p: any, s: any, value: any) {
-    setSettingsValues((v) => ({ ...v, [p.id]: { ...(v[p.id] || {}), [s.key]: value } }));
+  function handleSettingChange(p: PluginRecord, s: PluginSettingDeclaration, value: unknown) {
+    setSettingsValues((v) => {
+      const scoped = v[p.id];
+      return { ...v, [p.id]: { ...(isRecord(scoped) ? scoped : {}), [s.key]: value } };
+    });
     // One codec for the write too: types survive sqlite and plugins read the
     // original value, not a JSON string (the P1-4 mismatch).
     writePluginSetting(p.id, s.key, value).catch(() => {});
@@ -203,7 +364,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
       if (id === 'diagnostics-log') await client.diagnostics.enable(false);
       await refresh();
     },
-    requestConsent: (plugin: any, grants: string[]) => {
+    requestConsent: (plugin: PluginRecord, grants: string[]) => {
       setPendingPlugin(plugin);
       setPendingGrants(grants);
     },
@@ -224,9 +385,9 @@ export default function PluginPage({ registry, meta, tracks }: any) {
         if (cancelled) return;
         setSettingsValues((s) => ({
           ...s,
-          lyricsBackend: lyrics || s.lyricsBackend,
-          coverBackend: cover || s.coverBackend,
-          metadataBackend: metadata || s.metadataBackend,
+          lyricsBackend: storedText(lyrics) || s.lyricsBackend,
+          coverBackend: storedText(cover) || s.coverBackend,
+          metadataBackend: storedText(metadata) || s.metadataBackend,
         }));
       } catch {
         // 读取失败则保持默认值
@@ -235,32 +396,33 @@ export default function PluginPage({ registry, meta, tracks }: any) {
     return () => { cancelled = true; };
   }, []);
 
-  async function handleToggle(p: any, enabled: any) {
+  async function handleToggle(p: PluginRecord, enabled: boolean) {
     try {
       await flow.toggleEnabled(p, enabled);
-    } catch (err: any) {
-      console.warn(`[plugins] toggle ${p.id}:`, err.message || err);
+    } catch (err: unknown) {
+      console.warn(`[plugins] toggle ${p.id}:`, errorText(err));
     }
   }
 
   async function confirmEnable() {
+    if (!pendingPlugin) return;
     try {
       await flow.confirmConsent(pendingPlugin, pendingGrants);
       setOpenDetail(pendingPlugin.id); setDetailTab('settings');
       setPendingPlugin(null);
-    } catch (err: any) {
-      console.warn(`[plugins] enable ${pendingPlugin?.id}:`, err.message || err);
+    } catch (err: unknown) {
+      console.warn(`[plugins] enable ${pendingPlugin?.id}:`, errorText(err));
     }
   }
 
   // Permission-tab checkbox. The flow decides whether this is a live grant
   // update (plugin on) or an enable/consent action (plugin off) — a disabled
   // plugin's checkbox must never call registry.enable directly.
-  async function updateGrants(p: any, perm: any, on: any) {
+  async function updateGrants(p: PluginRecord, perm: string, on: boolean) {
     try {
       await flow.toggleGrant(p, perm, on);
-    } catch (err: any) {
-      console.warn(`[plugins] grants ${p.id}:`, err.message || err);
+    } catch (err: unknown) {
+      console.warn(`[plugins] grants ${p.id}:`, errorText(err));
     }
   }
 
@@ -269,7 +431,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
   // (other than grouping broken plugins) and the NEW flag, both of which change
   // while the user is flipping a switch. The NEW badge/banner still surfaces
   // unseen plugins; only the row position stays put.
-  const sorted = orderPlugins(plugins);
+  const sorted: PluginRecord[] = orderPlugins(plugins);
   return (
     <div className="plugins-page">
       <div className="page-header">
@@ -280,7 +442,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
         {noticePlugins.length > 0 && (
           <div className="plugins-notice">
             <span>{noticePlugins.length} new plugin{noticePlugins.length > 1 ? 's' : ''} found</span>
-            <Button variant="secondary" onClick={() => openPlugin(noticePlugins[0].id)}>View</Button>
+            <Button variant="secondary" onClick={() => openPlugin(noticePlugins[0]!.id)}>View</Button>
             <button
               className="plugins-notice-dismiss"
               onClick={() => {
@@ -340,7 +502,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
             <h3 className="confirm-title">Enable “{pendingPlugin.manifest.name}”?</h3>
             <p className="confirm-message">{pendingPlugin.id} v{pendingPlugin.manifest.version} requests the following permissions — read-only grants are pre-checked by default (http is off by default: it can reach external services)</p>
             <div className="perm-list">
-              {(pendingPlugin.manifest.permissions || []).map((perm: any) => (
+              {(pendingPlugin.manifest.permissions || []).map((perm) => (
                 <label key={perm} className="perm-item">
                   <input
                     type="checkbox"
@@ -380,11 +542,11 @@ export default function PluginPage({ registry, meta, tracks }: any) {
       )}
 
       {openDetail && (() => {
-        const p = plugins.find((x: any) => x.id === openDetail);
+        const p = plugins.find((x) => x.id === openDetail);
         if (!p) return null;
         // Auto-fetch drives whatever capabilities the plugin provides,
         // so the label lists them all ("covers & metadata" for musicbrainz).
-        const autoCapabilities = ['lyrics', 'cover', 'metadata'].filter((k) => p.manifest.provides?.[k]);
+        const autoCapabilities = (['lyrics', 'cover', 'metadata'] as BackfillKind[]).filter((k) => p.manifest.provides?.[k]);
         const autoLabel = `Auto-fetch ${autoCapabilities.map((k) => ({ lyrics: 'lyrics', cover: 'covers', metadata: 'metadata' })[k]).join(' & ')} when missing`;
         return (
           <div className="plugin-detail">
@@ -410,7 +572,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
                         label="Auto-fetch"
                       />
                     </div>
-                    {['lyrics', 'cover', 'metadata'].filter((k) => p.manifest.provides?.[k]).map((kind) => (
+                    {(['lyrics', 'cover', 'metadata'] as BackfillKind[]).filter((k) => p.manifest.provides?.[k]).map((kind) => (
                       <div className="playback-row" key={kind}>
                         <div className="playback-label-group">
                           <span className="playback-label">
@@ -427,7 +589,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
                         <div className="backfill-actions">
                           <Button
                             variant="secondary"
-                            disabled={isBackfillRunning() || (backfillProgress && backfillProgress.key === `${p.id}:${kind}`)}
+                            disabled={isBackfillRunning() || (backfillProgress !== null && backfillProgress.key === `${p.id}:${kind}`)}
                             onClick={() => handleBackfill(p, kind, false)}
                           >
                             {backfillProgress && backfillProgress.key === `${p.id}:${kind}`
@@ -436,7 +598,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
                           </Button>
                           <Button
                             variant="secondary"
-                            disabled={isBackfillRunning() || (backfillProgress && backfillProgress.key === `${p.id}:${kind}`)}
+                            disabled={isBackfillRunning() || (backfillProgress !== null && backfillProgress.key === `${p.id}:${kind}`)}
                             onClick={() => setRefetchConfirm({ p, kind })}
                           >
                             Refetch All
@@ -485,51 +647,55 @@ export default function PluginPage({ registry, meta, tracks }: any) {
                     </select>
                   </div>
                 )}
-                {(p.manifest.settings || []).map((s: any) => (
-                  <div className="playback-row" key={s.key}>
-                    <div className="playback-label-group">
-                      <span className="playback-label">{s.label || s.key}</span>
-                      {s.description && <span className="playback-hint">{s.description}</span>}
+                {(p.manifest.settings || []).map((s) => {
+                  const current = settingValue(settingsValues, p.id, s.key, s.default);
+                  const currentText = settingText(current);
+                  return (
+                    <div className="playback-row" key={s.key}>
+                      <div className="playback-label-group">
+                        <span className="playback-label">{s.label || s.key}</span>
+                        {s.description && <span className="playback-hint">{s.description}</span>}
+                      </div>
+                      {s.type === 'boolean' && (
+                        <ToggleSwitch
+                          checked={!!current}
+                          onChange={(v) => handleSettingChange(p, s, v)}
+                          label={s.label || s.key}
+                        />
+                      )}
+                      {s.type === 'number' && (
+                        <input
+                          className="plugin-select"
+                          type="number"
+                          min={s.min}
+                          max={s.max}
+                          value={typeof current === 'number' || typeof current === 'string' ? current : undefined}
+                          onChange={(e) => handleSettingChange(p, s, e.target.value === '' ? '' : Number(e.target.value))}
+                        />
+                      )}
+                      {s.type === 'string' && (
+                        <input
+                          className="plugin-select"
+                          type="text"
+                          value={currentText ?? ''}
+                          onChange={(e) => handleSettingChange(p, s, e.target.value)}
+                        />
+                      )}
+                      {s.type === 'select' && (
+                        <select
+                          className="plugin-select"
+                          value={currentText ?? ''}
+                          onChange={(e) => handleSettingChange(p, s, e.target.value)}
+                        >
+                          {(s.options ?? []).map((o) => {
+                            const opt = typeof o === 'object' && o !== null ? o : { label: String(o), value: String(o) };
+                            return <option key={opt.value} value={opt.value}>{opt.label}</option>;
+                          })}
+                        </select>
+                      )}
                     </div>
-                    {s.type === 'boolean' && (
-                      <ToggleSwitch
-                        checked={!!(settingsValues[p.id]?.[s.key] ?? s.default)}
-                        onChange={(v) => handleSettingChange(p, s, v)}
-                        label={s.label || s.key}
-                      />
-                    )}
-                    {s.type === 'number' && (
-                      <input
-                        className="plugin-select"
-                        type="number"
-                        min={s.min}
-                        max={s.max}
-                        value={settingsValues[p.id]?.[s.key] ?? s.default}
-                        onChange={(e) => handleSettingChange(p, s, e.target.value === '' ? '' : Number(e.target.value))}
-                      />
-                    )}
-                    {s.type === 'string' && (
-                      <input
-                        className="plugin-select"
-                        type="text"
-                        value={settingsValues[p.id]?.[s.key] ?? s.default}
-                        onChange={(e: any) => handleSettingChange(p, s, e.target.value)}
-                      />
-                    )}
-                    {s.type === 'select' && (
-                      <select
-                        className="plugin-select"
-                        value={settingsValues[p.id]?.[s.key] ?? s.default}
-                        onChange={(e: any) => handleSettingChange(p, s, e.target.value)}
-                      >
-                        {s.options.map((o: any) => {
-                          const opt = typeof o === 'object' && o !== null ? o : { label: String(o), value: String(o) };
-                          return <option key={opt.value} value={opt.value}>{opt.label}</option>;
-                        })}
-                      </select>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
                 {p.manifest.provides?.stats && (
                   <div className="playback-row">
                     <div className="playback-label-group">
@@ -561,7 +727,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
             )}
             {detailTab === 'permissions' && (
               <div className="plugin-detail-body perm-list">
-                {(p.manifest.permissions || []).map((perm: any) => (
+                {(p.manifest.permissions || []).map((perm) => (
                   <label key={perm} className="perm-item">
                     <input type="checkbox" checked={p.perms.granted.includes(perm)} onChange={(e) => updateGrants(p, perm, e.target.checked)} />
                     <span className="perm-name">{perm}</span>
@@ -574,7 +740,7 @@ export default function PluginPage({ registry, meta, tracks }: any) {
               <div className="plugin-detail-body">
                 <div className="audit-log">
                   {registry.getAuditLog(p.id).length === 0 && <p className="plugin-empty">No operations recorded yet.</p>}
-                  {registry.getAuditLog(p.id).map((e: any, i: number) => (
+                  {registry.getAuditLog(p.id).map((e, i) => (
                     <div key={i} className={`audit-line${e.ok ? ' audit-line--ok' : ' audit-line--err'}`}>
                       <span className="audit-time">{new Date(e.at).toLocaleTimeString()}</span> {e.op} {e.detail}
                     </div>

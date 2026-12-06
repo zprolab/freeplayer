@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { needsMetadataFill } from '@/features/library/backfill';
 import * as client from '@/core/client';
 import { invalidateCachedCover } from '@/features/lyrics/coverCache';
+import type { MetaFetchResult, MetaTrack } from '@/features/metadata/metaPersistence';
 
 // One fetch attempt per track per app session; failures stay quiet.
 // meta = { fetchLyrics, fetchCover, fetchMetadata, getBackend } from the
@@ -22,10 +23,40 @@ function autoSettingOn(value: unknown): boolean {
   return s === '1' || s === '1.0' || s === 'true' || s === 'yes' || s === 'on';
 }
 
+/** `err.message || err` for the console warning, without assuming an Error. */
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return '';
+}
+
+/** `true` when the stored lyrics reply carries non-empty content. */
+function hasLyricsContent(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  return Boolean((value as { content?: unknown }).content);
+}
+
+/** The slice of the plugin metadata registry auto-fetch drives. */
+export interface AutoMetaRegistry {
+  getBackend: (kind: 'lyrics' | 'cover' | 'metadata') => Promise<string | null | undefined>;
+  fetchLyrics: (track: MetaTrack) => Promise<MetaFetchResult>;
+  fetchCover: (track: MetaTrack) => Promise<MetaFetchResult>;
+  fetchMetadata: (track: MetaTrack) => Promise<MetaFetchResult>;
+}
+
+/** The shell action shape auto-fetch dispatches (SET_TRACK_FIELDS). */
+export interface AutoMetaDispatchAction {
+  type: string;
+  payload?: unknown;
+}
+
 export function useAutoMeta(
-  currentTrack: any,
-  meta: any,
-  dispatch: (action: { type: string; payload?: any }) => void,
+  currentTrack: MetaTrack | null | undefined,
+  meta: AutoMetaRegistry | null | undefined,
+  dispatch: (action: AutoMetaDispatchAction) => void,
 ): void {
   const attempted = useRef<Set<number>>(new Set());
   const [auto, setAuto] = useState<{ lyrics: boolean; cover: boolean; metadata: boolean }>({
@@ -38,13 +69,14 @@ export function useAutoMeta(
   // (meta) appears so toggling a switch in the Plugins page takes effect on
   // the current track without a track change.
   useEffect(() => {
+    const registry = meta;
+    if (!registry) return;
     let cancelled = false;
-    (async () => {
-      if (!meta) return;
+    void (async () => {
       const [lyricsBackend, coverBackend, metadataBackend] = await Promise.all([
-        meta.getBackend('lyrics'),
-        meta.getBackend('cover'),
-        meta.getBackend('metadata'),
+        registry.getBackend('lyrics'),
+        registry.getBackend('cover'),
+        registry.getBackend('metadata'),
       ]);
       const [lyricsOn, coverOn, metadataOn] = await Promise.all([
         lyricsBackend
@@ -63,27 +95,29 @@ export function useAutoMeta(
   }, [meta]);
 
   useEffect(() => {
-    if (!meta) return;
+    const registry = meta;
+    if (!registry) return;
     if (!currentTrack?.id) return;
     if (!auto.lyrics && !auto.cover && !auto.metadata) return;
     if (attempted.current.has(currentTrack.id)) return;
     attempted.current.add(currentTrack.id);
 
     const track = currentTrack;
-    (async () => {
+    const trackId = currentTrack.id;
+    void (async () => {
       try {
         let coverPath = track.cover_path;
         let coverSaved = false;
         let lyricsSaved = false;
         let metaSaved = false;
-        let updated: any = null;
+        let updated: Record<string, unknown> | null = null;
         if (auto.cover) {
           // cover_path set but file deleted (getCover -> null) still counts
           // as missing, per the "only fetch when missing" rule.
           const coverMissing = !track.cover_path
             || !(await client.lyrics.getCover(track.cover_path).catch(() => null));
           if (coverMissing) {
-            const { saved, coverPath: newCoverPath } = await meta.fetchCover(track);
+            const { saved, coverPath: newCoverPath } = await registry.fetchCover(track);
             if (saved && newCoverPath) {
               invalidateCachedCover(track.cover_path);
               invalidateCachedCover(newCoverPath);
@@ -93,9 +127,9 @@ export function useAutoMeta(
           }
         }
         if (auto.lyrics) {
-          const lrc: any = await client.lyrics.get(track.id);
-          if (!lrc || !lrc.content) {
-            const { saved } = await meta.fetchLyrics(track);
+          const lrc = await client.lyrics.get(trackId);
+          if (!hasLyricsContent(lrc)) {
+            const { saved } = await registry.fetchLyrics(track);
             if (saved) lyricsSaved = true;
           }
         }
@@ -103,7 +137,7 @@ export function useAutoMeta(
           // Shared with the batch backfill (PluginPage) so both judge
           // "missing metadata" identically.
           if (needsMetadataFill(track)) {
-            const { saved, updated: fetched } = await meta.fetchMetadata(track);
+            const { saved, updated: fetched } = await registry.fetchMetadata(track);
             // Held in `updated` and merged into `fields` below, which is what
             // the dispatch actually carries.
             if (saved && fetched) {
@@ -117,20 +151,20 @@ export function useAutoMeta(
         // has no re-render to trigger the refetch and the old art stays.
         const changed = coverSaved || coverPath !== track.cover_path || lyricsSaved || metaSaved;
         if (changed) {
-          const fields: Record<string, any> = {};
+          const fields: Record<string, unknown> = {};
           if (coverSaved || coverPath !== track.cover_path) {
-            fields.cover_path = coverPath;
-            if (coverSaved) fields.cover_source = 'plugin';
+            fields['cover_path'] = coverPath;
+            if (coverSaved) fields['cover_source'] = 'plugin';
           }
           if (updated) Object.assign(fields, updated);
           // Id-matched patch (SET_TRACK_FIELDS): refreshes the current track
           // AND the lists (tracks/queue/playlistTracks), so a cover or
           // metadata fetch that finishes after the user switched tracks is
           // never lost — the DB row is updated, the UI must follow.
-          dispatch({ type: 'SET_TRACK_FIELDS', payload: { id: track.id, fields } });
+          dispatch({ type: 'SET_TRACK_FIELDS', payload: { id: trackId, fields } });
         }
-      } catch (err: any) {
-        console.warn('Auto meta fetch failed:', err.message || err);
+      } catch (err) {
+        console.warn('Auto meta fetch failed:', messageOf(err) || err);
       }
     })();
   }, [currentTrack, meta, auto, dispatch]);

@@ -5,8 +5,13 @@ export interface PlaylistMenuPlaylist {
   name: string;
 }
 
+/** The only track field the submenu needs: the row id to add. */
+export interface PlaylistMenuTrack {
+  id: number;
+}
+
 export interface PlaylistMenuProps {
-  track: any;
+  track: PlaylistMenuTrack;
   playlists?: PlaylistMenuPlaylist[];
   onAdd: (playlistId: number, trackId: number) => void;
   onCreateNew: () => void;

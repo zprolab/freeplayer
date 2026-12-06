@@ -8,12 +8,17 @@
 const PROBLEM_BUCKET: Record<string, number> = { incompatible: 0, error: 1 };
 const NORMAL_BUCKET = 2;
 
-function bucket(plugin: any): number {
-  return PROBLEM_BUCKET[plugin?.status] ?? NORMAL_BUCKET;
+export interface PluginOrderItem {
+  id: number | string;
+  status?: string;
+}
+
+function bucket(plugin: PluginOrderItem): number {
+  return PROBLEM_BUCKET[plugin?.status ?? ''] ?? NORMAL_BUCKET;
 }
 
 /** Sort a copy; never mutates the registry's array. */
-export function orderPlugins(plugins: any[]): any[] {
+export function orderPlugins<T extends PluginOrderItem>(plugins: readonly T[]): T[] {
   return [...plugins].sort((a, b) => (
     bucket(a) - bucket(b) || String(a.id).localeCompare(String(b.id))
   ));

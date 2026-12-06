@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 // `any` budget for the TypeScript web app.
 //
-// The migration left hundreds of explicit `any`s in the legacy-shaped UI code
-// (callbacks and bridge payloads that were ported as-is). They are debt, not a
-// licence: this gate freezes the current count so it can only shrink. Every
-// new `any` fails CI, and lowering the number below LIMIT should be paired
-// with lowering LIMIT in the same commit.
+// The web layer is `any`-free. This gate keeps it that way: any explicit
+// `any` (`: any`, `<any>`, `as any`, `any[]`) fails CI. If a genuine dynamic
+// boundary needs it, use `unknown` plus a guard instead.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-const LIMIT = 516;
+const LIMIT = 0;
 const ROOT = new URL('../web', import.meta.url).pathname;
 
 function walk(dir) {

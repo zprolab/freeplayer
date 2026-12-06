@@ -9,6 +9,22 @@ const STEP_LABELS: Record<string, string> = {
   welcome: 'Welcome', license: 'License', privacy: 'Privacy', library: 'Library',
 };
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** `err.message || fallback` without assuming the rejection is an Error. */
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return '';
+}
+
 export default function OnboardingPage({ onDone }: { onDone?: () => void }) {
   const [step, setStep] = useState<OnboardingStep>('welcome');
   const [licenseAgreed, setLicenseAgreed] = useState<boolean>(false);
@@ -27,10 +43,13 @@ export default function OnboardingPage({ onDone }: { onDone?: () => void }) {
     setChoosing(true);
     setError('');
     try {
-      const res: any = await client.library.selectDirectory();
-      if (res && !res.canceled && res.libraryDir) setLibraryPath(res.libraryDir);
-    } catch (err: any) {
-      setError(err.message || 'Failed to select directory');
+      // Native replies { canceled, path, libraryDir }; only libraryDir matters.
+      const res = asRecord(await client.library.selectDirectory());
+      if (res && !res['canceled'] && typeof res['libraryDir'] === 'string') {
+        setLibraryPath(res['libraryDir']);
+      }
+    } catch (err) {
+      setError(messageOf(err) || 'Failed to select directory');
     } finally {
       setChoosing(false);
     }

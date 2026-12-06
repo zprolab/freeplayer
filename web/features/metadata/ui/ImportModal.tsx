@@ -4,45 +4,98 @@ import * as client from '@/core/client';
 import {
   chunkFiles,
   mergeImportResults,
+  type ImportFailure,
+  type ImportResult,
 } from '@/features/metadata/importBatching';
+
+/**
+ * What the shell needs to hear back from the wizard. The shell's handler also
+ * receives the native import counters (it refreshes loudness coverage after an
+ * import), so the type stays open to extra fields instead of pretending the
+ * callback only ever carries the cancellation flag.
+ */
+export interface ImportCompletion {
+  canceled?: unknown;
+  imported?: number;
+  [key: string]: unknown;
+}
 
 export interface ImportModalProps {
   onClose: () => void;
-  onComplete: (result: any) => void;
+  // Declared as a method so the shell's existing `(result: ImportResult) =>
+  // Promise<void>` handler stays assignable (method parameters are checked
+  // bivariantly); the payload is never widened back to `any`.
+  onComplete(result: ImportCompletion): void;
   importMode?: string;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** Keep the string entries of a scanner reply (a bare array or `{ files }`). */
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+}
+
+/** `err.message || fallback` without assuming the rejection is an Error. */
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return '';
+}
+
+/** `err?.stack || err?.message || String(err)` for the diagnostics log. */
+function stackOf(error: unknown): string {
+  if (typeof error === 'object' && error !== null) {
+    const stack = (error as { stack?: unknown }).stack;
+    if (typeof stack === 'string' && stack) return stack;
+  }
+  return messageOf(error) || String(error);
 }
 
 export default function ImportModal({ onClose, onComplete, importMode }: ImportModalProps) {
   const [step, setStep] = useState<string>('select-source');
   const [sourceDir, setSourceDir] = useState<string>('');
-  const [files, setFiles] = useState<any[]>([]);
-  const [result, setResult] = useState<any>(null);
+  const [files, setFiles] = useState<string[]>([]);
+  const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string>('');
-  const [errorDetails, setErrorDetails] = useState<any[]>([]);
+  const [errorDetails, setErrorDetails] = useState<ImportFailure[]>([]);
   // Files already submitted during a batched import — drives the progress line.
   const [progress, setProgress] = useState<{ processed: number; total: number }>({ processed: 0, total: 0 });
   const startedRef = useRef<boolean>(false);
 
   const handleSelectSource = useCallback(async () => {
     try {
-      const result: any = await client.library.importDialog();
-      if (result.canceled) {
+      // Native replies { canceled, sourceDir, libraryDir }; the renderer owns no
+      // type for it, so narrow the fields this wizard actually reads.
+      const dialogReply = asRecord(await client.library.importDialog());
+      if (dialogReply['canceled']) {
         onComplete({ canceled: true });
         return;
       }
-      setSourceDir(result.sourceDir);
+      const pickedDir = typeof dialogReply['sourceDir'] === 'string' ? dialogReply['sourceDir'] : '';
+      setSourceDir(pickedDir);
       setStep('scanning');
-      const foundFiles: any = await client.library.scanDirectory(result.sourceDir);
+      const foundFiles: unknown = await client.library.scanDirectory(pickedDir);
       // Native returns { files, truncated, scannedCount } so the UI can warn on
       // truncation; older builds may return a bare array — accept both. Treating
       // the dict as an array here crashed the confirm screen (files.slice is not
       // a function) and blanked the whole app.
-      setFiles(Array.isArray(foundFiles) ? foundFiles : (foundFiles?.files ?? []));
-      client.diagnostics.log('import-ui', 'info', `Scan completed: ${JSON.stringify({ sourceDir: result.sourceDir, files: Array.isArray(foundFiles) ? foundFiles.length : foundFiles?.files?.length || 0, truncated: foundFiles?.truncated, scannedCount: foundFiles?.scannedCount })}`);
+      const foundRecord = asRecord(foundFiles);
+      setFiles(stringArray(Array.isArray(foundFiles) ? foundFiles : foundRecord['files']));
+      client.diagnostics.log('import-ui', 'info', `Scan completed: ${JSON.stringify({ sourceDir: pickedDir, files: Array.isArray(foundFiles) ? foundFiles.length : stringArray(foundRecord['files']).length, truncated: foundRecord['truncated'], scannedCount: foundRecord['scannedCount'] })}`);
       setStep('confirm');
-    } catch (err: any) {
+    } catch (err) {
       console.error('Import scan error:', err);
-      setError(err.message || 'Failed to scan directory');
+      setError(messageOf(err) || 'Failed to scan directory');
       setStep('error');
     }
   }, [onComplete]);
@@ -57,19 +110,20 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
     // as serial batches. One call at a time keeps DB writes ordered and lets the
     // wizard show how far it has got.
     const batches = chunkFiles(files);
-    const results: any[] = [];
+    const results: unknown[] = [];
     let processed = 0;
     setProgress({ processed: 0, total: files.length });
     try {
       for (let i = 0; i < batches.length; i += 1) {
-        const res: any = await client.library.importFiles({ files: batches[i] });
+        const res: unknown = await client.library.importFiles({ files: batches[i] });
         results.push(res);
         processed += batches[i]!.length;
         setProgress({ processed, total: files.length });
+        const reply = asRecord(res);
         client.diagnostics.log(
           'import-ui',
           'info',
-          `Import batch ${i + 1}/${batches.length}: ${JSON.stringify({ imported: res?.imported, errors: Array.isArray(res?.errors) ? res.errors.length : 0 })}`,
+          `Import batch ${i + 1}/${batches.length}: ${JSON.stringify({ imported: reply['imported'], errors: Array.isArray(reply['errors']) ? reply['errors'].length : 0 })}`,
         );
       }
       const merged = mergeImportResults(results);
@@ -86,14 +140,14 @@ export default function ImportModal({ onClose, onComplete, importMode }: ImportM
       } else {
         setStep('done');
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('Import error:', err);
-      client.diagnostics.log('import-ui', 'error', `Import exception: ${err?.stack || err?.message || String(err)}`);
+      client.diagnostics.log('import-ui', 'error', `Import exception: ${stackOf(err)}`);
       // Batches before the failure may already have been written; report them
       // instead of showing a bare failure that hides imported tracks.
       const merged = mergeImportResults(results);
       setResult(merged);
-      const baseMessage = err?.message || 'Import failed';
+      const baseMessage = messageOf(err) || 'Import failed';
       setError(
         merged.imported > 0
           ? `${baseMessage} (${merged.imported} of ${files.length} files imported before the failure)`

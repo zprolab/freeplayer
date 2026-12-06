@@ -25,11 +25,22 @@ export function cancelBackfill(kind: string): void {
   runningKinds.delete(kind);
 }
 
+/**
+ * The minimum a track row has to expose for the shared "is metadata missing?"
+ * judgement. Declared structurally (optional, nullable) because callers pass
+ * bridge rows, partially-known plugin payloads and full `Track` objects alike.
+ */
+export interface MetadataFillCandidate {
+  title?: string | null;
+  artist?: string | null;
+  album?: string | null;
+}
+
 // Shared missing-metadata predicate: a track needs filling when
 // title/artist/album are missing or still the placeholder "Unknown"
 // values. Used by the batch backfill (PluginPage) and the auto-fetch
 // hook (useAutoMeta) so both judge "missing" identically.
-export function needsMetadataFill(t: any): boolean {
+export function needsMetadataFill(t: MetadataFillCandidate): boolean {
   return !t.title || !t.artist || !t.album
     || t.title === 'Unknown Title' || t.artist === 'Unknown Artist';
 }
@@ -46,18 +57,21 @@ export function needsMetadataFill(t: any): boolean {
 //   track; the result reports cancelled: true.
 // Resolves with { ok, fail, noMatch, cancelled } so callers can surface
 // per-bucket results; existing callers that ignore the return keep working.
-export interface BackfillOptions {
-  tracks: any[];
+// Generic over the row type callers hand in: this module never reads a track's
+// fields itself, it only forwards the row to the caller-supplied predicates, so
+// the callbacks and the array stay in agreement without inventing a row shape.
+export interface BackfillOptions<T> {
+  tracks: readonly T[];
   kind: string;
-  fetchForTrack: (track: any) => Promise<{ saved?: boolean } | null | undefined>;
-  missingCheck: (track: any) => boolean | Promise<boolean>;
+  fetchForTrack: (track: T) => Promise<{ saved?: boolean } | null | undefined>;
+  missingCheck: (track: T) => boolean | Promise<boolean>;
   onProgress?: (progress: { done: number; total: number; ok: number; fail: number; noMatch: number }) => void;
   sleepMs?: number;
   force?: boolean;
   signal?: AbortSignal;
 }
 
-export async function backfillMissing({
+export async function backfillMissing<T>({
   tracks,
   kind,
   fetchForTrack,
@@ -66,7 +80,7 @@ export async function backfillMissing({
   sleepMs = 1500,
   force = false,
   signal,
-}: BackfillOptions): Promise<{ ok: number; fail: number; noMatch: number; cancelled: boolean } | undefined> {
+}: BackfillOptions<T>): Promise<{ ok: number; fail: number; noMatch: number; cancelled: boolean } | undefined> {
   if (runningKinds.has(kind)) return;
   const total = tracks?.length || 0;
   if (!total) return;

@@ -1,9 +1,10 @@
 import { useState, useMemo } from 'react';
+import type { Track } from '@web/contract/models';
 import { formatTime } from '@/utils/format';
 import { Button } from '@/ui/components/index';
 
 export interface TrackPickerProps {
-  tracks: any[];
+  tracks: Track[];
   selectedIds: Set<number>;
   onToggle: (trackId: number) => void;
   onSelectAll: (trackIds: number[]) => void;
@@ -22,7 +23,7 @@ export default function TrackPicker({
   const filtered = useMemo(() => {
     if (!searchQuery.trim()) return tracks;
     const q = searchQuery.toLowerCase();
-    return tracks.filter((t: any) =>
+    return tracks.filter((t) =>
       t.title.toLowerCase().includes(q) ||
       t.artist.toLowerCase().includes(q) ||
       t.album.toLowerCase().includes(q)
@@ -30,14 +31,14 @@ export default function TrackPicker({
   }, [tracks, searchQuery]);
 
   const handleSelectAll = () => {
-    onSelectAll(filtered.map((t: any) => t.id));
+    onSelectAll(filtered.map((t) => t.id));
   };
 
   const handleDeselectAll = () => {
-    onDeselectAll(filtered.map((t: any) => t.id));
+    onDeselectAll(filtered.map((t) => t.id));
   };
 
-  const allFilteredSelected = filtered.length > 0 && filtered.every((t: any) => selectedIds.has(t.id));
+  const allFilteredSelected = filtered.length > 0 && filtered.every((t) => selectedIds.has(t.id));
 
   return (
     <div className="track-picker">

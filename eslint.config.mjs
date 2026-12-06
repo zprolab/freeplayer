@@ -51,7 +51,7 @@ export default [
 
   {
     // Build tooling runs in Node (Buffer, process, ESM config files).
-    files: ['scripts/**/*.mjs', 'vite.config.js', 'vitest.config.js', 'eslint.config.mjs'],
+    files: ['scripts/**/*.mjs', 'vite.config.ts', 'vitest.config.ts', 'eslint.config.mjs'],
     languageOptions: { globals: { ...globals.node } },
   },
 ];

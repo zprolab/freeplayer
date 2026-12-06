@@ -4,6 +4,19 @@ import { KEYS, asBool } from '@/core/settings';
 
 const SAVE_FAILED = 'Could not save this setting — the change was not applied. Please try again.';
 
+/** `!!(loginItem && loginItem.openAtLogin)` for the untyped native reply. */
+function loginItemOpenAtLogin(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  return Boolean((value as { openAtLogin?: unknown }).openAtLogin);
+}
+
+/** `!reply || reply.ok === false`: the native write report, narrowed. */
+function loginItemFailed(value: unknown): boolean {
+  if (!value) return true;
+  if (typeof value !== 'object') return false;
+  return (value as { ok?: unknown }).ok === false;
+}
+
 // Tray / launch toggles with verified persistence:
 // - UI state only flips AFTER the native write confirms, so a failing write
 //   can never leave the switch and the stored setting out of sync.
@@ -34,7 +47,7 @@ export function useTraySettings() {
       .then((v) => { if (!cancelled) setStartHidden(asBool(v)); })
       .catch(() => {});
     const loadStartOnBoot = client.shell.loginItem()
-      .then((login: any) => { if (!cancelled) setStartOnBoot(!!(login && login.openAtLogin)); })
+      .then((login) => { if (!cancelled) setStartOnBoot(loginItemOpenAtLogin(login)); })
       .catch(() => {});
     Promise.allSettled([loadTrayEnabled, loadTrayNotify, loadStartHidden, loadStartOnBoot])
       .then(() => { if (!cancelled) setSettingsLoaded(true); });
@@ -48,11 +61,11 @@ export function useTraySettings() {
   const resync = async (
     key: string,
     gen: number,
-    readPersisted: () => Promise<any>,
-    setState: (value: any) => void,
+    readPersisted: () => Promise<unknown>,
+    setState: (value: unknown) => void,
   ): Promise<void> => {
     if (!isLatest(key, gen)) return;
-    let actual;
+    let actual: unknown;
     try {
       actual = await readPersisted();
     } catch {
@@ -66,7 +79,7 @@ export function useTraySettings() {
   const persist = async (
     key: string,
     gen: number,
-    write: () => Promise<any>,
+    write: () => Promise<unknown>,
     resyncState: () => Promise<void>,
   ): Promise<boolean> => {
     setSettingsError(null);
@@ -110,13 +123,13 @@ export function useTraySettings() {
     const key = 'start_on_boot';
     const gen = nextGen(key);
     setSettingsError(null);
-    const native: any = await client.shell.setLoginItem({ openAtLogin: val, openAsHidden: startHidden })
+    const native: unknown = await client.shell.setLoginItem({ openAtLogin: val, openAsHidden: startHidden })
       .catch(() => null);
-    if (!native || native.ok === false) {
+    if (loginItemFailed(native)) {
       if (!isLatest(key, gen)) return;
       setSettingsError(SAVE_FAILED);
       await resync(key, gen,
-        () => client.shell.loginItem().then((l: any) => (l && l.openAtLogin ? '1' : '0')),
+        () => client.shell.loginItem().then((l) => (loginItemOpenAtLogin(l) ? '1' : '0')),
         (v) => { if (isLatest(key, gen)) setStartOnBoot(asBool(v)); });
       return;
     }

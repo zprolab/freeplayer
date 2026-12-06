@@ -5,9 +5,21 @@ import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';
 import { fetchTracks } from '@/features/library/store';
 
+/**
+ * What the import wizard hands back. The modal reports `{ canceled }`; the
+ * shell threads the native import counters through this same callback (it
+ * refreshes loudness coverage after an import), so extra fields stay allowed
+ * rather than being narrowed away at this seam.
+ */
+export interface ImportCompletion {
+  canceled?: unknown;
+  imported?: number;
+  [key: string]: unknown;
+}
+
 export interface UseLibraryResult {
   loadTracks: () => Promise<void>;
-  handleImportComplete: (result: any) => Promise<void>;
+  handleImportComplete: (result: ImportCompletion) => Promise<void>;
   handleImportModeChange: (mode: string) => Promise<void>;
   handleDefaultVolumeChange: (volume: number) => Promise<void>;
   handleDefaultVisualizerChange: (mode: string) => Promise<void>;
@@ -102,7 +114,7 @@ export function useLibrary(): UseLibraryResult {
     if (state.isSetup) loadTracks();
   }, [state.isSetup, state.sortBy, state.sortDir]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleImportComplete = useCallback(async (result: any): Promise<void> => {
+  const handleImportComplete = useCallback(async (result: ImportCompletion): Promise<void> => {
     dispatch({ type: 'SET', payload: { importModalOpen: false } });
     if (result && !result.canceled) {
       await loadTracks();

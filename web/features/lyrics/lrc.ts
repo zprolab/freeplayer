@@ -42,7 +42,7 @@ export function parseLRC(raw?: string | null): LrcEntry[] {
 
     // Consume time tags ONLY from the start. Anything after the last one is the
     // lyric text, even when it contains '[' / ']' characters.
-    const times = [];
+    const times: number[] = [];
     let pos = 0;
     for (;;) {
       LEADING_TIME_TAG.lastIndex = pos;
@@ -86,8 +86,8 @@ export function parseLRC(raw?: string | null): LrcEntry[] {
   // dropped any entry whose text matched the previous entry's text, which
   // collapsed a repeated refrain to one timestamp; identical text at different
   // times is valid LRC.
-  const seen = new Set();
-  const result = [];
+  const seen = new Set<string>();
+  const result: Array<{ time: number; text: string }> = [];
   for (const { time, text } of decorated) {
     const key = `${time}\u0000${text}`;
     if (seen.has(key)) continue;

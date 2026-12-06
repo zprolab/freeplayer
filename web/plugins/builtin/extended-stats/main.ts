@@ -1,7 +1,29 @@
 // Extended Stats — the Statistics page asks this plugin for its view schema
 // and rows. The host renders the table; the plugin never touches the DOM and
 // only reaches the database through api.stats.query (view/search/sort/limit).
-const VIEWS = [
+
+/** A view declaration before the host's `sanitizeViews` normalises it: the
+ *  optional fields are filled with defaults by the host. */
+interface PluginStatsView {
+  id: string;
+  label: string;
+  metric?: boolean;
+  searchable?: boolean;
+  defaultSort?: { by: string; dir: 'asc' | 'desc' };
+  columns: Array<{
+    key: string;
+    label: string;
+    format: string;
+    align?: 'left' | 'right';
+    sortable?: boolean;
+  }>;
+}
+
+interface StatsQueryApi {
+  stats: { query(params: Record<string, unknown>): Promise<unknown> };
+}
+
+const VIEWS: PluginStatsView[] = [
   {
     id: 'top_tracks',
     label: 'Top Tracks',
@@ -67,11 +89,11 @@ const VIEWS = [
   },
 ];
 
-export function activate(api: any) {
+export function activate(api: StatsQueryApi) {
   return {
     // The host asks once per mount; the schema is static and serializable.
     getViews: async () => VIEWS,
     // Every parameter is validated again by the native layer.
-    query: async (params: any) => api.stats.query(params || {}),
+    query: async (params?: unknown) => api.stats.query((params || {}) as Record<string, unknown>),
   };
 }

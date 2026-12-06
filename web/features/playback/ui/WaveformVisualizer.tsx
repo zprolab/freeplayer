@@ -38,11 +38,11 @@ const LOG_SPAN = Math.log(F_MAX / F_MIN);
 // Frequency shown at a normalised position (0..1 → 20 Hz..20 kHz) and its
 // inverse. Shared by the axis mapping and the label placement so the two can
 // never disagree.
-function freqAtLogFrac(frac: any) {
+function freqAtLogFrac(frac: number): number {
   return F_MIN * Math.exp(LOG_SPAN * Math.min(Math.max(frac, 0), 1));
 }
 
-function logFracOfFreq(freq: any) {
+function logFracOfFreq(freq: number): number {
   return Math.log(Math.max(freq, F_MIN) / F_MIN) / LOG_SPAN;
 }
 
@@ -58,7 +58,7 @@ function logFracOfFreq(freq: any) {
 // callers would thrash it.
 const LOG_BIN_CACHE_MAX = 6;
 const logBinMaps = new Map<string, Int32Array>();
-function getLogBinMap(plotW: any, binCount: any, sampleRate: any) {
+function getLogBinMap(plotW: number, binCount: number, sampleRate: number): Int32Array {
   const key = `${plotW}:${binCount}:${sampleRate}`;
   const hit = logBinMaps.get(key);
   if (hit) return hit;
@@ -75,14 +75,14 @@ function getLogBinMap(plotW: any, binCount: any, sampleRate: any) {
   return map;
 }
 
-function binIndexAt(px: any, plotW: any, binCount: any, sampleRate: any) {
+function binIndexAt(px: number, plotW: number, binCount: number, sampleRate: number): number {
   const nyquist = sampleRate / 2;
   const freq = freqAtLogFrac(px / Math.max(plotW - 1, 1));
   return Math.min(binCount - 1, Math.max(0, Math.round((freq / nyquist) * binCount)));
 }
 
 // ── Spectrogram color gradient (thermal camera style) ──
-function spectrogramColor(t: any): [number, number, number] {
+function spectrogramColor(t: number): [number, number, number] {
   if (t <= 0) return [15, 15, 20];
   if (t < 0.2) {
     const s = t / 0.2;
@@ -134,7 +134,18 @@ const SPECTRO_LUT = (() => {
 //
 // Still reused across frames rather than reallocated — that was the point of
 // hoisting them in the first place.
-function createScratch() {
+interface WaveformScratch {
+  spectrogram: Uint8Array[] | null;      // ring of Uint8Array rows, survives remounts in-instance
+  imageData: ImageData | null;           // spectrogram ImageData
+  row: Uint8ClampedArray;                // one decoded row, blitted per screen row
+  freq: Uint8Array<ArrayBuffer> | null;  // getByteFrequencyData target
+  time: Uint8Array<ArrayBuffer> | null;  // getByteTimeDomainData target
+  waveMin: Float32Array | null;          // waveform envelope, per column
+  waveMax: Float32Array | null;
+  bars: Float64Array | null;             // spectrum bar levels
+}
+
+function createScratch(): WaveformScratch {
   return {
     spectrogram: null,       // ring of Uint8Array rows, survives remounts in-instance
     imageData: null,         // spectrogram ImageData
@@ -151,10 +162,17 @@ function createScratch() {
 //  Component
 // ═══════════════════════════════════════════════════════════════
 
-export default function WaveformVisualizer({ audioElement, trackId, mode, onModeChange }: any) {
+export interface WaveformVisualizerProps {
+  audioElement: HTMLAudioElement | null;
+  trackId?: number | null;
+  mode: string;
+  onModeChange: (mode: string) => void;
+}
+
+export default function WaveformVisualizer({ audioElement, trackId, mode, onModeChange }: WaveformVisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
-  const animFrameRef = useRef<any>(null);
+  const animFrameRef = useRef<number | null>(null);
   // Per-instance scratch, created once and reused across frames — see
   // createScratch() for why this is not module-level state.
   //
@@ -163,7 +181,7 @@ export default function WaveformVisualizer({ audioElement, trackId, mode, onMode
   // rendering (react-hooks/refs), and useState would forbid mutating the buffers
   // it holds (react-hooks/immutability). A ref filled from effects is the shape
   // this actually is: a stable mutable box that nothing renders from directly.
-  const scratchRef = useRef<any>(null);
+  const scratchRef = useRef<WaveformScratch | null>(null);
   // Shared with the Settings page: the engine owns the live fftSize and both
   // surfaces subscribe, so changing it in one place updates the other.
   const { quality: qualitySize, changeQuality, tiers: qualityTiers } = useVisualizerQuality();
@@ -240,7 +258,9 @@ export default function WaveformVisualizer({ audioElement, trackId, mode, onMode
       if (!running) return;
       // P2: when paused, drop to ~4fps — 60fps no-signal painting is wasted work
       if (audioElement && audioElement.paused) {
-        animFrameRef.current = setTimeout(draw, 250);
+        // window.setTimeout keeps the ref a plain numeric id (the DOM's
+        // signature), matching requestAnimationFrame and cancelAnimationFrame.
+        animFrameRef.current = window.setTimeout(draw, 250);
       } else {
         animFrameRef.current = requestAnimationFrame(draw);
       }
@@ -274,19 +294,22 @@ export default function WaveformVisualizer({ audioElement, trackId, mode, onMode
       // silently drops the tail of every analysis window. The waveform draws
       // only the newest WAVEFORM_WINDOW_SAMPLES of it (utils/waveform.js), so
       // the quality tier changes the spectrum without reshaping the trace.
-      if (!scratch.freq || scratch.freq.length !== bufferLen
-          || !scratch.time || scratch.time.length !== an.fftSize) {
-        scratch.freq = new Uint8Array(bufferLen);
-        scratch.time = new Uint8Array(an.fftSize);
+      let freq = scratch.freq;
+      let time = scratch.time;
+      if (!freq || freq.length !== bufferLen || !time || time.length !== an.fftSize) {
+        freq = new Uint8Array(bufferLen);
+        time = new Uint8Array(an.fftSize);
+        scratch.freq = freq;
+        scratch.time = time;
       }
-      an.getByteFrequencyData(scratch.freq);
-      an.getByteTimeDomainData(scratch.time);
+      an.getByteFrequencyData(freq);
+      an.getByteTimeDomainData(time);
 
       const sampleRate = audioEngine.ctx?.sampleRate || 44100;
       if (mode === 'spectrogram') {
-        drawSpectrogramMode(ctx, scratch.freq, bufferLen, W, H, sampleRate, scratch);
+        drawSpectrogramMode(ctx, freq, bufferLen, W, H, sampleRate, scratch);
       } else {
-        drawWaveformMode(ctx, scratch.freq, scratch.time, bufferLen, W, H, sampleRate, scratch);
+        drawWaveformMode(ctx, freq, time, bufferLen, W, H, sampleRate, scratch);
       }
 
       schedule();
@@ -388,7 +411,7 @@ export default function WaveformVisualizer({ audioElement, trackId, mode, onMode
 //  Mode: Waveform + Spectrum bars
 // ═══════════════════════════════════════════════════════════════
 
-function drawWaveformMode(ctx: any, freqData: any, timeData: any, _bufferLen: any, W: any, H: any, sampleRate: any, scratch: any) {
+function drawWaveformMode(ctx: CanvasRenderingContext2D, freqData: Uint8Array, timeData: Uint8Array, _bufferLen: number, W: number, H: number, sampleRate: number, scratch: WaveformScratch): void {
   // Solid background — prevents transparent-canvas bleed-through
   ctx.fillStyle = BG_COLOR;
   ctx.fillRect(0, 0, W, H);
@@ -407,7 +430,8 @@ function drawWaveformMode(ctx: any, freqData: any, timeData: any, _bufferLen: an
   // 1024-element spread allocates an argument array every frame)
   let maxFreq = 0;
   for (let i = 0; i < freqData.length; i++) {
-    if (freqData[i] > maxFreq) maxFreq = freqData[i];
+    const value = freqData[i]!;
+    if (value > maxFreq) maxFreq = value;
   }
   // Noise floor for the spectrum panel. Kept low because a larger FFT spreads
   // the same energy over more bins, so the low bands sit close to 0 even with
@@ -428,7 +452,7 @@ function drawWaveformMode(ctx: any, freqData: any, timeData: any, _bufferLen: an
 //  Mode: Spectrogram (waterfall heatmap)
 // ═══════════════════════════════════════════════════════════════
 
-function drawSpectrogramMode(ctx: any, freqData: any, bufferLen: any, W: any, H: any, sampleRate: any, scratch: any) {
+function drawSpectrogramMode(ctx: CanvasRenderingContext2D, freqData: Uint8Array, bufferLen: number, W: number, H: number, sampleRate: number, scratch: WaveformScratch): void {
   ctx.fillStyle = BG_COLOR;
   ctx.fillRect(0, 0, W, H);
 
@@ -443,41 +467,44 @@ function drawSpectrogramMode(ctx: any, freqData: any, bufferLen: any, W: any, H:
   const numRows = Math.max(MIN_SPECTROGRAM_ROWS, Math.min(MAX_SPECTROGRAM_ROWS, Math.floor(plotH)));
 
   // Initialize or resize spectrogram buffer
-  if (!scratch.spectrogram) {
-    scratch.spectrogram = new Array(numRows);
+  let spectrogram = scratch.spectrogram;
+  if (!spectrogram) {
+    spectrogram = new Array<Uint8Array>(numRows);
     for (let i = 0; i < numRows; i++) {
-      scratch.spectrogram[i] = new Uint8Array(bufferLen);
+      spectrogram[i] = new Uint8Array(bufferLen);
     }
-  } else if (scratch.spectrogram.length !== numRows) {
-    const oldLen = scratch.spectrogram.length;
-    const newBuffer = new Array(numRows);
+  } else if (spectrogram.length !== numRows) {
+    const oldLen = spectrogram.length;
+    const newBuffer = new Array<Uint8Array>(numRows);
     if (numRows > oldLen) {
       const diff = numRows - oldLen;
       for (let i = 0; i < diff; i++) {
         newBuffer[i] = new Uint8Array(bufferLen);
       }
       for (let i = 0; i < oldLen; i++) {
-        newBuffer[diff + i] = scratch.spectrogram[i];
+        newBuffer[diff + i] = spectrogram[i]!;
       }
     } else {
       const diff = oldLen - numRows;
       for (let i = 0; i < numRows; i++) {
-        newBuffer[i] = scratch.spectrogram[diff + i];
+        newBuffer[i] = spectrogram[diff + i]!;
       }
     }
-    scratch.spectrogram = newBuffer;
+    spectrogram = newBuffer;
   }
 
   // Shift history up, append new frequency data at the end (byte copies —
   // see pushSpectrogramFrame; reference-shifting would alias all rows onto
   // the newest frame and wipe the scroll history).
-  scratch.spectrogram = pushSpectrogramFrame(scratch.spectrogram, numRows, freqData);
+  spectrogram = pushSpectrogramFrame(spectrogram, numRows, freqData);
+  scratch.spectrogram = spectrogram;
 
   // DIAGNOSTIC (FP_SPECTRO_TEST=1, dev builds only): overwrite the newest row
   // with a known 4-quadrant brightness pattern to verify frequency mapping:
   //   left 1/4 = 255 (loudest) -> right 1/4 = 0 (silent)
-  if (import.meta.env.DEV && (window as any).__FP_SPECTRO_TEST) {
-    const testRow = scratch.spectrogram[numRows - 1];
+  const spectroTestWindow = window as unknown as { __FP_SPECTRO_TEST?: boolean };
+  if (import.meta.env.DEV && spectroTestWindow.__FP_SPECTRO_TEST) {
+    const testRow = spectrogram[numRows - 1]!;
     const q = bufferLen / 4;
     for (let i = 0; i < bufferLen; i++) {
       testRow[i] = i < q ? 255 : i < q * 2 ? 170 : i < q * 3 ? 85 : 0;
@@ -499,10 +526,12 @@ function drawSpectrogramMode(ctx: any, freqData: any, bufferLen: any, W: any, H:
   const dplotH = dh - dmTop - dmBottom;
   if (dplotW <= 0 || dplotH <= 0) return;
 
-  if (!scratch.imageData || scratch.imageData.width !== dplotW || scratch.imageData.height !== dplotH) {
-    scratch.imageData = ctx.createImageData(dplotW, dplotH);
+  let imageData = scratch.imageData;
+  if (!imageData || imageData.width !== dplotW || imageData.height !== dplotH) {
+    imageData = ctx.createImageData(dplotW, dplotH);
+    scratch.imageData = imageData;
   }
-  const pixels = scratch.imageData.data;
+  const pixels = imageData.data;
 
   // Log-frequency column → FFT bin map (precomputed; see getLogBinMap).
   // Below ~150 Hz one bin covers many columns, so the bass shows as flat
@@ -516,15 +545,15 @@ function drawSpectrogramMode(ctx: any, freqData: any, bufferLen: any, W: any, H:
   // frame; blitting a prepared row brings that to ~1 ms.
   if (scratch.row.length < dplotW * 4) scratch.row = new Uint8ClampedArray(dplotW * 4);
   for (let row = 0; row < numRows; row++) {
-    const srcRow = scratch.spectrogram[row];
+    const srcRow = spectrogram[row];
 
     for (let px = 0; px < dplotW; px++) {
       const srcVal = srcRow![binForColumn![px]!]!;
       const lo = srcVal * 4;
       const o = px * 4;
-      scratch.row[o] = SPECTRO_LUT[lo];
-      scratch.row[o + 1] = SPECTRO_LUT[lo + 1];
-      scratch.row[o + 2] = SPECTRO_LUT[lo + 2];
+      scratch.row[o] = SPECTRO_LUT[lo]!;
+      scratch.row[o + 1] = SPECTRO_LUT[lo + 1]!;
+      scratch.row[o + 2] = SPECTRO_LUT[lo + 2]!;
       scratch.row[o + 3] = 255;
     }
 
@@ -540,7 +569,7 @@ function drawSpectrogramMode(ctx: any, freqData: any, bufferLen: any, W: any, H:
     }
   }
 
-  ctx.putImageData(scratch.imageData, dmLeft, dmTop);
+  ctx.putImageData(imageData, dmLeft, dmTop);
 
   // Grid overlay
   ctx.strokeStyle = 'rgba(13, 122, 65, 0.10)';
@@ -561,7 +590,7 @@ function drawSpectrogramMode(ctx: any, freqData: any, bufferLen: any, W: any, H:
   ctx.textAlign = 'center';
   // Frequency labels — placed through the same log mapping the pixels use, so
   // each label sits on the band it names.
-  const freqLabels = [
+  const freqLabels: Array<{ hz: string; xFrac: number; align?: CanvasTextAlign }> = [
     { hz: '20',  xFrac: logFracOfFreq(20), align: 'left' },
     { hz: '100', xFrac: logFracOfFreq(100) },
     { hz: '500', xFrac: logFracOfFreq(500) },
@@ -570,7 +599,7 @@ function drawSpectrogramMode(ctx: any, freqData: any, bufferLen: any, W: any, H:
     { hz: '20k', xFrac: logFracOfFreq(20000), align: 'right' },
   ];
   freqLabels.forEach(({ hz, xFrac, align }) => {
-    ctx.textAlign = align || 'center';
+    ctx.textAlign = align ?? 'center';
     ctx.fillText(hz, marginLeft + plotW * xFrac, freqY);
   });
   ctx.textAlign = 'right';
@@ -587,7 +616,8 @@ function drawSpectrogramMode(ctx: any, freqData: any, bufferLen: any, W: any, H:
   // Peak indicator (P2: loop instead of Math.max(...) spread per frame)
   let maxFreq = 0;
   for (let i = 0; i < freqData.length; i++) {
-    if (freqData[i] > maxFreq) maxFreq = freqData[i];
+    const value = freqData[i]!;
+    if (value > maxFreq) maxFreq = value;
   }
   const peakW = Math.min((maxFreq / 255) * plotW, plotW);
   ctx.fillStyle = `rgba(197, 54, 31, ${0.15 + (maxFreq / 255) * 0.5})`;
@@ -598,7 +628,7 @@ function drawSpectrogramMode(ctx: any, freqData: any, bufferLen: any, W: any, H:
 //  No signal / idle
 // ═══════════════════════════════════════════════════════════════
 
-function drawNoSignal(ctx: any, W: any, H: any) {
+function drawNoSignal(ctx: CanvasRenderingContext2D, W: number, H: number): void {
   ctx.fillStyle = BG_COLOR;
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = LABEL_DIM;
@@ -611,7 +641,7 @@ function drawNoSignal(ctx: any, W: any, H: any) {
 //  Drawing functions (waveform mode)
 // ═══════════════════════════════════════════════════════════════
 
-function drawGrid(ctx: any, W: any, _H: any, wfTop: any, wfH: any, spTop: any, spH: any, spBaseline: any) {
+function drawGrid(ctx: CanvasRenderingContext2D, W: number, _H: number, wfTop: number, wfH: number, spTop: number, spH: number, spBaseline: number): void {
   const wfBot = wfTop + wfH;
   const spBot = spTop + spH;
   const gridVCount = 16;
@@ -666,7 +696,7 @@ function drawGrid(ctx: any, W: any, _H: any, wfTop: any, wfH: any, spTop: any, s
 }
 
 // Min/max envelope scratch buffers (module-level, sized on demand)
-function drawWaveform(ctx: any, timeData: any, W: any, wfTop: any, wfH: any, scratch: any) {
+function drawWaveform(ctx: CanvasRenderingContext2D, timeData: Uint8Array, W: number, wfTop: number, wfH: number, scratch: WaveformScratch): void {
   const midY = wfTop + wfH / 2;
   const amplitude = wfH * 0.46;
   // The analyser handed us fftSize samples (46-371 ms depending on the quality
@@ -674,10 +704,16 @@ function drawWaveform(ctx: any, timeData: any, W: any, wfTop: any, wfH: any, scr
   // looks the same at every tier; the spectrum still gets the full window.
   const { offset, length: n } = waveformWindow(timeData.length, WAVEFORM_WINDOW_SAMPLES);
   const cols = Math.max(1, Math.round(W));
-  if (!scratch.waveMin || scratch.waveMin.length !== cols) {
-    scratch.waveMin = new Float32Array(cols);
-    scratch.waveMax = new Float32Array(cols);
+  let waveMin = scratch.waveMin;
+  let waveMax = scratch.waveMax;
+  if (!waveMin || waveMin.length !== cols || !waveMax || waveMax.length !== cols) {
+    waveMin = new Float32Array(cols);
+    waveMax = new Float32Array(cols);
+    scratch.waveMin = waveMin;
+    scratch.waveMax = waveMax;
   }
+  const minEnv = waveMin;
+  const maxEnv = waveMax;
 
   // One min/max pair per pixel column instead of one sampled point. Drawing
   // every Nth sample aliases: at 1.5x DPR on an 800px panel the trace only
@@ -692,23 +728,23 @@ function drawWaveform(ctx: any, timeData: any, W: any, wfTop: any, wfH: any, scr
     const relEnd = px === cols - 1 ? n : Math.min(n, Math.max(relStart + 1, Math.floor((px + 1) * perCol)));
     const start = offset + relStart;
     const end = offset + relEnd;
-    let lo = timeData[start];
+    let lo = timeData[start]!;
     let hi = lo;
     for (let i = start + 1; i < end; i++) {
-      const v = timeData[i];
+      const v = timeData[i]!;
       if (v < lo) lo = v;
       if (v > hi) hi = v;
     }
-    scratch.waveMin[px] = midY + (lo / 128.0 - 1) * amplitude;
-    scratch.waveMax[px] = midY + (hi / 128.0 - 1) * amplitude;
+    minEnv[px] = midY + (lo / 128.0 - 1) * amplitude;
+    maxEnv[px] = midY + (hi / 128.0 - 1) * amplitude;
   }
 
   const buildPath = () => {
     ctx.beginPath();
-    ctx.moveTo(0, scratch.waveMax[0]);
-    for (let px = 1; px < cols; px++) ctx.lineTo(px, scratch.waveMax[px]);
-    for (let px = cols - 1; px >= 0; px--) ctx.lineTo(px, scratch.waveMin[px]);
-    ctx.lineTo(0, scratch.waveMax[0]);
+    ctx.moveTo(0, maxEnv[0]!);
+    for (let px = 1; px < cols; px++) ctx.lineTo(px, maxEnv[px]!);
+    for (let px = cols - 1; px >= 0; px--) ctx.lineTo(px, minEnv[px]!);
+    ctx.lineTo(0, maxEnv[0]!);
     ctx.closePath();
   };
 
@@ -727,7 +763,7 @@ function drawWaveform(ctx: any, timeData: any, W: any, wfTop: any, wfH: any, scr
   ctx.stroke();
 }
 
-function drawSpectrum(ctx: any, dataArray: any, W: any, spTop: any, spH: any, sampleRate: any, scratch: any) {
+function drawSpectrum(ctx: CanvasRenderingContext2D, dataArray: Uint8Array, W: number, spTop: number, spH: number, sampleRate: number, scratch: WaveformScratch): void {
   const barCount = 128;
   const totalW = W - 20;
   const startX = 10;
@@ -742,8 +778,12 @@ function drawSpectrum(ctx: any, dataArray: any, W: any, spTop: any, spH: any, sa
   // mapping's (see ANALYSIS_FFT_SIZE), and no amount of per-bar blending adds
   // information the analyser never measured.
   // Reused rather than allocated: this ran once per frame.
-  if (!scratch.bars || scratch.bars.length !== barCount) scratch.bars = new Float64Array(barCount);
-  const levels = scratch.bars;
+  let bars = scratch.bars;
+  if (!bars || bars.length !== barCount) {
+    bars = new Float64Array(barCount);
+    scratch.bars = bars;
+  }
+  const levels = bars;
   for (let i = 0; i < barCount; i++) {
     const binLo = binForColumn[i]!;
     const binHi = i + 1 < barCount ? Math.max(binForColumn[i + 1]!, binLo + 1) : dataArray.length;
@@ -754,7 +794,7 @@ function drawSpectrum(ctx: any, dataArray: any, W: any, spTop: any, spH: any, sa
   }
 
   for (let i = 0; i < barCount; i++) {
-    const avg = levels[i];
+    const avg = levels[i]!;
     const barH = (avg / 255) * spH;
     const x = startX + i * (barW + gapW);
     const y = spTop + spH - barH;
@@ -768,7 +808,7 @@ function drawSpectrum(ctx: any, dataArray: any, W: any, spTop: any, spH: any, sa
   }
 }
 
-function drawLabels(ctx: any, W: any, _H: any, wfTop: any, wfH: any, spBaseline: any) {
+function drawLabels(ctx: CanvasRenderingContext2D, W: number, _H: number, wfTop: number, wfH: number, spBaseline: number): void {
   ctx.font = '10px ' + monoFontStack();
   ctx.textBaseline = 'middle';
 
@@ -803,7 +843,7 @@ function drawLabels(ctx: any, W: any, _H: any, wfTop: any, wfH: any, spBaseline:
   ctx.fillStyle = LABEL_COLOR;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'center';
-  const freqLabels = [
+  const freqLabels: Array<{ hz: string; xFrac: number; align?: CanvasTextAlign }> = [
     { hz: '20',  xFrac: logFracOfFreq(20), align: 'left' },
     { hz: '100', xFrac: logFracOfFreq(100) },
     { hz: '500', xFrac: logFracOfFreq(500) },
@@ -814,7 +854,7 @@ function drawLabels(ctx: any, W: any, _H: any, wfTop: any, wfH: any, spBaseline:
     { hz: '20k', xFrac: logFracOfFreq(20000), align: 'right' },
   ];
   freqLabels.forEach(({ hz, xFrac, align }) => {
-    ctx.textAlign = align || 'center';
+    ctx.textAlign = align ?? 'center';
     ctx.fillText(hz, 10 + (W - 20) * xFrac, freqY);
   });
   ctx.textAlign = 'right';

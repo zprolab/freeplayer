@@ -6,7 +6,8 @@ const VARIANTS = {
 };
 
 export interface CoverArtProps {
-  track: any;
+  /** Opaque track row: useCoverArt reads `cover_path` and narrows internally. */
+  track: unknown;
   variant?: 'bar' | 'np';
   onFetchCover?: () => void;
   fetchingCover?: boolean;

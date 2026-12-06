@@ -11,7 +11,7 @@ import * as client from '@/core/client';
 import { KEYS } from '@/core/settings';
 import { TARGET_MIN_DB, TARGET_MAX_DB, TARGET_STEP_DB, formatLufs } from '@/features/playback/loudness';
 
-// Injected at build time by vite.config.js (define): <pkg.version> on tag
+// Injected at build time by vite.config.ts (define): <pkg.version> on tag
 // builds, <pkg.version>-<git-hash> otherwise — matches the native bundles.
 const version = __APP_VERSION__;
 
@@ -26,6 +26,53 @@ const MONO_FONTS = [
   { value: 'Consolas', label: 'Consolas' },
 ];
 
+/** One analysis-quality tier as the Settings control renders it. */
+export interface QualityTierOption {
+  id: string;
+  label: string;
+  hint: string;
+  detail: string;
+}
+
+/** The live dynamic-volume object App memoizes and hands to this page. */
+export interface LoudnessSettings {
+  loaded: boolean;
+  enabled: boolean;
+  targetDb: number;
+  status?: { total?: number; measured?: number; pending?: number; failed?: number } | null;
+  percent?: number;
+  analyzing: boolean;
+  error?: string | null;
+  onChangeEnabled: (enabled: boolean) => void;
+  onChangeTarget: (targetDb: number) => void;
+  onScanNow: () => void;
+}
+
+export interface SettingsProps {
+  importMode: string;
+  onImportModeChange: (mode: string) => void;
+  libraryDir: string;
+  onLibraryDirChange: (dir: string) => void;
+  defaultVolume: number;
+  onDefaultVolumeChange: (volume: number) => void;
+  defaultVisualizer: string;
+  onDefaultVisualizerChange: (mode: string) => void;
+  qualityTier?: QualityTierOption | null;
+  qualityTiers: QualityTierOption[];
+  onQualityChange: (id: string) => void;
+  onResetDatabase: () => void;
+  // Dynamic volume: settings, coverage counters and the sweep controls. The
+  // object is memoized by App, so this section re-renders only when one of its
+  // values changes — not on every playback timer tick.
+  loudness?: LoudnessSettings | null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
 const Settings = memo(function Settings({
   importMode,
   onImportModeChange,
@@ -39,11 +86,8 @@ const Settings = memo(function Settings({
   qualityTiers,
   onQualityChange,
   onResetDatabase,
-  // Dynamic volume: settings, coverage counters and the sweep controls. The
-  // object is memoized by App, so this section re-renders only when one of its
-  // values changes — not on every playback timer tick.
   loudness,
-}: any) {
+}: SettingsProps) {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const qualityDetail = qualityTier?.detail;
   const [monoFont, setMonoFont] = useState('');
@@ -117,10 +161,11 @@ const Settings = memo(function Settings({
   };
 
   const handleChangeLibraryDir = async () => {
-    const result: any = await client.library.selectDirectory();
-    if (!result.canceled) {
-      await client.settings.set(KEYS.libraryDir, result.path);
-      onLibraryDirChange(result.path);
+    // Native replies { canceled, path, libraryDir }; only `path` is consumed.
+    const result = asRecord(await client.library.selectDirectory());
+    if (!result['canceled'] && typeof result['path'] === 'string') {
+      await client.settings.set(KEYS.libraryDir, result['path']);
+      onLibraryDirChange(result['path']);
     }
   };
 
@@ -250,8 +295,8 @@ const Settings = memo(function Settings({
             </span>
           </div>
           <SegmentedControl
-            options={qualityTiers.map((t: any) => ({ value: t.id, label: t.label, title: t.hint }))}
-            value={qualityTier?.id}
+            options={qualityTiers.map((t) => ({ value: t.id, label: t.label, title: t.hint }))}
+            value={qualityTier?.id ?? ''}
             onChange={onQualityChange}
             disabled={settingsLoaded === false}
           />
@@ -407,7 +452,7 @@ const Settings = memo(function Settings({
             value={monoFont}
             onChange={(e) => handleMonoFontChange(e.target.value)}
           >
-            {MONO_FONTS.map((f: any) => (
+            {MONO_FONTS.map((f) => (
               <option key={f.value || 'default'} value={f.value}>{f.label}</option>
             ))}
           </select>

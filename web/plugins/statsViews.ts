@@ -24,29 +24,35 @@ export interface StatsView {
 
 export function sanitizeViews(raw: unknown): StatsView[] {
   const seen = new Set<string>();
-  return (Array.isArray(raw) ? raw : []).slice(0, 12).map((v: any) => {
-    if (!v || typeof v !== 'object') return null;
+  return (Array.isArray(raw) ? raw : []).slice(0, 12).map((entry: unknown): StatsView | null => {
+    if (!entry || typeof entry !== 'object') return null;
+    const v = entry as Record<string, unknown>;
     const id = String(v.id || '');
     if (!VIEW_ID_RE.test(id) || seen.has(id)) return null;
-    const usedKeys = new Set();
-    const columns: StatsViewColumn[] = (Array.isArray(v.columns) ? v.columns : []).slice(0, 12).map((c: any) => {
-      if (!c || typeof c !== 'object') return null;
+    const usedKeys = new Set<string>();
+    const columns: StatsViewColumn[] = (Array.isArray(v.columns) ? v.columns : []).slice(0, 12).map((rawColumn: unknown): StatsViewColumn | null => {
+      if (!rawColumn || typeof rawColumn !== 'object') return null;
+      const c = rawColumn as Record<string, unknown>;
       const key = String(c.key || '');
       if (!COLUMN_KEY_RE.test(key) || key.startsWith('__') || usedKeys.has(key)) return null;
       usedKeys.add(key);
       return {
         key,
         label: typeof c.label === 'string' ? c.label.slice(0, 100) : key,
-        format: FORMATS.has(c.format) ? c.format : 'text',
+        format: (typeof c.format === 'string' && FORMATS.has(c.format) ? c.format : 'text') as StatsViewColumn['format'],
         align: c.align === 'right' ? 'right' : 'left',
         sortable: c.sortable === true,
       };
-    }).filter((c: StatsViewColumn | null): c is StatsViewColumn => c !== null);
+    }).filter((c): c is StatsViewColumn => c !== null);
     if (!columns.length) return null;
-    const ds = v.defaultSort && typeof v.defaultSort === 'object'
-      && columns.some((c: StatsViewColumn) => c.key === v.defaultSort.by)
-      ? { by: String(v.defaultSort.by), dir: (v.defaultSort.dir === 'asc' ? 'asc' : 'desc') as 'asc' | 'desc' }
-      : null;
+    const rawSort = v.defaultSort;
+    let ds: StatsView['defaultSort'] = null;
+    if (rawSort && typeof rawSort === 'object') {
+      const sort = rawSort as Record<string, unknown>;
+      if (columns.some((c) => c.key === sort.by)) {
+        ds = { by: String(sort.by), dir: sort.dir === 'asc' ? 'asc' : 'desc' };
+      }
+    }
     seen.add(id);
     return {
       id,
@@ -56,5 +62,5 @@ export function sanitizeViews(raw: unknown): StatsView[] {
       searchable: !!v.searchable,
       defaultSort: ds,
     };
-  }).filter((v: StatsView | null): v is StatsView => v !== null);
+  }).filter((v): v is StatsView => v !== null);
 }

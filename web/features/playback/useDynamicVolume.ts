@@ -6,7 +6,7 @@ import {
   DEFAULT_TARGET_DB, clampTargetDb, parseTargetDb, measuredPercent,
   normalizeLoudnessStatus,
 } from '@/features/playback/loudness';
-import { runLoudnessSweep } from '@/features/playback/loudnessSweep';
+import { runLoudnessSweep, type LoudnessRow } from '@/features/playback/loudnessSweep';
 
 // Dynamic volume: settings, coverage status and the background measurement
 // sweep, as one hook the shell can pass around.
@@ -78,7 +78,7 @@ export function useDynamicVolume() {
 
   // A measurement is an edit to the row the library, the queue and Now Playing
   // all render from; SET_TRACK_FIELDS is what keeps those copies in sync.
-  const applyRows = useCallback((rows: any[]) => {
+  const applyRows = useCallback((rows: LoudnessRow[]) => {
     for (const row of rows) {
       dispatch({
         type: 'SET_TRACK_FIELDS',

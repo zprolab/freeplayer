@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
+import type { Track } from '@/contract/models';
 import WaveformVisualizer from '@/features/playback/ui/WaveformVisualizer';
 import LyricsDisplay from '@/features/lyrics/ui/LyricsDisplay';
 import ImmersiveMode from '@/features/playback/ui/ImmersiveMode';
@@ -9,12 +10,19 @@ import { invalidateCachedCover } from '@/features/lyrics/coverCache';
 import { sourceLabel, sourceKind } from '@/features/metadata/provenance';
 import {
   DEFAULT_TARGET_DB, gainForTrack, formatGainDb, formatLufs, hasLoudnessMeasurement,
+  type GainSettings,
 } from '@/features/playback/loudness';
-import { fetchAndSaveLyrics, fetchAndSaveCover } from '@/features/metadata/metaPersistence';
+import {
+  fetchAndSaveLyrics, fetchAndSaveCover,
+  type MetadataFetcher,
+} from '@/features/metadata/metaPersistence';
 import * as client from '@/core/client';
 
+/** A track row as the shell hands it over: the full row plus extra columns. */
+export type NowPlayingTrack = Track & Record<string, unknown>;
+
 export interface NowPlayingProps {
-  currentTrack: any;
+  currentTrack: NowPlayingTrack | null;
   isPlaying: boolean;
   currentTime: number;
   duration: number;
@@ -22,16 +30,44 @@ export interface NowPlayingProps {
   onTogglePlay: () => void;
   onNext: () => void;
   onPrev: () => void;
-  queue: any[];
+  queue: Track[];
   queueIndex: number;
-  onPlayFromQueue: (track: any, queue: any[]) => void;
+  onPlayFromQueue: (track: Track, queue: Track[]) => void;
   audioElement: HTMLAudioElement | null;
-  loudness: any;
+  loudness?: GainSettings | null;
   visualizerMode: string;
   onVisualizerModeChange: (mode: string) => void;
   onCoverSaved?: (coverPath: string) => void;
-  onTrackReset?: (track: any) => void;
-  meta: any;
+  onTrackReset?: (track: Track) => void;
+  meta?: MetadataFetcher | null;
+}
+
+/** A narrowed lyrics reply: absent/empty values mean "no lyrics". */
+interface LrcReply {
+  content: string | null;
+  source: string | null;
+}
+
+function lrcReply(value: unknown): LrcReply {
+  if (value === null || typeof value !== 'object') return { content: null, source: null };
+  const record = value as Record<string, unknown>;
+  const content = typeof record.content === 'string' && record.content.length > 0 ? record.content : null;
+  const source = typeof record.source === 'string' && record.source.length > 0 ? record.source : null;
+  return { content, source };
+}
+
+/** `err?.message || 'error'` for an unknown thrown value. */
+function failureMessage(err: unknown): string {
+  if (typeof err === 'object' && err !== null) {
+    const message = (err as { message?: unknown }).message;
+    if (typeof message === 'string' && message.length > 0) return message;
+  }
+  return 'error';
+}
+
+/** Trust boundary for an `updateTrack`/`getTrack` row: the shell always sends the row id. */
+function isTrackRow(value: unknown): value is Track {
+  return typeof value === 'object' && value !== null && typeof (value as { id?: unknown }).id === 'number';
 }
 
 export default function NowPlaying({
@@ -63,13 +99,13 @@ export default function NowPlaying({
   useEffect(() => {
     let stale = false;
     if (currentTrack?.id) {
-      client.lyrics.get(currentTrack.id).then((result: any) => {
+      client.lyrics.get(currentTrack.id).then((raw) => {
         if (!stale) {
-          const content = result && result.content ? result.content : null;
-          setLrcContent(content);
-          setLrcSource(content ? (result.source || null) : null);
+          const reply = lrcReply(raw);
+          setLrcContent(reply.content);
+          setLrcSource(reply.content ? reply.source : null);
         }
-      }).catch((err: any) => {
+      }).catch((err: unknown) => {
         console.warn('Failed to load lyrics:', err);
         if (!stale) {
           setLrcContent(null);
@@ -88,12 +124,12 @@ export default function NowPlaying({
 
   const handleUploadLrc = useCallback(async () => {
     if (!currentTrack?.id) return;
-    const result: any = await client.lyrics.upload(currentTrack.id);
-    if (result && result.success) {
-      const lrcResult: any = await client.lyrics.get(currentTrack.id);
-      if (lrcResult && lrcResult.content) {
-        setLrcContent(lrcResult.content);
-        setLrcSource(lrcResult.source || 'sidecar');
+    const result = await client.lyrics.upload(currentTrack.id);
+    if (result !== null && typeof result === 'object' && (result as { success?: unknown }).success) {
+      const reply = lrcReply(await client.lyrics.get(currentTrack.id));
+      if (reply.content) {
+        setLrcContent(reply.content);
+        setLrcSource(reply.source ?? 'sidecar');
       }
     }
   }, [currentTrack]);
@@ -112,18 +148,18 @@ export default function NowPlaying({
     // try/finally: a rejected native save/getSetting would otherwise skip the
     // reset and leave the button stuck disabled on "Fetching…" forever.
     try {
-      const { saved, reason } = await fetchAndSaveLyrics(currentTrack, meta);
-      if (saved) {
-        const lrcResult: any = await client.lyrics.get(currentTrack.id);
-        if (lrcResult && lrcResult.content) {
-          setLrcContent(lrcResult.content);
-          setLrcSource(lrcResult.source || 'plugin');
+      const result = await fetchAndSaveLyrics(currentTrack, meta);
+      if (result.saved) {
+        const reply = lrcReply(await client.lyrics.get(currentTrack.id));
+        if (reply.content) {
+          setLrcContent(reply.content);
+          setLrcSource(reply.source ?? 'plugin');
         }
       } else {
-        setLyricsFailReason(reason || 'not-found');
+        setLyricsFailReason(result.reason || 'not-found');
       }
-    } catch (err: any) {
-      setLyricsFailReason(err?.message || 'error');
+    } catch (err: unknown) {
+      setLyricsFailReason(failureMessage(err));
     } finally {
       setFetchingLyrics(false);
     }
@@ -134,18 +170,18 @@ export default function NowPlaying({
     setFetchingCover(true);
     setCoverFailReason(null);
     try {
-      const { saved, coverPath, reason } = await fetchAndSaveCover(currentTrack, meta);
-      if (saved && coverPath) {
+      const result = await fetchAndSaveCover(currentTrack, meta);
+      if (result.saved && result.coverPath) {
         // The new image is written to the same `cover-<id>.jpg` path; a
         // path-keyed cache would keep serving the previous art.
         invalidateCachedCover(currentTrack.cover_path);
-        invalidateCachedCover(coverPath);
-        onCoverSaved?.(coverPath);
+        invalidateCachedCover(result.coverPath);
+        onCoverSaved?.(result.coverPath);
       } else {
-        setCoverFailReason(reason || 'not-found');
+        setCoverFailReason(result.reason || 'not-found');
       }
-    } catch (err: any) {
-      setCoverFailReason(err?.message || 'error');
+    } catch (err: unknown) {
+      setCoverFailReason(failureMessage(err));
     } finally {
       setFetchingCover(false);
     }
@@ -159,22 +195,26 @@ export default function NowPlaying({
     setResetting(true);
     setResetError(null);
     try {
-      const result: any = await client.tracks.resetFromFile(currentTrack.id);
-      if (!result || result.success === false) {
-        setResetError(result?.error || 'reset failed');
+      const result = await client.tracks.resetFromFile(currentTrack.id);
+      const resultRecord = typeof result === 'object' && result !== null
+        ? result as Record<string, unknown>
+        : null;
+      if (!result || resultRecord?.success === false) {
+        const errorText = resultRecord?.['error'];
+        setResetError(typeof errorText === 'string' && errorText ? errorText : 'reset failed');
         return;
       }
-      const fresh: any = await client.library.track(currentTrack.id).catch(() => null);
-      if (fresh && onTrackReset) {
+      const fresh = await client.library.track(currentTrack.id).catch(() => null);
+      if (isTrackRow(fresh) && onTrackReset) {
         invalidateCachedCover(currentTrack.cover_path);
         invalidateCachedCover(fresh.cover_path);
         onTrackReset(fresh);
       }
-      const lrcResult: any = await client.lyrics.get(currentTrack.id).catch(() => null);
-      setLrcContent(lrcResult && lrcResult.content ? lrcResult.content : null);
-      setLrcSource(lrcResult && lrcResult.content ? (lrcResult.source || null) : null);
-    } catch (err: any) {
-      setResetError(err?.message || 'error');
+      const reply = lrcReply(await client.lyrics.get(currentTrack.id).catch(() => null));
+      setLrcContent(reply.content);
+      setLrcSource(reply.content ? reply.source : null);
+    } catch (err: unknown) {
+      setResetError(failureMessage(err));
     } finally {
       setResetting(false);
     }
@@ -195,7 +235,7 @@ export default function NowPlaying({
     );
   }
 
-  const specRows = [];
+  const specRows: Array<[string, string | number]> = [];
   if (currentTrack.file_format) specRows.push(['Format', currentTrack.file_format.toUpperCase()]);
   if (currentTrack.bitrate) specRows.push(['Bitrate', `${currentTrack.bitrate} kbps`]);
   if (currentTrack.sample_rate) specRows.push(['Sample', `${(currentTrack.sample_rate / 1000).toFixed(1)} kHz`]);
@@ -221,11 +261,14 @@ export default function NowPlaying({
 
   // Only the values whose provenance the shell actually recorded (rows
   // imported before the columns existed have none yet).
-  const provenanceItems = [
+  const provenanceSources: Array<[label: string, source: string | null]> = [
     ['Tags', currentTrack.meta_source],
     ['Cover', currentTrack.cover_source],
     ['Lyrics', lrcSource],
-  ].filter(([, source]) => !!source);
+  ];
+  const provenanceItems = provenanceSources.filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0,
+  );
 
   const lyrics = (
     <LyricsDisplay

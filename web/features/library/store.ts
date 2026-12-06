@@ -45,13 +45,24 @@ export interface FetchTracksOptions {
   sortDir?: string;
 }
 
-export type TrackRow = Record<string, any>;
+/**
+ * One untyped track row as it comes back from the bridge. The columns are the
+ * `tracks` table (`SELECT *`), but this module only ever treats them as
+ * indexable data (the host owns their types), so `unknown` values are the
+ * honest shape here — callers that need a column compare it numerically or as
+ * text, exactly like the database does.
+ */
+export type TrackRow = Record<string, unknown>;
 
 export async function fetchTracks({ search = '', sortBy = 'title', sortDir = 'ASC' }: FetchTracksOptions = {}): Promise<TrackRow[]> {
   const sort = HOST_SORTABLE.has(sortBy) ? sortBy : 'title';
   const dir = sortDir === 'DESC' ? 'DESC' : 'ASC';
   const data = await client.library.tracks({ search, sortBy: sort, sortDir: dir });
   return Array.isArray(data) ? (data as TrackRow[]) : [];
+}
+
+function trackValue(row: object, key: string): unknown {
+  return (row as Record<string, unknown>)[key];
 }
 
 /**
@@ -61,21 +72,25 @@ export async function fetchTracks({ search = '', sortBy = 'title', sortDir = 'AS
  * case-insensitively, duration and year compare numerically (with a missing
  * value reading as 0 rather than NaN, which would make `sort` behave
  * inconsistently depending on array length).
+ *
+ * Any object is accepted: the comparator only reads the requested column, so
+ * both bridge rows (`TrackRow`) and validated `Track` models can be sorted
+ * without a cast at the call site.
  */
-export function compareTracks(a: TrackRow, b: TrackRow, sortBy: string, sortDir: string): number {
+export function compareTracks(a: object, b: object, sortBy: string, sortDir: string): number {
   const sign = sortDir === 'ASC' ? 1 : -1;
-  let cmp;
+  let cmp: number;
   if (sortBy === 'duration' || sortBy === 'year') {
-    cmp = (Number(a[sortBy]) || 0) - (Number(b[sortBy]) || 0);
+    cmp = (Number(trackValue(a, sortBy)) || 0) - (Number(trackValue(b, sortBy)) || 0);
   } else {
-    const av = String(a[sortBy] ?? '').toLowerCase();
-    const bv = String(b[sortBy] ?? '').toLowerCase();
+    const av = String(trackValue(a, sortBy) ?? '').toLowerCase();
+    const bv = String(trackValue(b, sortBy) ?? '').toLowerCase();
     cmp = av < bv ? -1 : av > bv ? 1 : 0;
   }
   return cmp * sign;
 }
 
 /** Sort a copy (never mutates the caller's array — Redux state is frozen). */
-export function sortTracks(tracks: readonly TrackRow[], sortBy: string, sortDir: string): TrackRow[] {
+export function sortTracks<T extends object>(tracks: readonly T[], sortBy: string, sortDir: string): T[] {
   return tracks.slice().sort((a, b) => compareTracks(a, b, sortBy, sortDir));
 }

@@ -3,9 +3,74 @@ import { wrapApi } from '@/plugins/api';
 import { hookTimeout } from '@/plugins/hooks';
 import sandboxSource from '@/plugins/sandbox?raw';
 
+/** Manifest fields the loader reads. The registry only hands over manifests
+ *  that passed validation, but `activate` is also called directly by tests and
+ *  by bundled builtins, so anything beyond these fields stays `unknown`. */
+export interface LoaderManifest {
+  main?: string;
+  name?: unknown;
+  version?: unknown;
+  permissions?: unknown;
+  provides?: {
+    lyrics?: unknown;
+    cover?: unknown;
+    metadata?: unknown;
+    stats?: unknown;
+    [capability: string]: unknown;
+  } | null;
+  [field: string]: unknown;
+}
+
+/** One plugin activation request: the (validated) manifest plus the optional
+ *  bundled module / user-granted permission list. */
+export interface PluginEntry {
+  manifest: LoaderManifest;
+  granted?: string[];
+  builtin?: boolean;
+  module?: unknown;
+  readFile?: unknown;
+}
+
+/** The result of one successful activation. `hooks` is the plugin's own
+ *  (untrusted) hooks object; `api` is the permission-wrapped host api. */
+export interface LoadedPlugin {
+  hooks: Record<string, unknown>;
+  deactivate: () => void;
+  api?: Record<string, unknown>;
+  setGranted?: (next: string[]) => void;
+  onCrash?: (fn: (message: string) => void) => void;
+}
+
+/** Host services the loader is assembled from (see App.tsx). */
+export interface LoaderDeps {
+  readFile: (pluginId: string, rel: string) => Promise<unknown>;
+  importUrl: (url: string) => Promise<unknown>;
+  createApi: (pluginId: string) => Record<string, unknown>;
+  onDenied: (pluginId: string, permission: string) => void;
+  log?: (pluginId: string, level: string, msg: string) => void;
+  hookTimeoutMs?: number;
+  apiCallTimeoutMs?: number;
+  deactivateGraceMs?: number;
+}
+
+export interface PluginLoader {
+  activate(pluginId: string, entry: PluginEntry): Promise<LoadedPlugin>;
+}
+
+/** `err.message || err` for a caught value without assuming an Error instance. */
+function messageOf(err: unknown): string {
+  return String((err && (err as { message?: unknown }).message) || err);
+}
+
 export function blobUrlForModule(module: { source: string }): string {
   return URL.createObjectURL(new Blob([module.source], { type: 'text/javascript' }));
 }
+
+type Executor = {
+  wrapped: Record<string, unknown>;
+  setGranted: (next: string[]) => void;
+  executorApi: Record<string, unknown>;
+};
 
 // Host-side permission gate + executor dispatch for a plugin.
 // `executorApi` is the real (ungated) api built from the app bridge; every
@@ -13,13 +78,14 @@ export function blobUrlForModule(module: { source: string }): string {
 // stays the single gate (a malicious plugin cannot reach the bridge around
 // it). `setGranted` re-wraps with a new grant set — used when the user edits
 // grants while a worker plugin is active (registry.enable).
-function makeExecutor(pluginId: string, entry: any, deps: any): any {
+function makeExecutor(pluginId: string, entry: { manifest: LoaderManifest; granted?: string[] }, deps: LoaderDeps): Executor {
   const { createApi, onDenied } = deps;
   const { manifest, granted } = entry;
-  let currentGranted = granted || manifest.permissions || [];
+  let currentGranted: string[] = granted || (manifest.permissions as string[] | undefined) || [];
   const executorApi = createApi(pluginId);
-  if (executorApi && executorApi.meta && executorApi.meta.info) {
-    executorApi.meta.info = { id: pluginId, name: manifest.name, version: manifest.version };
+  const meta = executorApi && (executorApi.meta as { info?: { id: string; name: string; version: string } } | undefined);
+  if (meta && meta.info) {
+    meta.info = { id: pluginId, name: manifest.name as string, version: manifest.version as string };
   }
   let wrapped = wrapApi(pluginId, currentGranted, executorApi, (key) => onDenied(pluginId, key));
   return {
@@ -32,19 +98,33 @@ function makeExecutor(pluginId: string, entry: any, deps: any): any {
   };
 }
 
-function assertProvides(manifest: any, hooks: any): void {
-  if (manifest.provides?.lyrics && typeof hooks.fetchLyrics !== 'function') {
+function assertProvides(manifest: LoaderManifest, hooks: Record<string, unknown>): void {
+  const provides = manifest.provides;
+  if (provides?.lyrics && typeof hooks.fetchLyrics !== 'function') {
     throw new Error('missing hook: fetchLyrics');
   }
-  if (manifest.provides?.cover && typeof hooks.fetchCover !== 'function') {
+  if (provides?.cover && typeof hooks.fetchCover !== 'function') {
     throw new Error('missing hook: fetchCover');
   }
-  if (manifest.provides?.metadata && typeof hooks.fetchMetadata !== 'function') {
+  if (provides?.metadata && typeof hooks.fetchMetadata !== 'function') {
     throw new Error('missing hook: fetchMetadata');
   }
 }
 
-export function createLoader(deps: any): any {
+/** `executorApi.events?.off?.(channel, forward)` without assuming the api has
+ *  an events namespace. */
+function executorEventsOff(executorApi: Record<string, unknown>, channel: string, forward: (payload: unknown) => void): void {
+  const events = executorApi.events as { off?: (channel: string, cb: (payload: unknown) => void) => void } | undefined;
+  events?.off?.(channel, forward);
+}
+
+/** `executorApi.events?.removeOwner?.(pluginId)`. */
+function executorRemoveOwner(executorApi: Record<string, unknown>, pluginId: string): void {
+  const events = executorApi.events as { removeOwner?: (ownerId: string) => void } | undefined;
+  events?.removeOwner?.(pluginId);
+}
+
+export function createLoader(deps: LoaderDeps): PluginLoader {
   const {
     readFile, importUrl,
     hookTimeoutMs = 15000, apiCallTimeoutMs = 10000, deactivateGraceMs = 50,
@@ -52,25 +132,34 @@ export function createLoader(deps: any): any {
 
   // Direct path: trusted bundled modules (builtins) and importUrl-based
   // modules run in the page realm — they are app code, not user plugins.
-  async function runDirect(pluginId: string, manifest: any, granted: string[], mainModule: any, blobUrls: Set<string>): Promise<any> {
-    if (!mainModule || typeof mainModule.activate !== 'function') {
+  async function runDirect(pluginId: string, manifest: LoaderManifest, granted: string[] | undefined, mainModule: unknown, blobUrls: Set<string>): Promise<LoadedPlugin> {
+    if (!mainModule || typeof mainModule !== 'object') {
+      throw new Error('activate failed: plugin does not export activate(api)');
+    }
+    const moduleRecord = mainModule as Record<string, unknown>;
+    const activate = moduleRecord.activate;
+    if (typeof activate !== 'function') {
       throw new Error('activate failed: plugin does not export activate(api)');
     }
     const ex = makeExecutor(pluginId, { manifest, granted }, deps);
-    const hooks = await hookTimeout(() => mainModule.activate(ex.wrapped), hookTimeoutMs);
+    const hooks = await hookTimeout(
+      () => (activate as (this: unknown, api: Record<string, unknown>) => unknown).call(mainModule, ex.wrapped),
+      hookTimeoutMs,
+    );
     if (!hooks || typeof hooks !== 'object') {
       throw new Error('activate failed: activate(api) must return a hooks object');
     }
-    assertProvides(manifest, hooks);
+    assertProvides(manifest, hooks as Record<string, unknown>);
     return {
-      hooks,
+      hooks: hooks as Record<string, unknown>,
       deactivate: () => {
         for (const u of blobUrls) URL.revokeObjectURL(u);
         blobUrls.clear();
         // Drop any event-bus listeners the module registered via api.events
         // (owner-tracked by the bus, see hooks.js createEventBus).
-        try { ex.executorApi.events?.removeOwner?.(pluginId); } catch { /* isolated */ }
-        mainModule.deactivate?.();
+        try { executorRemoveOwner(ex.executorApi, pluginId); } catch { /* isolated */ }
+        const deactivate = moduleRecord.deactivate;
+        if (typeof deactivate === 'function') (deactivate as () => unknown).call(mainModule);
       },
       api: ex.wrapped,
     };
@@ -82,7 +171,7 @@ export function createLoader(deps: any): any {
   // The worker is real containment — the 15s hookTimeout host-side may
   // reject while the plugin keeps running, which is safe because it cannot
   // touch the host (that is why it lives in the worker in the first place).
-  async function activateWorker(pluginId: string, entry: any): Promise<any> {
+  async function activateWorker(pluginId: string, entry: PluginEntry): Promise<LoadedPlugin> {
     const { manifest, granted } = entry;
     const blobUrls = new Set<string>();
     // The host readFile hands back the file's TEXT (a plain String from the
@@ -91,16 +180,17 @@ export function createLoader(deps: any): any {
     // string through left `file.source` undefined, so every user plugin threw
     // "Cannot read properties of undefined (reading 'length')" inside scanSource
     // and both byte caps silently evaluated to false/NaN.
-    const graph = await collectModuleGraph(manifest.main, async (rel) => {
+    const readModule = async (rel: string): Promise<{ source: string; bytes: number } | null | undefined> => {
       const text = await readFile(pluginId, rel);
-      if (typeof text !== 'string') return text;
+      if (typeof text !== 'string') return text as { source: string; bytes: number } | null | undefined;
       return { source: text, bytes: new TextEncoder().encode(text).length };
-    });
+    };
+    const graph = await collectModuleGraph(manifest.main as string, readModule);
     if (graph.error) throw new Error(graph.error);
     // collectModuleGraph outputs post-order (deps first); by the time a
     // module is rewritten, its dependencies' final URLs are already in the map.
     const urls = new Map<string, string>();
-    for (const mod of graph.modules) {
+    for (const mod of graph.modules!) {
       mod.source = rewriteModule(mod.source, (spec) => {
         const rel = resolveRelPath(mod.path, spec);
         const url = rel ? urls.get(rel) : null;
@@ -110,7 +200,7 @@ export function createLoader(deps: any): any {
       blobUrls.add(url);
       urls.set(mod.path, url);
     }
-    const mainUrl = urls.get(manifest.main);
+    const mainUrl = urls.get(manifest.main as string);
     if (!mainUrl) throw new Error(`missing main module: ${manifest.main}`);
 
     // Worker bootstrap blob: config line first (module top-level reads it),
@@ -129,8 +219,13 @@ export function createLoader(deps: any): any {
     let terminated = false;
     let seq = 0;
     let reportedHooks = new Set<string>();
-    const pendingHooks = new Map<number, { resolve: (value: any) => void; reject: (reason: any) => void; _timer?: any }>(); // seq -> { resolve, reject }
-    const hostSubs = new Map<string, { channel: string; forward: (payload: any) => void; count: number }>(); // channel -> { forward, count }
+    interface PendingHook {
+      resolve: (value: unknown) => void;
+      reject: (reason: unknown) => void;
+      _timer?: ReturnType<typeof setTimeout>;
+    }
+    const pendingHooks = new Map<number, PendingHook>(); // seq -> { resolve, reject }
+    const hostSubs = new Map<string, { channel: string; forward: (payload: unknown) => void; count: number }>(); // channel -> { forward, count }
     let onActivated: ((names: string[]) => void) | null = null;
     let onActivateError: ((message: string) => void) | null = null;
 
@@ -142,7 +237,7 @@ export function createLoader(deps: any): any {
         for (const u of blobUrls) URL.revokeObjectURL(u);
         blobUrls.clear();
         for (const sub of hostSubs.values()) {
-          try { ex.executorApi.events?.off?.(sub.channel, sub.forward); } catch { /* */ }
+          try { executorEventsOff(ex.executorApi, sub.channel, sub.forward); } catch { /* */ }
         }
         hostSubs.clear();
       }
@@ -150,7 +245,7 @@ export function createLoader(deps: any): any {
       pendingHooks.clear();
     };
 
-    const send = (msg: any): void => {
+    const send = (msg: Record<string, unknown>): void => {
       if (terminated || !worker) throw new Error('plugin worker terminated');
       worker.postMessage(msg);
     };
@@ -160,53 +255,55 @@ export function createLoader(deps: any): any {
     // api). Swallowing that used to leave the worker's api promise pending
     // forever, so a failed reply is replaced with an error reply; only a
     // terminated worker (nothing to tell) is silently ignored.
-    const replyApiResult = (seq: number, payload: any): void => {
+    const replyApiResult = (replySeq: number, payload: Record<string, unknown>): void => {
       try {
         send(payload);
         return;
-      } catch (err: any) {
+      } catch (err) {
         if (payload && payload.error) return; // error reply itself failed: worker gone
-        const detail = String((err && (err.message || err.name)) || err);
+        const detail = String((err && ((err as { message?: unknown; name?: unknown }).message || (err as { name?: unknown }).name)) || err);
         try {
-          send({ type: 'apiResult', seq, error: `api result not transferable: ${detail}` });
+          send({ type: 'apiResult', seq: replySeq, error: `api result not transferable: ${detail}` });
         } catch { /* worker already gone */ }
       }
     };
 
-    const handleApiCall = async (msg: any): Promise<void> => {
-      const dot = msg.method ? msg.method.indexOf('.') : -1;
-      const ns = dot === -1 ? null : msg.method.slice(0, dot);
-      const method = dot === -1 ? null : msg.method.slice(dot + 1);
-      let reply;
+    const handleApiCall = async (msg: Record<string, unknown>): Promise<void> => {
+      const dot = msg.method ? (msg.method as string).indexOf('.') : -1;
+      const ns = dot === -1 ? null : (msg.method as string).slice(0, dot);
+      const method = dot === -1 ? null : (msg.method as string).slice(dot + 1);
+      let reply: Record<string, unknown>;
       try {
-        const fn = ns && method ? ex.wrapped[ns]?.[method] : null;
-        if (typeof fn !== 'function') throw new Error(`unknown api method: ${msg.method}`);
+        const namespace = ns ? (ex.wrapped[ns] as Record<string, unknown> | undefined) : null;
+        const fn = namespace && method ? namespace[method] : null;
+        if (typeof fn !== 'function') throw new Error(`unknown api method: ${String(msg.method)}`);
         // A host call that never settles (bridge/native round-trip) must not
         // hang the plugin's promise: bound it and answer with an error result.
         const result = await hookTimeout(
-          () => fn(...(Array.isArray(msg.args) ? msg.args : [])),
+          () => (fn as (...args: unknown[]) => unknown)(...(Array.isArray(msg.args) ? msg.args : [])),
           apiCallTimeoutMs,
         );
         reply = { type: 'apiResult', seq: msg.seq, result: result === undefined ? null : result };
-      } catch (err: any) {
-        const raw = String((err && err.message) || err);
-        const message = raw === 'hook timeout' ? `api call timeout: ${msg.method}` : raw;
+      } catch (err) {
+        const raw = messageOf(err);
+        const message = raw === 'hook timeout' ? `api call timeout: ${String(msg.method)}` : raw;
         reply = { type: 'apiResult', seq: msg.seq, error: message };
       }
-      replyApiResult(msg.seq, reply);
+      replyApiResult(msg.seq as number, reply);
     };
 
     const handleEventsOn = (channel: string): void => {
       const sub = hostSubs.get(channel);
       if (sub) { sub.count += 1; return; }
-      const forward = (payload: any): void => {
+      const forward = (payload: unknown): void => {
         try { send({ type: 'event', channel, payload }); } catch { /* worker gone */ }
       };
       try {
         // Permission gate: events:on/off require player:read. A denied
         // subscription is dropped silently here — onDenied already logged it
         // and the plugin simply never receives events.
-        ex.wrapped.events.on(channel, forward);
+        const eventApi = ex.wrapped.events as { on(channel: string, cb: (payload: unknown) => void): void };
+        eventApi.on(channel, forward);
         hostSubs.set(channel, { channel, forward, count: 1 });
       } catch { /* permission denied */ }
     };
@@ -217,16 +314,16 @@ export function createLoader(deps: any): any {
       sub.count -= 1;
       if (sub.count <= 0) {
         hostSubs.delete(channel);
-        try { ex.executorApi.events?.off?.(channel, sub.forward); } catch { /* */ }
+        try { executorEventsOff(ex.executorApi, channel, sub.forward); } catch { /* */ }
       }
     };
 
-    const handleHookResult = (msg: any): void => {
-      const p = pendingHooks.get(msg.seq);
+    const handleHookResult = (msg: Record<string, unknown>): void => {
+      const p = pendingHooks.get(msg.seq as number);
       if (!p) return;
-      pendingHooks.delete(msg.seq);
+      pendingHooks.delete(msg.seq as number);
       if (p._timer) clearTimeout(p._timer);
-      if (msg.error) p.reject(new Error(msg.error));
+      if (msg.error) p.reject(new Error(msg.error as string));
       else p.resolve(msg.result);
     };
 
@@ -235,20 +332,21 @@ export function createLoader(deps: any): any {
     let crashHandler: ((message: string) => void) | null = null;
 
     worker.onmessage = (e: MessageEvent) => {
-      const msg = e && e.data;
-      if (!msg || typeof msg !== 'object') return;
-      switch (msg.type) {
+      const rawMsg: unknown = e && e.data;
+      if (!rawMsg || typeof rawMsg !== 'object') return;
+      const msg = rawMsg as Record<string, unknown>;
+      switch (msg.type as string | undefined) {
         case 'apiCall': handleApiCall(msg); break;
-        case 'eventsOn': handleEventsOn(msg.channel); break;
-        case 'eventsOff': handleEventsOff(msg.channel); break;
+        case 'eventsOn': handleEventsOn(msg.channel as string); break;
+        case 'eventsOff': handleEventsOff(msg.channel as string); break;
         case 'activated':
-          if (onActivated) onActivated(msg.hooks || []);
+          if (onActivated) onActivated((msg.hooks || []) as string[]);
           break;
         case 'activateError':
           if (onActivateError) onActivateError(String(msg.error || 'activate failed'));
           break;
         case 'hookResult': handleHookResult(msg); break;
-        case 'log': deps.log?.(pluginId, msg.level, msg.msg); break;
+        case 'log': deps.log?.(pluginId, msg.level as string, msg.msg as string); break;
         case 'deactivated': break; // host terminates after deactivateGraceMs
         default: break;
       }
@@ -268,7 +366,7 @@ export function createLoader(deps: any): any {
     };
 
     // Handshake: activate -> activated/activateError, bounded by hookTimeout.
-    const handshake = new Promise<any>((resolve, reject) => {
+    const handshake = new Promise<Record<string, unknown>>((resolve, reject) => {
       onActivated = (names: string[]) => {
         reportedHooks = new Set(names);
         if (manifest.provides?.lyrics && !reportedHooks.has('fetchLyrics')) {
@@ -283,23 +381,23 @@ export function createLoader(deps: any): any {
           reject(new Error('missing hook: fetchMetadata'));
           return;
         }
-        const remote: Record<string, (payload: any) => Promise<any>> = {};
+        const remote: Record<string, (hookPayload: unknown) => Promise<unknown>> = {};
         for (const name of reportedHooks) {
-          remote[name] = (payload) => invokeHook(name, payload);
+          remote[name] = (hookPayload) => invokeHook(name, hookPayload);
         }
         resolve(remote);
       };
       onActivateError = (message: string) => reject(new Error(message));
     });
 
-    const invokeHook = (name: string, payload: any): Promise<any> => {
+    const invokeHook = (name: string, payload: unknown): Promise<unknown> => {
       if (!reportedHooks.has(name)) {
         return Promise.reject(new Error(`hook missing: ${name}`));
       }
       return new Promise((resolve, reject) => {
         const id = ++seq;
-        const entry: { resolve: (value: any) => void; reject: (reason: any) => void; _timer?: any } = { resolve, reject };
-        pendingHooks.set(id, entry);
+        const pending: PendingHook = { resolve, reject };
+        pendingHooks.set(id, pending);
         try {
           send({ type: 'invokeHook', hook: name, seq: id, payload });
         } catch (err) {
@@ -310,7 +408,7 @@ export function createLoader(deps: any): any {
         // Host-side timeout mirrors the registry's: the worker result may
         // arrive late (contained — it is sandboxed), but the pending slot
         // must not leak. A late result is discarded by handleHookResult.
-        entry._timer = setTimeout(() => {
+        pending._timer = setTimeout(() => {
           if (!pendingHooks.delete(id)) return;
           reject(new Error('hook timeout'));
           // A hook that never settles is a hung worker, not just a slow one:
@@ -323,11 +421,11 @@ export function createLoader(deps: any): any {
       });
     };
 
-    let hooks: any;
+    let hooks: Record<string, unknown>;
     try {
       send({ type: 'activate', pluginId });
       hooks = await hookTimeout(() => handshake, hookTimeoutMs);
-    } catch (err: any) {
+    } catch (err) {
       cleanup();
       throw err;
     }
@@ -342,10 +440,10 @@ export function createLoader(deps: any): any {
         // deactivate cannot harm the host — terminating is safe.
         setTimeout(() => {
           for (const sub of hostSubs.values()) {
-            try { ex.executorApi.events?.off?.(sub.channel, sub.forward); } catch { /* */ }
+            try { executorEventsOff(ex.executorApi, sub.channel, sub.forward); } catch { /* */ }
           }
           hostSubs.clear();
-          try { ex.executorApi.events?.removeOwner?.(pluginId); } catch { /* */ }
+          try { executorRemoveOwner(ex.executorApi, pluginId); } catch { /* */ }
           cleanup();
         }, deactivateGraceMs);
       },
@@ -355,7 +453,7 @@ export function createLoader(deps: any): any {
     };
   }
 
-  async function activate(pluginId: string, entry: any): Promise<any> {
+  async function activate(pluginId: string, entry: PluginEntry): Promise<LoadedPlugin> {
     const { manifest, builtin, module: builtinModule, granted } = entry;
     if (builtinModule) {
       return runDirect(pluginId, manifest, granted, builtinModule, new Set());
@@ -363,7 +461,7 @@ export function createLoader(deps: any): any {
     if (builtin) {
       // Builtin flagged but no bundled module: load via manifest.main.
       const blobUrls = new Set<string>();
-      const mainModule = await importUrl(manifest.main);
+      const mainModule = await importUrl(manifest.main as string);
       return runDirect(pluginId, manifest, granted, mainModule, blobUrls);
     }
     return activateWorker(pluginId, entry);

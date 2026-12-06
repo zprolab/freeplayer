@@ -1,3 +1,3 @@
 
-// Injected by vite.config.js `define`.
+// Injected by vite.config.ts `define`.
 declare const __APP_VERSION__: string;
