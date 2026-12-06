@@ -285,7 +285,9 @@ Json resetTrackFromFile(Library& library, const paths::LibraryPolicy& policy,
   update.set("disc_number",
              value.discNumber > 0 ? Json::integer(value.discNumber) : Json());
   update.set("meta_source", Json::string(metaSource));
-  library.updateTrack(update);
+  // Re-reading the file is the user asking for the file's tags; it is the one
+  // write allowed to replace user-edited descriptive fields.
+  library.updateTrack(update, /*bypassUserProtection=*/true);
 
   // Cover: a landed write becomes the "file" baseline; a file without artwork
   // (or a failed write) CLEARS the stored cover, because the baseline is now

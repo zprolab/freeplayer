@@ -196,17 +196,39 @@ bool Library::upsertTrack(const Json& row, bool* inserted) {
   return true;
 }
 
-bool Library::updateTrack(const Json& payload) {
+bool Library::updateTrack(const Json& payload, bool bypassUserProtection) {
   std::lock_guard<std::recursive_mutex> lock(mutex_);
   // No path column is in UPDATE_WHITELIST (isUpdatableTrackColumn), so this is
   // not a D6 conversion boundary: a renderer edit can never write file_path,
   // cover_path or lrc_path (the cover/lrc helpers below own those columns). If
   // the whitelist ever grows a path column, convert it with storedFilePath()/
   // storedOptionalPath() here.
+  // P1-11: a plugin/provider write must not replace descriptive fields the
+  // user edited by hand. The import UPSERT already protects meta_source='user';
+  // this is the same rule for updateTrack. Only that row's owner can change it:
+  // an explicit meta_source='user' is a user edit and is always allowed.
+  bool existingUserMetadata = false;
+  const bool explicitUserEdit =
+      payload.has("meta_source") && payload["meta_source"].asString() == "user";
+  if (!explicitUserEdit) {
+    const Json existing = queryAll(
+        tracks_, "SELECT meta_source FROM tracks WHERE id = ?",
+        {Json::integer(payload.getInt64("id", 0))}, {});
+    existingUserMetadata =
+        existing.size() > 0 && existing.at(0).getString("meta_source") == "user";
+  }
+  static const std::set<std::string> kUserOwned = {
+      "title", "artist", "album", "genre", "year",
+      "track_number", "disc_number", "meta_source",
+  };
   std::vector<std::string> sets;
   std::vector<Json> values;
   for (const auto& member : payload.members()) {
     if (!isUpdatableTrackColumn(member.first)) continue;
+    if (!bypassUserProtection && existingUserMetadata &&
+        kUserOwned.count(member.first) != 0) {
+      continue;
+    }
     sets.push_back(member.first + " = ?");
     values.push_back(member.second);
   }

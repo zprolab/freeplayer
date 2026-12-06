@@ -35,8 +35,19 @@ for (const layer of LOWER_LAYERS) {
 
 // The seam is counted once across the whole web tree (features/shell hold the
 // call sites; the seam file itself does not import itself).
+// Only bridge/client.ts may read `window.freeplayer`; every other module goes
+// through the typed client/platform ports.
 for (const file of walk(join(ROOT, 'web'))) {
-  if (SEAM.test(readFileSync(file, 'utf8'))) seamImports += 1;
+  const rel = relative(ROOT, file).replaceAll('\\', '/');
+  const source = readFileSync(file, 'utf8');
+  if (SEAM.test(source)) seamImports += 1;
+  if (rel === 'web/bridge/client.ts') continue;
+  const directBridge = source.split('\n').some((line) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('//') || trimmed.startsWith('*')) return false;
+    return /(?:window|globalThis)\.freeplayer\b/.test(line);
+  });
+  if (directBridge) problems.push(`${rel}: reads window.freeplayer directly (use bridge/client or a platform port)`);
 }
 
 const renderTests = walk(join(ROOT, 'web/features')).filter((file) => file.endsWith('.test.tsx')).length;

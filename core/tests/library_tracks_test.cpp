@@ -351,6 +351,40 @@ FP_TEST(tracks_update_ignores_non_whitelisted_and_injected_keys) {
               std::string(temp.path("lib/original.mp3")));
 }
 
+FP_TEST(tracks_update_from_plugin_does_not_overwrite_user_edits) {
+  TempLibrary temp("tracks_update_user_guard");
+  insertTrack(temp.library, "Mine", temp.path("lib/mine.mp3"));
+  const int64_t id = trackId(temp.library, temp.path("lib/mine.mp3"));
+
+  Json edit = Json::object();
+  edit.set("id", Json::integer(id));
+  edit.set("title", Json::string("My Own Title"));
+  edit.set("meta_source", Json::string("user"));
+  FP_CHECK(temp.library.updateTrack(edit));
+
+  // A provider refresh (no meta_source='user') must be a no-op for user-owned
+  // fields, including meta_source itself.
+  Json plugin = Json::object();
+  plugin.set("id", Json::integer(id));
+  plugin.set("title", Json::string("Provider Title"));
+  plugin.set("artist", Json::string("Provider Artist"));
+  plugin.set("meta_source", Json::string("plugin"));
+  FP_CHECK(!temp.library.updateTrack(plugin));
+  FP_CHECK_EQ(jsonString(temp.library.getTrack(id)["title"]),
+              std::string("My Own Title"));
+  FP_CHECK_EQ(jsonString(temp.library.getTrack(id)["meta_source"]),
+              std::string("user"));
+
+  // The user can still edit their own row (explicit meta_source='user').
+  Json userEdit = Json::object();
+  userEdit.set("id", Json::integer(id));
+  userEdit.set("title", Json::string("Renamed Again"));
+  userEdit.set("meta_source", Json::string("user"));
+  FP_CHECK(temp.library.updateTrack(userEdit));
+  FP_CHECK_EQ(jsonString(temp.library.getTrack(id)["title"]),
+              std::string("Renamed Again"));
+}
+
 FP_TEST(tracks_delete_cascades_to_playlists_and_history) {
   TempLibrary temp("tracks_delete");
   insertTrack(temp.library, "Delete Me", temp.path("lib/delete.mp3"));

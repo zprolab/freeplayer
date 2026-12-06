@@ -180,7 +180,9 @@ class Library {
   /// which closes the SQL-injection sink the Swift code documented at
   /// Database.swift:678-688. Returns false when no whitelisted column was
   /// supplied.
-  bool updateTrack(const Json& payload);
+  // bypassUserProtection is for host-controlled resets (re-read tags from the
+  // file); renderer/plugin edits must leave it false so user edits survive.
+  bool updateTrack(const Json& payload, bool bypassUserProtection = false);
 
   /// DELETE by id; cascades to playlist_tracks and play_history through the
   /// foreign keys (schema 000_tracks.sql).
