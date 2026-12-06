@@ -24,7 +24,9 @@ lockfile, is the complete source used to build the shipped binary.
 
 ## Build requirements
 
-- macOS 13 or newer, Apple Silicon
+- macOS 13 or newer, Apple Silicon (macOS host)
+- Windows 10/11 with Visual Studio 2022/2026 (Desktop development with C++),
+  CMake and Ninja (Windows host; amd64 builds amd64 and cross-builds ARM64)
 - Xcode Command Line Tools (Swift, Clang, CMake, Ninja); XcodeGen for iOS builds
 - Node.js 20 or newer and pnpm 11
 
@@ -38,6 +40,22 @@ pnpm run bundle       # -> build/macos/FreePlayer.app
 ```
 
 `pnpm run install:app` additionally copies the bundle to `/Applications`.
+
+## Build the Windows app
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm build                                   # web bundle -> dist/
+pnpm run build:windows:amd64                 # -> build/windows-amd64/FreePlayer.exe
+pwsh scripts/build-windows.ps1 -Arch amd64 -Test -Package
+```
+
+The script fetches the SQLite amalgamation and the WebView2 SDK through CMake
+(`-DFP_SQLITE_DIR` / `-DFP_WEBVIEW2_DIR` for fully offline builds),
+runs the portable core tests and the host `--self-test`, and writes
+`build/release/FreePlayer-<version>-win-<arch>-<timestamp>.zip`.
+`-Arch arm64` cross-compiles the ARM64 build on the same amd64 machine (running it
+requires Windows on ARM).
 
 ## Build the iPad / iPhone apps
 
@@ -56,9 +74,13 @@ pnpm build:iphone:device
   libraries that are bundled into the web assets are credited in
   `THIRD-PARTY-NOTICES.txt`; the React/React DOM/Scheduler source is available
   from the npm registry and from <https://github.com/facebook/react>.
-- The host links only against Apple SDK frameworks and the system
-  SQLite (public domain). No third-party C/C++ library is vendored, so there is
-  no separate native source archive to obtain.
+- The host links only against OS frameworks and SQLite (public domain). macOS
+  and iOS use the system SQLite; the Windows build compiles the public-domain
+  SQLite amalgamation (https://sqlite.org) and statically links the Microsoft
+  WebView2 SDK loader (Microsoft.Web.WebView2 NuGet package, subject to
+  Microsoft's terms; the WebView2 Runtime itself is an OS component). No other
+  third-party C/C++ library is vendored, so there is no separate native source
+  archive to obtain.
 - Build-only tooling (Vite, Terser, Lightning CSS, ESLint, Vitest, XcodeGen,
   @resvg/resvg-js) is not part of the shipped program.
 
@@ -72,6 +94,11 @@ provided.
 ## Distribution notes
 
 - The macOS app is distributed ad-hoc signed (not notarized), as a `.zip`/`.dmg`.
+- Windows builds are distributed as `FreePlayer-<version>-win-<arch>-<timestamp>.zip`
+  (amd64 and ARM64) containing `FreePlayer.exe`, the `web/` bundle and the license
+  files. The Microsoft Edge WebView2 Runtime must be present (Windows 11 ships
+  it; on Windows 10 install it from Microsoft). The ARM64 zip runs only on
+  Windows on ARM.
 - The iOS `.ipa` files are unsigned device builds for sideloading; FreePlayer is
   **not** distributed through the App Store (GPLv3 and the App Store terms are
   not compatible).
@@ -83,5 +110,6 @@ provided.
 ## Runtime notes
 
 The diagnostics log, when enabled, is written to
-`~/Library/Application Support/FreePlayer/diagnostics/freeplayer-diagnostics.log`.
-The in-app diagnostics panel shows the absolute path and offers a copy action.
+`~/Library/Application Support/FreePlayer/diagnostics/freeplayer-diagnostics.log`
+on macOS and `%LOCALAPPDATA%\FreePlayer\diagnostics\` on Windows. The in-app
+diagnostics panel shows the absolute path and offers a copy action.

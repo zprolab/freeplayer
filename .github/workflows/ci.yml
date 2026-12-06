@@ -62,29 +62,26 @@ jobs:
       - name: Backbone tests
         run: pnpm test:web
 
-  # ── portable core + macOS host ──
-  core-and-host:
-    name: Core tests + macOS host
+  # ── macOS host (Swift) ──
+  # The portable core suite moved to the Linux smoke job: it is platform-neutral,
+  # and macOS minutes are ~10x the Linux ones. The macOS runner is now spent only
+  # on what no other platform can do — compiling and linking the Swift/WebKit
+  # host. That build still compiles fpcore with AppleClang, so compiler coverage
+  # for the Apple toolchain stays.
+  macos-host:
+    name: macOS host (compile)
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Core unit tests (Release)
-        # The same sources compile for every host; running the suite on the
-        # only CI platform that can build the Swift host catches core
-        # regressions before they reach the app.
-        run: |
-          cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DFP_SANITIZERS=OFF -DFP_BUILD_MACOS_APP=OFF
-          cmake --build build/core
-          ./build/core/fp_tests
       - name: Compile macOS host (Release)
         # Swift requires the Ninja generator (macos-26 runners ship Ninja);
         # SDKROOT lets the absolute-path swiftc find the SDK stdlib.
         run: |
           export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
-          cmake -S core -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S core -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DFP_BUILD_TESTS=OFF
           cmake --build build/macos --target FreePlayerShell
 
   # ── iOS device builds ──
@@ -143,13 +140,56 @@ jobs:
       # it working across runner Xcode versions.
       - run: pnpm test:simulator:unit
 
-  # ── headless end-to-end smoke (Chromium transport) ──
+  # ── Windows: portable core + Win32/WebView2 host ──
+  # The amd64 job runs the whole core suite and the host's headless self-test
+  # (import -> Media Foundation loudness -> WIC cover -> code-page lyrics).
+  # ARM64 is cross-compiled from the same amd64 runner: MSVC ships the arm64
+  # toolchain, and a compile gate is what CI can prove without ARM hardware.
+  windows:
+    name: Windows (core tests + host amd64, compile arm64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache native SDKs (SQLite amalgamation + WebView2)
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/windows-amd64/third_party
+            build/windows-arm64/third_party
+            build/windows-amd64/_deps
+            build/windows-arm64/_deps
+          key: windows-native-sqlite-3460100-webview2-3719.77
+      - name: Build web bundle
+        run: pnpm build
+      - name: Core tests + host self-test (amd64)
+        shell: pwsh
+        # CMake downloads the SQLite amalgamation and the WebView2 NuGet package
+        # on a cold runner (-DFP_SQLITE_DIR / -DFP_WEBVIEW2_DIR for offline builds).
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch amd64 -SkipWeb -Test
+      - name: Cross-compile ARM64 host
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64 -SkipWeb
+
+  # ── portable core + headless end-to-end smoke (Linux) ──
+  # The core is platform-neutral, so its unit suite runs here instead of on a
+  # macOS runner. Building it with clang + libc++ keeps the same STL family the
+  # Apple host uses, and the second run with a symlinked TMPDIR keeps the
+  # /var -> /private/var resolution path covered without a Mac.
+  #
   # `pnpm smoke:headless` existed but nothing ran it in CI. It is the only test
   # that exercises the page bundle, the bridge shim, the C++ core, SQLite, the
   # import pipeline and <audio> over HTTP range requests together, so without it
   # the transport could break without a single red check.
   smoke:
-    name: Headless smoke + contract verify (linux)
+    name: Linux (portable core tests + headless smoke)
     runs-on: ubuntu-latest
     # A smoke failure is a release blocker, never advisory.
     continue-on-error: false
@@ -165,16 +205,28 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build web bundle
         run: pnpm build
-      - name: Build headless devhost
-        # Ubuntu runners ship neither Ninja nor the SQLite headers. Both are
-        # needed by core/CMakeLists.txt (find_package(SQLite3)); installing
-        # them explicitly keeps this independent of the runner image.
+      - name: Install core build dependencies
+        # Ubuntu runners ship neither Ninja nor the SQLite headers. clang +
+        # libc++ mirror the Apple toolchain's C++ runtime; both are needed by
+        # core/CMakeLists.txt.
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libsqlite3-dev
+          sudo apt-get install -y ninja-build libsqlite3-dev clang libc++-dev libc++abi-dev
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DFP_BUILD_MACOS_APP=OFF -DFP_BUILD_TESTS=OFF
-          cmake --build build/core --target fp_devhost
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_FLAGS="-stdlib=libc++" \
+            -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++" \
+            -DFP_BUILD_MACOS_APP=OFF
+          cmake --build build/core --target fp_tests fp_devhost
+      - name: Portable core unit tests (clang + libc++)
+        run: ./build/core/fp_tests
+      - name: Core unit tests with symlinked TMPDIR
+        # macOS temp dirs are under /var -> /private/var; making TMPDIR a link
+        # exercises the same canonicalisation branch on Linux.
+        run: |
+          mkdir -p /tmp/fp-real-temp
+          ln -sfn /tmp/fp-real-temp /tmp/fp-linked-temp
+          TMPDIR=/tmp/fp-linked-temp ./build/core/fp_tests
       - name: Headless smoke + real-core contract verify
         env:
           CHROME_PATH: /usr/bin/google-chrome

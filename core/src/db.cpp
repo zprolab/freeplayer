@@ -47,19 +47,18 @@ bool Db::open(const std::string& path, std::string* error) {
 }
 
 void Db::close() {
-  if (db_ != nullptr) {
-    // Retry briefly: a statement still finalizing on another thread returns
-    // SQLITE_BUSY. The SWIFT host used the same 50 x 100ms pattern.
-    for (int attempt = 0; attempt < 50; ++attempt) {
-      if (sqlite3_close(db_) == SQLITE_OK) {
-        db_ = nullptr;
-        return;
-      }
-      sqlite3_sleep(100);
-    }
-    sqlite3_close_v2(db_);  // give up on an orderly close, but free the handle
-    db_ = nullptr;
-  }
+  if (db_ == nullptr) return;
+  // sqlite3_close() returns SQLITE_BUSY whenever a prepared statement is still
+  // alive, so a helper that reads a row and closes the handle (many tests do:
+  // `json row = stmt->rowJson(); db.close();`, with the statement destructed
+  // afterwards) used to burn the full 50 x 100ms retry loop — 5 seconds per
+  // query, which made the migration tests look hung on Windows. close_v2() is
+  // the API built for this: it returns OK and defers the actual release until
+  // the last statement is finalized. An in-flight worker statement keeps the
+  // connection usable until it finishes, which is at least as safe as the old
+  // retry loop.
+  sqlite3_close_v2(db_);
+  db_ = nullptr;
 }
 
 bool Db::exec(const std::string& sql, std::string* error) {

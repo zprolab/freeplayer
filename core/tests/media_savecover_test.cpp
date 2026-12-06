@@ -158,11 +158,11 @@ struct CoverFixture {
 
   explicit CoverFixture(const std::string& tag) {
     root = fptest::tempDir(tag);
-    libraryDir = root + "/library";
+    libraryDir = fptest::joinNative(root, "library");
     std::error_code ec;
     fs::create_directories(libraryDir, ec);
     std::string error;
-    FP_CHECK(library.openConfig(root + "/config.db", &error));
+    FP_CHECK(library.openConfig(fptest::joinNative(root, "config.db"), &error));
     FP_CHECK(library.switchTracks(libraryDir, &error));
   }
   ~CoverFixture() {
@@ -173,13 +173,13 @@ struct CoverFixture {
   fp::paths::LibraryPolicy policy() const {
     fp::paths::LibraryPolicy value;
     value.libraryRoot = libraryDir;
-    value.style = fp::paths::Style::Posix;
+    value.style = fptest::styleForPath(libraryDir);
     value.canonicalize = &fp::paths::canonicalizePosix;
     return value;
   }
 
   std::string libraryPath(const std::string& relative) const {
-    return (fs::path(libraryDir) / relative).string();
+    return fptest::joinNative(libraryDir, relative);
   }
 
   /// Tampered-row seam: a path outside the library cannot be written through
@@ -200,7 +200,7 @@ struct CoverFixture {
   }
 
   int64_t insertTrack(const std::string& filePath) {
-    if (filePath.rfind(libraryDir + "/", 0) != 0) return insertOutsideTrack(filePath);
+    if (!fptest::isUnder(libraryDir, filePath)) return insertOutsideTrack(filePath);
     Json row = Json::object();
     row.set("title", Json::string("Song"));
     row.set("artist", Json::string("Artist"));
@@ -225,7 +225,7 @@ struct CoverFixture {
 
 /// The album cover directory for a track path.
 std::string coversDir(const CoverFixture& fixture, const std::string& album) {
-  return fixture.libraryPath(album) + "/.covers";
+  return fptest::joinNative(fixture.libraryPath(album), ".covers");
 }
 
 }  // namespace
@@ -245,8 +245,8 @@ FP_TEST(media_savecover_writes_codec_jpeg_and_records_plugin) {
   const Json reply =
       fmedia::saveCover(fixture.library, fixture.policy(), id, kPngBase64);
   FP_CHECK_EQ(reply.getBool("success"), true);
-  const std::string coverPath = coversDir(fixture, "Artist/Album") + "/cover-" +
-                                std::to_string(id) + ".jpg";
+  const std::string coverPath = fptest::joinNative(
+      coversDir(fixture, "Artist/Album"), "cover-" + std::to_string(id) + ".jpg");
   FP_CHECK_EQ(jsonString(reply["coverPath"]), coverPath);
 
   // The file on disk is the CODEC's output (marker JPEG), never the upload.

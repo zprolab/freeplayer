@@ -80,11 +80,11 @@ struct LrcFixture {
 
   explicit LrcFixture(const std::string& tag) {
     root = fptest::tempDir(tag);
-    libraryDir = root + "/library";
+    libraryDir = fptest::joinNative(root, "library");
     std::error_code ec;
     fs::create_directories(libraryDir, ec);
     std::string error;
-    FP_CHECK(library.openConfig(root + "/config.db", &error));
+    FP_CHECK(library.openConfig(fptest::joinNative(root, "config.db"), &error));
     FP_CHECK(library.switchTracks(libraryDir, &error));
   }
   ~LrcFixture() {
@@ -95,13 +95,13 @@ struct LrcFixture {
   fp::paths::LibraryPolicy policy() const {
     fp::paths::LibraryPolicy value;
     value.libraryRoot = libraryDir;
-    value.style = fp::paths::Style::Posix;
+    value.style = fptest::styleForPath(libraryDir);
     value.canonicalize = &fp::paths::canonicalizePosix;
     return value;
   }
 
   std::string libraryPath(const std::string& relative) const {
-    return (fs::path(libraryDir) / relative).string();
+    return fptest::joinNative(libraryDir, relative);
   }
 
   /// Tampered-row seam: a path outside the library cannot be written through
@@ -122,7 +122,7 @@ struct LrcFixture {
   }
 
   int64_t insertTrack(const std::string& filePath) {
-    if (filePath.rfind(libraryDir + "/", 0) != 0) return insertOutsideTrack(filePath);
+    if (!fptest::isUnder(libraryDir, filePath)) return insertOutsideTrack(filePath);
     Json row = Json::object();
     row.set("title", Json::string("Song"));
     row.set("artist", Json::string("Artist"));

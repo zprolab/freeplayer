@@ -20,6 +20,10 @@ targets:
       - path: src
         excludes:
           - platform/apple
+          # Win32/WebView2 host code; like platform/apple it is a host, not the
+          # portable library. platform/win32.cpp (the seam) is still compiled
+          # and becomes an empty TU on Apple platforms.
+          - platform/windows
       - path: generated
     settings:
       base:

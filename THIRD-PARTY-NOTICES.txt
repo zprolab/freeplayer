@@ -19,6 +19,10 @@ end — none of it is bundled or redistributed by FreePlayer.
 Build-only tools (Vite, Terser, Lightning CSS, ESLint, Vitest, XcodeGen,
 @resvg/resvg-js) are not part of the shipped application and are not listed.
 
+Windows-only components: the Windows host statically links the Microsoft Edge
+WebView2 SDK's WebView2Loader and compiles the SQLite amalgamation into the
+executable. Both are listed at the end of this file.
+
 ----------------------------------------------------------------------------
 1. React, React DOM and Scheduler  (bundled, minified into the web assets)
    Versions: react 19.2.8, react-dom 19.2.8, scheduler 0.27.0
@@ -190,3 +194,16 @@ The application links against macOS/iOS system frameworks (Cocoa, WebKit,
 AVFoundation, MediaPlayer, ServiceManagement, SQLite3, …) supplied by the
 operating system. SQLite is in the public domain. These components are not
 distributed with FreePlayer and need no notice here.
+
+Windows builds additionally link:
+
+- Microsoft Edge WebView2 SDK (Microsoft.Web.WebView2 NuGet package; the
+  WebView2Loader static library and WebView2.h headers). Distributed under
+  Microsoft's WebView2 SDK license:
+  https://learn.microsoft.com/microsoft-edge/webview2/
+  The WebView2 Runtime that actually renders the UI is a Microsoft system
+  component installed with Windows and is not bundled by FreePlayer.
+
+- SQLite 3.46.1 amalgamation (public domain, https://sqlite.org). Windows has
+  no system SQLite development package, so the amalgamation is compiled into
+  the Windows executable. macOS/iOS keep using the system SQLite.

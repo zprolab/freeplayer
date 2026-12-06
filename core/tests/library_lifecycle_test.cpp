@@ -32,8 +32,8 @@ struct TempLibrary {
   explicit TempLibrary(const std::string& tag) {
     dir = fptest::tempDir(tag);
     std::string error;
-    FP_CHECK(library.openConfig(dir + "/config.db", &error));
-    FP_CHECK(library.openTracks(dir + "/tracks.db", &error));
+    FP_CHECK(library.openConfig(fptest::joinNative(dir, "config.db"), &error));
+    FP_CHECK(library.openTracks(fptest::joinNative(dir, "tracks.db"), &error));
   }
   ~TempLibrary() {
     library.closeAll();
@@ -41,7 +41,7 @@ struct TempLibrary {
   }
 
   std::string path(const std::string& name) const {
-    return (std::filesystem::path(dir) / name).string();
+    return fptest::joinNative(dir, name);
   }
 };
 
@@ -134,8 +134,8 @@ FP_TEST(library_close_is_idempotent_and_closed_calls_are_safe) {
   fp::Library library;
   library.closeAll();  // never opened
   std::string error;
-  FP_CHECK(library.openConfig(dir + "/config.db", &error));
-  FP_CHECK(library.openTracks(dir + "/tracks.db", &error));
+  FP_CHECK(library.openConfig(fptest::joinNative(dir, "config.db"), &error));
+  FP_CHECK(library.openTracks(fptest::joinNative(dir, "tracks.db"), &error));
   library.closeAll();
   library.closeAll();
   FP_CHECK(!library.configOpen());
@@ -159,7 +159,7 @@ FP_TEST(library_switch_tracks_repoints_at_library_directory) {
   std::string error;
   const std::string second = temp.path("second-library");
   FP_CHECK(temp.library.switchTracks(second, &error));
-  FP_CHECK_EQ(temp.library.tracksPath(), second + "/tracks.db");
+  FP_CHECK_EQ(temp.library.tracksPath(), fptest::joinNative(second, "tracks.db"));
   FP_CHECK_EQ(temp.library.trackCount(), static_cast<int64_t>(0));
   insertTrack(temp.library, "Two", (std::filesystem::path(second) / "two.mp3").string());
 
@@ -312,7 +312,7 @@ FP_TEST(library_reset_without_tracks_db_fails) {
   const std::string dir = fptest::tempDir("lib_reset_closed");
   fp::Library library;
   std::string error;
-  FP_CHECK(library.openConfig(dir + "/config.db", &error));
+  FP_CHECK(library.openConfig(fptest::joinNative(dir, "config.db"), &error));
   FP_CHECK(!library.resetLibraryData());
   library.closeAll();
   fptest::removeDir(dir);
@@ -325,14 +325,12 @@ FP_TEST(library_migrates_legacy_split_database) {
   // tracks DB is created empty on every launch, so the migration must run after
   // opening it and copy the four tables across (Database.swift:357-484).
   const std::string dir = fptest::tempDir("lib_migrate");
-  const std::string configPath = dir + "/config.db";
+  const std::string configPath = fptest::joinNative(dir, "config.db");
   // The pre-split config DB stored absolute paths; the tracks DB now lives
   // inside the library directory, so the migration must also rebase them (D6).
-  const std::string libraryDir = dir + "/library";
-  const std::string legacyA =
-      (std::filesystem::path(libraryDir) / "legacy-a.mp3").string();
-  const std::string legacyB =
-      (std::filesystem::path(libraryDir) / "legacy-b.mp3").string();
+  const std::string libraryDir = fptest::joinNative(dir, "library");
+  const std::string legacyA = fptest::joinNative(libraryDir, "legacy-a.mp3");
+  const std::string legacyB = fptest::joinNative(libraryDir, "legacy-b.mp3");
   {
     fp::Db legacy;
     std::string error;
@@ -366,7 +364,7 @@ FP_TEST(library_migrates_legacy_split_database) {
   fp::Library library;
   std::string error;
   FP_CHECK(library.openConfig(configPath, &error));
-  FP_CHECK(library.openTracks(libraryDir + "/tracks.db", &error));
+  FP_CHECK(library.openTracks(fptest::joinNative(libraryDir, "tracks.db"), &error));
   FP_CHECK(library.migrateLegacyTracks());
   FP_CHECK_EQ(library.trackCount(), static_cast<int64_t>(2));
   FP_CHECK_EQ(library.getPlaylists().size(), 1u);

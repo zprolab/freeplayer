@@ -1,0 +1,18 @@
+# Normalise text to LF in the repository and in working trees. Without this a
+# Windows checkout (core.autocrlf=true) produces CRLF files whose byte-for-byte
+# comparison against a generated LF file fails: `pnpm lint` / `pnpm test` on
+# Windows then disagree with CI for no real reason.
+* text=auto eol=lf
+
+# Binary artifacts: never touch their bytes.
+*.png binary
+*.ico binary
+*.icns binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.woff2 binary
+*.zip binary
+*.nupkg binary
+*.db binary
+*.sqlite binary

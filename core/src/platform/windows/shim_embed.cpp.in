@@ -1,0 +1,17 @@
+// FreePlayer Windows host — generated: embeds core/bridge/fp-shim.js.
+//
+// CMake substitutes the shim's bytes at configure time (see
+// set_property(CMAKE_CONFIGURE_DEPENDS ...) in core/CMakeLists.txt), exactly
+// like the Apple build embeds the generated Swift copy. There is one JS bridge
+// contract and every host injects those same bytes.
+namespace fp {
+namespace win {
+
+// `extern` keeps the definition external-linkage: a namespace-scope const would
+// otherwise be internal by default and the host would not find it.
+extern const char kBridgeShimSource[] = R"FPSHIM(
+@FP_SHIM_JS_SOURCE@
+)FPSHIM";
+
+}  // namespace win
+}  // namespace fp

@@ -40,7 +40,9 @@ std::string joinPath(const std::string& directory, const std::string& leaf) {
   if (directory.empty()) return leaf;
   const char last = directory.back();
   if (last == '/' || last == '\\') return directory + leaf;
-  return directory + "/" + leaf;
+  // Host paths use the platform separator; only the tracks.db relative form is
+  // pinned to '/'.
+  return directory + platform::separator() + leaf;
 }
 
 std::string fileNameOf(const std::string& path) {

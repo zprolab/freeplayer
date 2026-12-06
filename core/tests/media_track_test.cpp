@@ -170,11 +170,11 @@ struct MediaFixture {
 
   explicit MediaFixture(const std::string& tag) {
     root = fptest::tempDir(tag);
-    libraryDir = root + "/library";
+    libraryDir = fptest::joinNative(root, "library");
     std::error_code ec;
     fs::create_directories(libraryDir, ec);
     std::string error;
-    FP_CHECK(library.openConfig(root + "/config.db", &error));
+    FP_CHECK(library.openConfig(fptest::joinNative(root, "config.db"), &error));
     FP_CHECK(library.switchTracks(libraryDir, &error));
   }
   ~MediaFixture() {
@@ -185,12 +185,12 @@ struct MediaFixture {
   fp::paths::LibraryPolicy policy() const {
     fp::paths::LibraryPolicy value;
     value.libraryRoot = libraryDir;
-    value.style = fp::paths::Style::Posix;
+    value.style = fptest::styleForPath(libraryDir);
     value.canonicalize = &fp::paths::canonicalizePosix;
     return value;
   }
   std::string libraryPath(const std::string& relative) const {
-    return (fs::path(libraryDir) / relative).string();
+    return fptest::joinNative(libraryDir, relative);
   }
 
   /// Insert a row whose path is OUTSIDE the library directly through SQL. Since
@@ -215,7 +215,7 @@ struct MediaFixture {
   /// A pre-existing row the reset flow will overwrite (the Swift tests seeded
   /// rows through insertTrack too).
   int64_t insertTrack(const std::string& filePath) {
-    if (filePath.rfind(libraryDir + "/", 0) != 0) return insertOutsideTrack(filePath);
+    if (!fptest::isUnder(libraryDir, filePath)) return insertOutsideTrack(filePath);
     Json row = Json::object();
     row.set("title", Json::string("Old Title"));
     row.set("artist", Json::string("Old Artist"));
@@ -370,10 +370,10 @@ FP_TEST(media_reset_without_tags_clears_cover_and_stale_lyrics) {
 FP_TEST(media_reset_sidecar_lyrics_win_over_embedded) {
   MediaFixture fixture("reset_sidecar");
   const std::string albumDir = fixture.libraryPath("Artist/Album");
-  const std::string path = albumDir + "/Song.flac";
+  const std::string path = fptest::joinNative(albumDir, "Song.flac");
   writeFile(path, taggedFlac("Title", "Artist", "Album", "Rock",
                              "embedded lyrics", ""));
-  const std::string sidecar = albumDir + "/Song.lrc";
+  const std::string sidecar = fptest::joinNative(albumDir, "Song.lrc");
   writeFile(sidecar, "sidecar lyrics");
   const int64_t id = fixture.insertTrack(path);
   const std::string slot = fixture.policy().autoLrcPath(path, id);
