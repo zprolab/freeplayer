@@ -41,11 +41,7 @@ function unavailable(method: string): Promise<never> {
 /** Call one bridge method, rejecting with a named error when there is no bridge. */
 function call(method: string, ...args: unknown[]): Promise<unknown> {
   if (!bridgeClient.available) return unavailable(method);
-  // Property call keeps `this` bound to the client; extracting it would lose it.
-  return (bridgeClient.invoke as unknown as (name: string, ...callArgs: unknown[]) => Promise<unknown>)(
-    method,
-    ...args,
-  );
+  return bridgeClient.invokeRaw(method, ...args);
 }
 
 /**

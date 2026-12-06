@@ -62,6 +62,25 @@ export class BridgeClient {
     return this.resolveApi() !== undefined;
   }
 
+  /**
+   * Untyped invoke for the compatibility seam. Unlike `invoke`, the method name
+   * is not checked against the generated contract, so it is only used by
+   * `core/client.ts` until that seam is deleted; new code must use `invoke`.
+   */
+  invokeRaw(method: string, ...args: readonly unknown[]): Promise<unknown> {
+    const api = this.resolveApi();
+    if (api === undefined) return Promise.reject(new BridgeUnavailableError(method));
+    const fn = api[method];
+    if (typeof fn !== 'function') return Promise.reject(new BridgeUnavailableError(method));
+    let call: Promise<unknown>;
+    try {
+      call = (fn as (...callArgs: unknown[]) => Promise<unknown>).apply(api, [...args]);
+    } catch (error) {
+      return Promise.reject(new BridgeCallError(method, error));
+    }
+    return this.withTimeout(method, call);
+  }
+
   invoke<M extends BridgeMethod>(method: M, ...args: ArgsOf<M>): Promise<ResultOf<M>> {
     const api = this.resolveApi();
     if (api === undefined) return Promise.reject(new BridgeUnavailableError(method));
@@ -70,7 +89,7 @@ export class BridgeClient {
 
     let call: Promise<unknown>;
     try {
-      call = (fn as (...callArgs: unknown[]) => Promise<unknown>).apply(api, args);
+      call = (fn as (...callArgs: unknown[]) => Promise<unknown>).apply(api, [...args]);
     } catch (error) {
       return Promise.reject(new BridgeCallError(method, error));
     }

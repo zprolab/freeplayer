@@ -11,7 +11,7 @@
     "dist": "bash scripts/package.sh",
     "install:app": "bash scripts/install.sh",
     "test": "vitest run",
-    "lint": "eslint . && oxlint web tests --max-warnings 29 && node scripts/any-budget.mjs && node scripts/check-assertions.mjs && node scripts/generate-contract.mjs --check",
+    "lint": "eslint . && oxlint web tests --max-warnings 29 && node scripts/any-budget.mjs && node scripts/check-assertions.mjs && node scripts/check-architecture.mjs && node scripts/generate-contract.mjs --check",
     "test:watch": "vitest",
     "clean": "bash scripts/clean.sh",
     "run:app": "bash scripts/run-app.sh",

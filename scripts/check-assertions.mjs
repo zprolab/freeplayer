@@ -10,7 +10,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const ALLOWED = new Set(['web/core/client.ts']);
+const ALLOWED = new Set();
 const PATTERN = /as\s+unknown\s+as/;
 
 function walk(dir, out = []) {
@@ -39,4 +39,4 @@ if (offenders.length > 0) {
   for (const offender of offenders) console.error(`  ${offender}`);
   process.exit(1);
 }
-console.log('assertion budget: 0 outside the temporary core/client.ts seam');
+console.log('assertion budget: 0');
