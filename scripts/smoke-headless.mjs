@@ -52,6 +52,7 @@ const SCREENSHOT_PATH = path.join(REPO_ROOT, 'build', 'smoke-headless.png');
 // start (it is not compiled in), so the smoke run must always hand it the
 // absolute path instead of relying on the devhost's cwd-relative default.
 const SHIM_PATH = path.join(REPO_ROOT, 'core', 'bridge', 'fp-shim.js');
+const CONTRACT_SCHEMA_PATH = path.join(REPO_ROOT, 'web', 'contract', 'generated', 'schema.json');
 
 // Expected getStats() shape (the Stats view dereferences all of these).
 const STATS_KEYS = ['totalTracks', 'totalDuration', 'totalPlays', 'uniqueTracks',
@@ -77,6 +78,67 @@ function assertEqual(actual, expected, what) {
 function assertNumber(value, what) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new Error(`${what}: expected a finite number, got ${JSON.stringify(value)}`);
+  }
+}
+
+// ── generated contract validation ────────────────────────────────────────────
+// The same manifest that generates the app's validators also verifies the REAL
+// core's replies here: a shape the manifest does not describe fails the smoke.
+
+const contract = JSON.parse(fs.readFileSync(CONTRACT_SCHEMA_PATH, 'utf8'));
+
+function schemaOf(expr) {
+  const optional = expr.endsWith('?');
+  let clean = optional ? expr.slice(0, -1) : expr;
+  const nullableMatch = clean.match(/\|\s*null$/);
+  if (nullableMatch) clean = clean.slice(0, nullableMatch.index).trim();
+  if (clean.endsWith('[]')) return { kind: 'array', item: schemaOf(clean.slice(0, -2)) };
+  if (clean === 'number' || clean === 'string' || clean === 'boolean') return { kind: clean };
+  if (clean === 'SettingValue') return { kind: 'settingValue' };
+  return { kind: 'object', name: clean };
+}
+
+function validateContractValue(expr, value, pathLabel) {
+  const spec = schemaOf(expr);
+  if (spec.kind === 'settingValue') {
+    assert(value === null || ['string', 'number', 'boolean'].includes(typeof value),
+      `${pathLabel}: expected SettingValue, got ${JSON.stringify(value)}`);
+    return;
+  }
+  if (value === null) {
+    assert(/\|\s*null$/.test(expr), `${pathLabel}: unexpected null`);
+    return;
+  }
+  if (spec.kind === 'number') {
+    assertNumber(value, pathLabel);
+    return;
+  }
+  if (spec.kind === 'string') {
+    assert(typeof value === 'string', `${pathLabel}: expected string, got ${JSON.stringify(value)}`);
+    return;
+  }
+  if (spec.kind === 'boolean') {
+    assert(typeof value === 'boolean', `${pathLabel}: expected boolean, got ${JSON.stringify(value)}`);
+    return;
+  }
+  if (spec.kind === 'array') {
+    assert(Array.isArray(value), `${pathLabel}: expected array, got ${JSON.stringify(value)}`);
+    value.forEach((entry, index) => validateContractValue(expr.slice(0, -2), entry, `${pathLabel}[${index}]`));
+    return;
+  }
+  const schema = contract.schemas[spec.name];
+  assert(schema, `${pathLabel}: manifest has no schema ${spec.name}`);
+  assert(schema.type === 'object', `${pathLabel}: schema ${spec.name} is not an object`);
+  assert(typeof value === 'object' && value !== null && !Array.isArray(value),
+    `${pathLabel}: expected object, got ${JSON.stringify(value)}`);
+  for (const [key, property] of Object.entries(schema.properties)) {
+    const present = Object.prototype.hasOwnProperty.call(value, key);
+    if (!present) {
+      assert(property.endsWith('?') || property.includes('null'),
+        `${pathLabel}.${key}: missing required key`);
+      continue;
+    }
+    validateContractValue(property, value[key], `${pathLabel}.${key}`);
   }
 }
 
@@ -683,6 +745,32 @@ async function main() {
       state.toneTrack = toneTrack;
       state.tracks = data.tracks;
       return `${data.files.length} scanned, ${data.importResult.imported} imported, lrc=${lrc.path}`;
+    });
+
+    await runTest('contract: real-core replies match the generated manifest schemas', async () => {
+      requireBoot();
+      const replies = await evaluate(`(async () => {
+        const fp = window.freeplayer;
+        const playlists = await fp.getPlaylists();
+        const playlistId = playlists.length > 0 ? playlists[0].id : null;
+        return {
+          getStats: await fp.getStats('plays'),
+          getSetting: await fp.getSetting('volume'),
+          getTrackCount: await fp.getTrackCount(),
+          getTotalDuration: await fp.getTotalDuration(),
+          getTracks: await fp.getTracks({ search: '', sortBy: 'imported_at', sortDir: 'DESC' }),
+          getPlaylists: playlists,
+          getPlaylistTracks: playlistId === null ? [] : await fp.getPlaylistTracks(playlistId),
+          getEqState: await fp.getEqState(),
+          scanDirectory: await fp.scanDirectory(${JSON.stringify(sourceDir)}),
+          importFiles: await fp.importFiles({ files: [] }),
+        };
+      })()`);
+      for (const [method, expr] of Object.entries(contract.methods)) {
+        assert(Object.prototype.hasOwnProperty.call(replies, method), `contract call ${method} missing`);
+        validateContractValue(expr, replies[method], method);
+      }
+      return `${Object.keys(contract.methods).length} methods validated against the manifest`;
     });
 
     await runTest('reload: imported library + settings persist', async () => {

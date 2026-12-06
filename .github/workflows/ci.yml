@@ -149,7 +149,7 @@ jobs:
   # import pipeline and <audio> over HTTP range requests together, so without it
   # the transport could break without a single red check.
   smoke:
-    name: Headless smoke (linux)
+    name: Headless smoke + contract verify (linux)
     runs-on: ubuntu-latest
     # A smoke failure is a release blocker, never advisory.
     continue-on-error: false
@@ -175,7 +175,7 @@ jobs:
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DFP_BUILD_MACOS_APP=OFF -DFP_BUILD_TESTS=OFF
           cmake --build build/core --target fp_devhost
-      - name: Headless smoke (shipping app)
+      - name: Headless smoke + real-core contract verify
         env:
           CHROME_PATH: /usr/bin/google-chrome
-        run: pnpm smoke:headless
+        run: pnpm contract:verify

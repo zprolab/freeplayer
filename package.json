@@ -31,7 +31,8 @@
     "typecheck:tests": "tsc -p tests/tsconfig.json",
     "typecheck": "pnpm typecheck:web && pnpm typecheck:tests",
     "contract:generate": "node scripts/generate-contract.mjs",
-    "contract:check": "node scripts/generate-contract.mjs --check"
+    "contract:check": "node scripts/generate-contract.mjs --check",
+    "contract:verify": "node scripts/smoke-headless.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
