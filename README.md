@@ -3,7 +3,7 @@
 本地音乐播放器：macOS 原生 App + Windows 原生宿主 + iPad/iPhone 兼容层。没有登录、没有账号、没有遥测，你的音乐文件留在你自己的设备上。
 
 - macOS 13+（Apple Silicon，M-系列芯片）
-- Windows 10/11（x64；ARM64 版本可交叉编译，运行需要 Windows on ARM；需要 WebView2 Runtime，Windows 11 自带）
+- Windows 10/11（amd64；ARM64 版本可交叉编译，运行需要 Windows on ARM；需要 WebView2 Runtime，Windows 11 自带）
 - iPadOS 17+（iPad）
 - iOS 17+（iPhone，独立 target，源码复用 iPad 平台层）
 - 默认完全离线。只有手动打开 "Auto-Fetch Lyrics & Covers" 并且启用对应内置插件后，遇到缺歌词/封面/元数据的歌曲，才会由你自己的机器把曲目标题、艺人、专辑发给 LRCLIB（歌词）、iTunes Search API（封面）、MusicBrainz（元数据/封面）查询。开关默认关闭。字体从写下这句话开始都是离线加载。
@@ -56,7 +56,7 @@ core/                    唯一实现树 / 唯一 CMake 入口
 构建：
 
 - macOS：`cmake -S core -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/macos --target FreePlayerShell`，或直接 `pnpm run bundle` 生成 `build/macos/FreePlayer.app`
-- Windows：`pnpm run build:windows:x64`（产物 `build/windows-x64/FreePlayer.exe` + `web/`）；ARM64 用 `pnpm run build:windows:arm64` 在 x64 机器上交叉编译。CMake 会自动下载 SQLite amalgamation 与 WebView2 NuGet SDK（离线构建用 `-DFP_SQLITE_DIR=...` / `-DFP_WEBVIEW2_DIR=...`）。
+- Windows：`pnpm run build:windows:amd64`（产物 `build/windows-amd64/FreePlayer.exe` + `web/`）；ARM64 用 `pnpm run build:windows:arm64` 在 amd64 机器上交叉编译。CMake 会自动下载 SQLite amalgamation 与 WebView2 NuGet SDK（离线构建用 `-DFP_SQLITE_DIR=...` / `-DFP_WEBVIEW2_DIR=...`）。
 - iPad / iPhone：XcodeGen（`core/project.yml`，引用同一 core 源码树 + iOS 平台层）
 - core 测试：`cmake -S core -B build/core -DFP_SANITIZERS=ON -DFP_BUILD_MACOS_APP=OFF && cmake --build build/core && ./build/core/fp_tests`（Windows 上 `pnpm run test:windows` 会一并跑 core 单测和宿主 `--self-test`）
 - 无头冒烟：`pnpm run smoke:headless`
@@ -83,8 +83,8 @@ core/                    唯一实现树 / 唯一 CMake 入口
 - 支持格式以 WebKit / WebView2(Chromium) 的解码能力为准（MP3/FLAC/WAV/OGG/M4A/AAC/Opus/AIFF）；WMA/APE/WavPack/TAK/DTS/AC3/AMR 会被导入扫描跳过。ReplayGain 只解析 MP3（ID3 TXXX）与 FLAC（Vorbis comment）里的标签；M4A 的 freeform atom、OGG 容器不做解析，这些格式的曲目增益按 0 处理。
 - 动态音量的测量走系统解码器：macOS 上 AVFoundation、Windows 上 Media Foundation。它们不认识的容器（多数 macOS 版本上的 OGG Vorbis/Opus；Windows 上未安装 Web Media Extensions 时的 OGG/Opus）会被标记为测量失败并跳过，这些曲目继续使用 ReplayGain 标签（没有标签就按 0 dB）。单曲测量上限为 1 小时；超过部分不参与计算。测量结果与文件大小绑定：同一路径的文件被替换后，旧测量作废并在后台重测。
 - iPad/iPhone 只写 Now Playing 信息，锁屏/控制中心/耳机键的播放控制尚未注册（`MPRemoteCommandCenter` 只在 macOS 侧接）。
-- Windows 宿主需要 Microsoft Edge WebView2 Runtime（Windows 11 自带，Windows 10 需要安装）；媒体键通过全局热键注册，被其他程序占用时对应按键不会触发；ARM64 包只能在 Windows on ARM 上运行（x64 Windows 不能执行 ARM64）。
-- Windows 上 `pnpm run dev`（Vite 开发服务器 + 原生外壳热加载）仍是 macOS 专用流程；Windows 开发用 `pnpm build` + `pnpm run build:windows:x64` 构建并运行 `build/windows-x64/FreePlayer.exe`。
+- Windows 宿主需要 Microsoft Edge WebView2 Runtime（Windows 11 自带，Windows 10 需要安装）；媒体键通过全局热键注册，被其他程序占用时对应按键不会触发；ARM64 包只能在 Windows on ARM 上运行（amd64 Windows 不能执行 ARM64）。
+- Windows 上 `pnpm run dev`（Vite 开发服务器 + 原生外壳热加载）仍是 macOS 专用流程；Windows 开发用 `pnpm build` + `pnpm run build:windows:amd64` 构建并运行 `build/windows-amd64/FreePlayer.exe`。
 
 ## 插件
 
@@ -126,8 +126,8 @@ CMake 会自动取 SQLite amalgamation 和 WebView2 SDK，不需要单独装原�
 ```powershell
 pnpm install
 pnpm build                          # → dist/
-pnpm run build:windows:x64          # → build/windows-x64/FreePlayer.exe
-.\build\windows-x64\FreePlayer.exe  # WebView2 Runtime 由系统提供
+pnpm run build:windows:amd64        # → build/windows-amd64/FreePlayer.exe
+.\build\windows-amd64\FreePlayer.exe  # WebView2 Runtime 由系统提供
 ```
 
 `scripts/build-windows.ps1` 的 `-Test` 会跑 core 单测与宿主自检，`-Package` 会输出 `build/release/` 下的 zip；ARM64 交叉编译用 `-Arch arm64`（不需要 ARM 机器，但运行需要 Windows on ARM）。
@@ -147,11 +147,11 @@ pnpm run test:windows     # Windows：core 单测 + 宿主 --self-test（导入/
 pnpm run build        # vite build → dist/
 pnpm run bundle       # 打包 FreePlayer.app
 pnpm run dist         # build + bundle → zip + dmg，输出到 build/release/
-pnpm run build:windows:package  # Windows x64：构建 + 测试 + zip
+pnpm run build:windows:package  # Windows amd64：构建 + 测试 + zip
 ```
 
 产物命名：`FreePlayer-<version>-mac-arm64-<timestamp>.{zip,dmg}`（macOS）、
-`FreePlayer-<version>-win-<x64|arm64>-<timestamp>.zip`（Windows；zip 内含 `FreePlayer.exe`、`web/` 与许可证文件）。
+`FreePlayer-<version>-win-<amd64|arm64>-<timestamp>.zip`（Windows；两个架构各一个 zip，内含 `FreePlayer.exe`、`web/` 与许可证文件）。
 
 ### iPad / iPhone 构建
 

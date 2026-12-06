@@ -9,11 +9,12 @@ permissions:
   contents: write
 
 jobs:
-  # ── Windows x64 + ARM64 release zips ──
-  # Cross-built on windows-latest (MSVC ships the arm64 toolchain). The zips are
+  # ── Windows amd64 + ARM64 release zips ──
+  # One zip per architecture is a release requirement (win-amd64 and win-arm64),
+  # cross-built on windows-latest (MSVC ships the arm64 toolchain). The zips are
   # uploaded as workflow artifacts and attached by the release job below.
   windows:
-    name: Windows packages (x64 + arm64)
+    name: Windows packages (amd64 + arm64)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -29,17 +30,26 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            build/windows-x64/third_party
+            build/windows-amd64/third_party
             build/windows-arm64/third_party
-            build/windows-x64/_deps
+            build/windows-amd64/_deps
             build/windows-arm64/_deps
           key: windows-native-sqlite-3460100-webview2-3719.77
-      - name: Build and package Windows x64
+      - name: Build and package Windows amd64
         shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch x64 -Test -Package
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch amd64 -Test -Package
       - name: Build and package Windows ARM64
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64 -SkipWeb -Package
+      - name: Assert one zip per architecture
+        shell: pwsh
+        run: |
+          $zips = Get-ChildItem build/release/FreePlayer-*-win-*.zip -ErrorAction SilentlyContinue
+          foreach ($arch in @('amd64', 'arm64')) {
+            if (-not ($zips | Where-Object { $_.Name -match "-win-$arch-" })) {
+              throw "missing Windows $arch release zip (found: $($zips.Name -join ', '))"
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
@@ -143,7 +153,7 @@ jobs:
               echo ""
               echo "- macOS build is ad-hoc signed (not notarized): first launch requires right-click → Open, or \`xattr -d com.apple.quarantine <path>\`."
               echo "- macOS 13+ / Apple Silicon only."
-              echo "- Windows zips (win-x64, win-arm64) require the Microsoft Edge WebView2 Runtime (bundled with Windows 11; install it on Windows 10); ARM64 build only runs on Windows on ARM."
+              echo "- Windows zips (win-amd64, win-arm64) require the Microsoft Edge WebView2 Runtime (bundled with Windows 11; install it on Windows 10); the ARM64 build only runs on Windows on ARM."
               echo "- iPad \`.ipa\` is an unsigned Release arm64 device build (no signing team) — sideloadable via a jailbreak, Filza, or your own signing tool."
               echo "- iPhone \`.ipa\` is an unsigned Release arm64 device build — same as iPad but for iPhone."
             fi
@@ -170,6 +180,11 @@ jobs:
           # build-ios.sh); iPhone carries the FreePlayer-iPhone- prefix.
           MAC_ARTIFACTS=$(ls build/release/FreePlayer-$VER-mac-arm64-* | tr '\n' ' ')
           WIN_ARTIFACTS=$(ls build/release/FreePlayer-$VER-win-* | tr '\n' ' ')
+          # The release must ship BOTH Windows architectures. The build job
+          # asserts this, but check again here so a partial artifact download can
+          # never publish a release with only one zip.
+          echo "$WIN_ARTIFACTS" | grep -q -- "-win-amd64-" || { echo "::error::missing Windows amd64 zip"; exit 1; }
+          echo "$WIN_ARTIFACTS" | grep -q -- "-win-arm64-" || { echo "::error::missing Windows arm64 zip"; exit 1; }
           IPAD_IPA=$(ls build/release/FreePlayer-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
           IPHONE_IPA=$(ls build/release/FreePlayer-iPhone-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
           # A missing glob must fail the release, not silently ship without

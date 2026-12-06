@@ -1,11 +1,14 @@
 #!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-Builds the FreePlayer Windows host (Win32 + WebView2) for x64 or ARM64.
+Builds the FreePlayer Windows host (Win32 + WebView2) for amd64 or ARM64.
 
 .DESCRIPTION
-Runs on an x64 Windows machine for both architectures: MSVC ships an ARM64
+Runs on an amd64 Windows machine for both architectures: MSVC ships an ARM64
 cross toolchain (vcvarsamd64_arm64.bat), so no ARM hardware is needed to build.
+The release workflow ships one zip per architecture:
+FreePlayer-<version>-win-amd64-<timestamp>.zip and
+FreePlayer-<version>-win-arm64-<timestamp>.zip.
 The result is a self-contained folder next to the exe:
 
     <build-dir>/FreePlayer.exe
@@ -16,8 +19,9 @@ WebView2 and SQLite are fetched by CMake on a cold cache
 (-DFP_WEBVIEW2_DIR / -DFP_SQLITE_DIR for offline builds).
 
 .PARAMETER Arch
-x64 (default) or arm64. ARM64 output only runs on Windows on ARM (x64 Windows
-cannot execute ARM64 binaries), which is why CI only compiles it.
+amd64 (default) or arm64. `x64` is accepted as an alias for amd64. ARM64 output
+only runs on Windows on ARM (amd64 Windows cannot execute ARM64 binaries), which
+is why CI only compiles it.
 
 .PARAMETER Configuration
 Debug or Release (default Release).
@@ -32,11 +36,11 @@ Build and run fp_tests.exe plus the host `--self-test` gate.
 Produce build/release/FreePlayer-<version>-win-<arch>-<timestamp>.zip.
 
 .EXAMPLE
-pwsh scripts/build-windows.ps1 -Arch x64 -Test -Package
+pwsh scripts/build-windows.ps1 -Arch amd64 -Test -Package
 #>
 [CmdletBinding()]
 param(
-  [ValidateSet('x64', 'arm64')][string]$Arch = 'x64',
+  [ValidateSet('amd64', 'arm64', 'x64')][string]$Arch = 'amd64',
   [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
   [switch]$SkipWeb,
   [switch]$Test,
@@ -45,6 +49,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# `x64` stays a supported alias for older scripts/docs, but artifacts are named
+# with the architecture the Windows ecosystem uses for release assets (amd64).
+if ($Arch -eq 'x64') { $Arch = 'amd64' }
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not $BuildDir) { $BuildDir = Join-Path $Root "build\windows-$Arch" }
 
