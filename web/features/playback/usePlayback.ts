@@ -203,6 +203,16 @@ export function usePlayback() {
   const playHandlersRef = useRef({ togglePlayPause, handleNext, handlePrev });
   playHandlersRef.current = { togglePlayPause, handleNext, handlePrev };
 
+  // Native media keys are registered by the backbone's PlaybackController; the
+  // UI supplies navigation until the backbone stores own the library/queue.
+  useEffect(() => {
+    backbone.setTransportHandlers({
+      next: () => playHandlersRef.current.handleNext(),
+      previous: () => playHandlersRef.current.handlePrev(),
+    });
+    return () => backbone.setTransportHandlers(null);
+  }, [backbone]);
+
   // Transport state → reducer bridge. The Backbone player store is the
   // authority (PlaybackController translates engine events into it); the
   // reducer is the mirror the legacy UI still reads. Engine events that are not
@@ -295,13 +305,6 @@ export function usePlayback() {
     };
   }, [engine]);
 
-  // Push playback state to the main process for the tray menu. The native side
-  // only reads isPlaying, so re-sending on track change carries no information.
-  useEffect(() => {
-      // The client rejects when there is no bridge; this is fire-and-forget.
-      client.playback.sendState(state.isPlaying).catch(() => {});
-  }, [state.isPlaying]);
-
   // The native shells cannot resume a Web Audio context for us (it lives in the
   // page), so they call this global after an audio-session interruption ends, a
   // wake from sleep or an output-route change. requestRecovery() resumes and,
@@ -316,23 +319,6 @@ export function usePlayback() {
     };
   }, [engine]);
 
-  // System media keys — one global handler, dispatching through the ref so the
-  // latest handlers are used. Unmount re-registers a no-op rather than leaving a
-  // stale handler dispatching into unmounted state.
-  useEffect(() => {
-    const handler = (action: string): void => {
-      const h = playHandlersRef.current;
-      switch (action) {
-        case 'playpause': h.togglePlayPause(); break;
-        case 'next': h.handleNext(); break;
-        case 'previous': h.handlePrev(); break;
-      }
-    };
-    client.playback.onMediaKey(handler);
-    return () => {
-      client.playback.onMediaKey(() => {});
-    };
-  }, []);
 
   return {
     playTrack,

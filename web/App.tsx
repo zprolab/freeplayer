@@ -299,24 +299,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [dispatch, togglePlayPause, state.visualizerMode, dialogOpen]);
 
-  // Tray menu playback control — use ref to avoid listener leak on re-renders
-  const playbackHandlersRef = useRef<any>({ togglePlayPause, handleNext, handlePrev });
-  playbackHandlersRef.current = { togglePlayPause, handleNext, handlePrev };
-
-  useEffect(() => {
-    const handler = ({ action }: any) => {
-      const h = playbackHandlersRef.current;
-      switch (action) {
-        case 'playpause': h.togglePlayPause(); break;
-        case 'next': h.handleNext(); break;
-        case 'previous': h.handlePrev(); break;
-      }
-    };
-    // client.on returns the only way to detach (the bridge has no off), so the
-    // effect must hand it back — otherwise a StrictMode/HMR remount leaves the
-    // old handler registered.
-    return client.playback.onControl(handler);
-  }, []); // register once; ref always has latest handlers
 
   // Equalizer: init from DB once, apply live curve changes
   const eqHandlerRef = useRef<any>(undefined);

@@ -16,8 +16,9 @@ export function getBackbone(): Backbone {
     client: new BridgeClient({ timeoutMs: 600_000 }),
     engine: getPlaybackEngine(),
     queue: getQueueStore(),
-    ownPushSubscription: false,
+    ownPushSubscription: true,
     autoAdvance: false,
+    pushChannels: 'transport',
   });
   return backbone;
 }

@@ -37,6 +37,11 @@ export interface BackboneOptions {
   ownPushSubscription?: boolean;
   /** Auto-advance on engine 'ended'; the UI owns transport during migration. */
   autoAdvance?: boolean;
+  /**
+   * Which native push channels the facade subscribes to. `transport` leaves
+   * onEqChange to the UI (the bridge has a single handler slot per channel).
+   */
+  pushChannels?: 'all' | 'transport';
 }
 
 export interface BackboneSnapshot {
@@ -75,6 +80,8 @@ export class Backbone {
   private readonly unsubscribePush: () => void;
   private readonly unsubscribeEnded: () => void;
   private readonly unsubscribeEq: () => void;
+  private transportNext: (() => void) | null = null;
+  private transportPrevious: (() => void) | null = null;
   private disposed = false;
 
   constructor(options: BackboneOptions) {
@@ -106,13 +113,19 @@ export class Backbone {
       reportPlaybackState: async (isPlaying) => {
         await this.client.invoke('sendPlaybackState', isPlaying);
       },
-      onNext: () => this.next(),
-      onPrevious: () => this.previous(),
+      onNext: () => (this.transportNext !== null ? this.transportNext() : this.next()),
+      onPrevious: () => (this.transportPrevious !== null ? this.transportPrevious() : this.previous()),
       onOutputIssue: (kind, reason) => {
         console.warn(`[backbone] audio output ${kind}: ${reason}`);
       },
     });
-    this.unsubscribePush = options.ownPushSubscription === false ? () => {} : this.client.subscribe(this.pushHandlers);
+    this.unsubscribePush = options.ownPushSubscription === false
+      ? () => {}
+      : this.client.subscribe(
+          options.pushChannels === 'transport'
+            ? { onMediaKey: this.pushHandlers.onMediaKey, onPlaybackControl: this.pushHandlers.onPlaybackControl }
+            : this.pushHandlers,
+        );
     this.unsubscribeEq = this.eq.subscribe(() => {
       const snapshot = this.eq.snapshot;
       this.engine.applyEq(snapshot.gains, snapshot.enabled);
@@ -139,6 +152,12 @@ export class Backbone {
     this.applyPersistedSettings();
     this.queue.setTracks(this.library.all.map(toTrackRef));
     return { platform, setup, tracks: this.library.all, playlists: this.playlists.all };
+  }
+
+  /** While the UI still owns transport, native media keys route to it. */
+  setTransportHandlers(handlers: { next?: () => void; previous?: () => void } | null): void {
+    this.transportNext = handlers?.next ?? null;
+    this.transportPrevious = handlers?.previous ?? null;
   }
 
   // ── playback commands ──
