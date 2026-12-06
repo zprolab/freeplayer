@@ -1,3 +1,4 @@
+import { resetSettingsCacheForTests } from '@/core/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Same lightweight react harness as useTraySettings.test.ts: useEffect/useState
@@ -76,6 +77,7 @@ function runEffects() {
 }
 
 beforeEach(() => {
+  resetSettingsCacheForTests();
   reset();
   window.freeplayer = {
     getSetting: vi.fn(async () => null),
@@ -89,7 +91,7 @@ describe('useVisualizerQuality', () => {
     const { changeQuality } = useVisualizerQuality();
     runEffects();
     changeQuality('precise');
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     // The original bug: this key was missing from FPBridge's allowlist, so every
     // write answered false and the preference reverted on the next launch.
     expect(fp.setSetting).toHaveBeenCalledWith({ key: SETTING_KEY, value: 'precise' });
@@ -109,8 +111,8 @@ describe('useVisualizerQuality', () => {
     fp.getSetting = vi.fn(async () => 'precise');
     useVisualizerQuality();
     runEffects();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fp.getSetting).toHaveBeenCalledWith(SETTING_KEY);
     expect(audioEngine.getFftSize()).toBe(16384);
   });
@@ -119,8 +121,8 @@ describe('useVisualizerQuality', () => {
     fp.getSetting = vi.fn(async () => 'nonsense');
     useVisualizerQuality();
     runEffects();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(audioEngine.getFftSize()).toBe(8192);
   });
 
@@ -130,8 +132,8 @@ describe('useVisualizerQuality', () => {
     const { changeQuality } = useVisualizerQuality();
     runEffects();
     changeQuality('balanced');
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(err).toHaveBeenCalled();
     err.mockRestore();
   });

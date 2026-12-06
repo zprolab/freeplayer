@@ -1,3 +1,4 @@
+import { resetSettingsCacheForTests } from '@/core/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Same lightweight React harness as useTraySettings.test.ts: effects and state
@@ -82,6 +83,7 @@ async function flush(times = 6) {
 }
 
 beforeEach(() => {
+  resetSettingsCacheForTests();
   reset();
   playerState.currentTrack = null;
   fp.getSetting = vi.fn(async (key) => {

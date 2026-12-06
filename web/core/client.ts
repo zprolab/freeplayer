@@ -10,6 +10,8 @@
 // working until each consumer is ported.
 
 import { BridgeClient } from '@/bridge/index';
+import { SettingsStore } from '@/domain/settings/store';
+import { SETTING_KEYS, type SettingKey } from '@/domain/settings/model';
 
 export type SettingValue = string | number | boolean | null;
 
@@ -66,11 +68,57 @@ function on(_channel: string, method: string, callback: (payload: unknown) => vo
 }
 
 // ── settings ────────────────────────────────────────────────────────────────
+// Reads/writes go through the backbone SettingsStore: it loads the key set once,
+// keeps a synchronous cache (so UI effects don't re-query native per render) and
+// persists through the bridge. Plugin-scoped keys (`plugin.*`) are not part of
+// the known setting table and keep the direct bridge path.
+const KNOWN_SETTING_KEYS = new Set<string>(Object.values(SETTING_KEYS));
+let settingsStore: SettingsStore | null = null;
+const loadedKeys = new Set<string>();
+
+function store(): SettingsStore {
+  settingsStore ??= new SettingsStore(bridgeClient);
+  return settingsStore;
+}
+
+/** Test-only: drop the cache so each case starts from its own bridge stubs. */
+export function resetSettingsCacheForTests(): void {
+  settingsStore = null;
+  loadedKeys.clear();
+}
+
+function isKnownSetting(key: string): key is SettingKey {
+  return KNOWN_SETTING_KEYS.has(key);
+}
+
 export const settings = {
-  get: (key: string): Promise<SettingValue> => call('getSetting', key) as Promise<SettingValue>,
-  set: (key: string, value: unknown): Promise<unknown> => call('setSetting', { key, value }),
+  /** The shared store, for the app composition root (Backbone injection). */
+  store,
+  async get(key: string): Promise<SettingValue> {
+    if (!isKnownSetting(key)) return call('getSetting', key) as Promise<SettingValue>;
+    if (!loadedKeys.has(key)) {
+      const value = await call('getSetting', key).catch(() => undefined);
+      store().applyCached(key, (value ?? null) as SettingValue);
+      loadedKeys.add(key);
+    }
+    return (store().get(key) ?? null) as SettingValue;
+  },
+  /** Read straight from native, bypassing the cache (resync after a failed write). */
+  getFresh(key: string): Promise<SettingValue> {
+    return call('getSetting', key) as Promise<SettingValue>;
+  },
+  async set(key: string, value: unknown): Promise<unknown> {
+    // Keep the historical raw-value write (the native bridge accepts it and the
+    // behaviour suite pins it), then refresh the synchronous cache.
+    if (!isKnownSetting(key)) return call('setSetting', { key, value });
+    // No cache load on the write path: a write must not wait for the full key
+    // set, and the native answer is the source of truth for success.
+    const result = await call('setSetting', { key, value });
+    store().applyCached(key, value as SettingValue);
+    return result;
+  },
   async getOr(key: string, fallback: unknown): Promise<unknown> {
-    const value = await call('getSetting', key).catch(() => undefined);
+    const value = await settings.get(key);
     return value === undefined || value === null || value === '' ? fallback : value;
   },
 };

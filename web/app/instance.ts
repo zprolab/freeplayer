@@ -8,6 +8,7 @@ import { BridgeClient } from '@/bridge';
 import { Backbone } from '@/app/backbone';
 import { getPlaybackEngine } from '@/app/playback-engine';
 import { getQueueStore } from '@/app/queue';
+import { settings as coreSettings } from '@/core/client';
 
 let backbone: Backbone | null = null;
 
@@ -16,6 +17,7 @@ export function getBackbone(): Backbone {
     client: new BridgeClient({ timeoutMs: 600_000 }),
     engine: getPlaybackEngine(),
     queue: getQueueStore(),
+    settings: coreSettings.store(),
     ownPushSubscription: true,
     autoAdvance: false,
     pushChannels: 'transport',

@@ -74,6 +74,16 @@ export class SettingsStore {
     this.emit();
   }
 
+  /**
+   * Cache a value that was persisted through another path. The compatibility
+   * layer (core/client) keeps its historical raw-value bridge write, then calls
+   * this so later synchronous reads see the new value.
+   */
+  applyCached(key: SettingKey, value: SettingValue): void {
+    this.values.set(key, value);
+    this.emit();
+  }
+
   async setBool(key: SettingKey, value: boolean): Promise<void> {
     await this.client.invoke('setSetting', { key, value: boolToStored(value) });
     this.values.set(key, value);

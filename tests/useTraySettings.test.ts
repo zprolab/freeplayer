@@ -1,3 +1,4 @@
+import { resetSettingsCacheForTests } from '@/core/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Lightweight react harness (same pattern as useAutoMeta.test.ts): the hook
@@ -86,6 +87,7 @@ async function flush() {
 }
 
 beforeEach(() => {
+  resetSettingsCacheForTests();
   reset();
   fp.getSetting = vi.fn(async () => null);
   fp.setSetting = vi.fn(async () => true);

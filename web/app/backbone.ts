@@ -30,6 +30,8 @@ export interface BackboneOptions {
   engine?: PlaybackEngine;
   /** Injectable queue; production shares the UI's process-lifetime QueueStore. */
   queue?: QueueStore;
+  /** Injectable settings store; production shares core/client's cached store. */
+  settings?: SettingsStore;
   /**
    * UI-owned push channels: when false the facade does not subscribe to the
    * native bridge (the UI still owns media keys/Now Playing during migration).
@@ -89,7 +91,7 @@ export class Backbone {
     this.engine = options.engine ?? new PlaybackEngine();
     this.queue = options.queue ?? new QueueStore();
     this.player = createStore(playerReducer, initialPlayerState);
-    this.settings = new SettingsStore(this.client);
+    this.settings = options.settings ?? new SettingsStore(this.client);
     this.library = new LibraryStore(this.client);
     this.playlists = new PlaylistStore(this.client);
     this.imports = new ImportService(this.client);

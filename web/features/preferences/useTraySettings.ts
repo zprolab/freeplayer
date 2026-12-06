@@ -101,7 +101,7 @@ export function useTraySettings() {
     const ok = await persist(key, gen,
       () => client.settings.set(key, val),
       () => resync(key, gen,
-        () => client.settings.get(key),
+        () => client.settings.getFresh(key),
         (v) => { if (isLatest(key, gen)) setTrayEnabled(asBool(v)); }));
     if (ok && isLatest(key, gen)) setTrayEnabled(val);
   };
@@ -112,7 +112,7 @@ export function useTraySettings() {
     const ok = await persist(key, gen,
       () => client.settings.set(key, val),
       () => resync(key, gen,
-        () => client.settings.get(key),
+        () => client.settings.getFresh(key),
         (v) => { if (isLatest(key, gen)) setTrayNotify(asBool(v)); }));
     if (ok && isLatest(key, gen)) setTrayNotify(val);
   };
@@ -138,7 +138,7 @@ export function useTraySettings() {
       if (!isLatest(key, gen)) return;
       setSettingsError(SAVE_FAILED);
       await resync(key, gen,
-        () => client.settings.get(key),
+        () => client.settings.getFresh(key),
         () => {}); // keep the native-confirmed state; the DB mirror is best-effort
       return;
     }
@@ -153,7 +153,7 @@ export function useTraySettings() {
     const ok = await persist(key, gen,
       () => client.settings.set(key, val ? '1' : '0'),
       () => resync(key, gen,
-        () => client.settings.get(key),
+        () => client.settings.getFresh(key),
         (v) => { if (isLatest(key, gen)) setStartHidden(asBool(v)); }));
     if (!ok) return;
     client.shell.setLoginItem({ openAtLogin: startOnBoot, openAsHidden: val }).catch(() => {});
