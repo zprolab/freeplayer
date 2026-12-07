@@ -74,11 +74,11 @@ core/                    唯一实现树 / 唯一 CMake 入口
 - **动态音量（响度归一化）**：设置里开启后，原生层解码每首歌（Apple 用 AVFoundation、Windows 用 Media Foundation），计算 BS.1770 综合响度（LUFS）与采样峰值，把结果记到 `tracks` 行；播放时自动用 `目标响度 − 实测响度` 调整增益，并按峰值上限（−1 dBFS）防止削波。目标可设 −30 到 −6 LUFS，默认 −18 LUFS（ReplayGain 2.0 参考）。曲线标定与 pyloudnorm 一致；没有测量结果或功能关闭时，仍回退到文件自带的 ReplayGain 标签。开启后旧曲库会在后台逐批补测，新导入的曲目导入完成后自动补测，设置页显示进度，也可以手动 "Analyze now" 重试解码失败的曲目。
 - **音频输出中断恢复**：系统音频被其他 App 占用、通话/Siri 打断、输出设备切换或休眠唤醒后，WebKit 可能让 `<audio>` 继续"播放"但 AudioContext 不再出声。现在监听 `statechange`，把 Safari 的 `interrupted` 状态按 suspended 处理并重试 `resume()`；同时用元素时钟和 AudioContext 时钟做看门狗，发现"元素在走、上下文时钟冻住"时重建 AudioContext 和 `<audio>` 元素（`MediaElementAudioSourceNode` 每个元素只能创建一次，所以必须换元素），保留播放位置与播放状态。macOS 侧用 CoreAudio 监听默认输出设备变化和独占访问（hog mode）的释放，iOS 侧监听 AVAudioSession 中断结束与路由变化，主动让页面在新的输出设备上重建音频链路；macOS 休眠唤醒也会主动触发。Windows 由 Chromium/WebView2 自己处理输出设备切换，页面侧看门狗同样生效。
 - **全局媒体键**：播放/暂停、上一首、下一首，窗口在后台也能响应。iPad/iPhone 上会把正在播放的信息同步到控制中心（锁屏/控制中心的按钮接线见"已知限制"）。
-- **Windows 宿主**：Win32 窗口 + WebView2，UI 和 macOS 共用同一份 web bundle；本地 loopback HTTP 同时服务 `dist/` 和带 Range 的库内音频（`<audio>` 能拖进度），桥走 `window.chrome.webview`。带托盘菜单（显示/隐藏、播放控制、退出）、关闭到托盘、全局媒体键、原生文件夹/文件选择器、登录项、独立 EQ 窗口和单实例；标题栏用系统原生的，深色模式自动跟随。
+- **Windows 宿主**：Win32 窗口 + WebView2，UI 和 macOS 共用同一份 web bundle；本地 loopback HTTP 同时服务 `dist/` 和带 Range 的库内音频（`<audio>` 能拖进度），桥走 `window.chrome.webview`。带托盘菜单（显示/隐藏、播放控制、退出）、关闭到托盘、全局媒体键、原生文件夹/文件选择器、登录项、独立 EQ 窗口和单实例；窗口是无边框的，标题栏区域自绘（右上角自绘最小化/最大化/关闭，顶部和侧栏都能拖动，双击最大化，右键出系统菜单），标题栏拖动和贴屏行为走系统原生逻辑；深色模式自动跟随。
 - **波形可视化**：播放时实时画波形（Web Audio Analyser），自带频谱图。
 - **均衡器**：10 段（31Hz~16kHz），内置几个预设，独立小窗调节，设置全局持久化。
 - **沉浸模式**：全屏无干扰播放界面。
-- 浅色内容区 + 深色侧栏/沉浸面板，标题栏隐藏（Windows 使用系统标题栏并自动跟随深色模式），界面字体只用本机已装字体（设置里可以选等宽字体）。
+- 浅色内容区 + 深色侧栏/沉浸面板，标题栏隐藏（Windows 同样没有系统标题栏，窗口按钮由页面自绘），界面字体只用本机已装字体（设置里可以选等宽字体）。
 
 ## 已知限制
 
@@ -88,6 +88,7 @@ core/                    唯一实现树 / 唯一 CMake 入口
 - Windows 宿主需要 Microsoft Edge WebView2 Runtime（Windows 11 自带，Windows 10 需要安装）；媒体键通过全局热键注册，被其他程序占用时对应按键不会触发；ARM64 包只能在 Windows on ARM 上运行（amd64 Windows 不能执行 ARM64）。
 - Windows 上 `pnpm run dev`（Vite 开发服务器 + 原生外壳热加载）仍是 macOS 专用流程；Windows 开发用 `pnpm build` + `pnpm run build:windows:amd64` 构建并运行 `build/windows-amd64/FreePlayer.exe`。
 - Windows 发布工具链是 MSVC（`cl.exe`）；clang-cl 23 试过：能编能跑、测试全过，但 exe 大约大 24%，core 测试也没测出性能差别，所以没换。想用 clang 的警告/诊断可以在本地试，发布别用它。
+- Windows 的自绘标题栏是页面里的按钮，不是原生 caption 控件，所以 Win11 里把鼠标悬停在最大化按钮上不会弹出贴靠布局浮层（点最大化/双击标题栏/拖到屏幕边缘都正常）；要好用贴靠直接用系统的 Win+方向键或拖到边缘。
 
 ## 插件
 

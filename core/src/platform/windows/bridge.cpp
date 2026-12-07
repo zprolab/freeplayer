@@ -81,7 +81,52 @@ void invokeCore(const std::shared_ptr<WebViewState>& target, uint64_t id,
   fp_core_invoke(method.c_str(), argsJson.c_str(), id, coreReplyTrampoline, box);
 }
 
-// ── platform-only methods ──────────────────────────────────────────────────
+// ── frameless main-window chrome ───────────────────────────────────────────
+
+/// Start the native move loop for the frameless main window. Consecutive
+/// mousedowns at (almost) the same point within the double-click time mean a
+/// double-click on the custom title area, which toggles maximize.
+void beginWindowDrag(HWND hwnd) {
+  if (hwnd == nullptr) return;
+  POINT point{};
+  if (!GetCursorPos(&point)) return;
+  static HWND lastHwnd = nullptr;
+  static DWORD lastTick = 0;
+  static POINT lastPoint{};
+  const DWORD now = static_cast<DWORD>(GetTickCount64());
+  const int doubleClickX = GetSystemMetrics(SM_CXDOUBLECLK);
+  const int doubleClickY = GetSystemMetrics(SM_CYDOUBLECLK);
+  const int dx = point.x > lastPoint.x ? point.x - lastPoint.x : lastPoint.x - point.x;
+  const int dy = point.y > lastPoint.y ? point.y - lastPoint.y : lastPoint.y - point.y;
+  if (hwnd == lastHwnd && now - lastTick <= GetDoubleClickTime() &&
+      dx <= doubleClickX / 2 && dy <= doubleClickY / 2) {
+    lastHwnd = nullptr;
+    lastTick = 0;
+    ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+    return;
+  }
+  lastHwnd = hwnd;
+  lastTick = now;
+  lastPoint = point;
+  ReleaseCapture();
+  SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(point.x, point.y));
+}
+
+/// Right-click on the custom title area: show the native system menu at the
+/// cursor and forward the chosen command.
+void showWindowSystemMenu(HWND hwnd) {
+  if (hwnd == nullptr) return;
+  HMENU menu = GetSystemMenu(hwnd, FALSE);
+  if (menu == nullptr) return;
+  POINT point{};
+  if (!GetCursorPos(&point)) return;
+  SetForegroundWindow(hwnd);
+  const int command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                     point.x, point.y, 0, hwnd, nullptr);
+  if (command != 0) {
+    PostMessageW(hwnd, WM_SYSCOMMAND, static_cast<WPARAM>(command), 0);
+  }
+}
 
 std::string trackAudioPath(int64_t trackId) {
   const Json row =
@@ -246,6 +291,25 @@ bool dispatchPlatform(const std::shared_ptr<WebViewState>& target, uint64_t id,
     replyJson(target, id, "null");
     return true;
   }
+  if (method == "__windowControl") {
+    // Caption buttons injected into the main window (frameless shell).
+    const std::string action =
+        args.size() > 0 && args.at(0).isString() ? args.at(0).asString() : std::string();
+    HWND hwnd = target ? target->hwnd : nullptr;
+    if (hwnd != nullptr) {
+      if (action == "minimize") {
+        ShowWindow(hwnd, SW_MINIMIZE);
+      } else if (action == "maximize") {
+        ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+      } else if (action == "restore") {
+        ShowWindow(hwnd, SW_RESTORE);
+      } else if (action == "close") {
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+      }
+    }
+    replyJson(target, id, "null");
+    return true;
+  }
   if (method == "__console") {
     // Host console hook: page errors/warnings forwarded for the dev console. No
     // reply is needed (the shim sends id 0 and does not track it).
@@ -258,6 +322,12 @@ bool dispatchPlatform(const std::shared_ptr<WebViewState>& target, uint64_t id,
     return true;
   }
   if (method == "__dragStart") {
+    if (target && target->hwnd != nullptr) beginWindowDrag(target->hwnd);
+    replyJson(target, id, "null");
+    return true;
+  }
+  if (method == "__systemMenu") {
+    if (target && target->hwnd != nullptr) showWindowSystemMenu(target->hwnd);
     replyJson(target, id, "null");
     return true;
   }

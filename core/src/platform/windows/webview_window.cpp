@@ -178,9 +178,20 @@ bool WebViewWindow::create(HINSTANCE instance, bool hidden) {
     registered = true;
   }
 
+  // The main window uses a frameless (but still resizable/maximizable) shell so
+  // the web UI can draw its own title area. The injected chrome script adds the
+  // min/max/close buttons and hands drag/right-click on the page's title regions
+  // to the host, which starts the native move loop or shows the system menu. The
+  // Equalizer stays a normal tool window with the system title bar.
+  const bool custom_chrome = state_->kind == WindowKind::Main;
+  const DWORD style = custom_chrome
+                          ? (WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX |
+                             WS_SYSMENU)
+                          : WS_OVERLAPPEDWINDOW;
+  const DWORD exStyle = custom_chrome ? WS_EX_APPWINDOW : 0;
   state_->hwnd = CreateWindowExW(
-      0, className, title_.c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-      CW_USEDEFAULT, width_, height_, nullptr, nullptr, instance, this);
+      exStyle, className, title_.c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
+      width_, height_, nullptr, nullptr, instance, this);
   if (state_->hwnd == nullptr) {
     std::fprintf(stderr, "[window] CreateWindowExW failed: %s\n",
                  errorText("CreateWindowExW").c_str());
@@ -190,6 +201,16 @@ bool WebViewWindow::create(HINSTANCE instance, bool hidden) {
   int physicalHeight = height_;
   physicalWindowSize(width_, height_, &physicalWidth, &physicalHeight);
   centerOnPrimaryMonitor(state_->hwnd, physicalWidth, physicalHeight);
+  if (custom_chrome) {
+    // Windows 11 rounded corners + no DWM border line: the custom chrome owns
+    // the whole frame. Both attributes are ignored on older Windows.
+    const DWORD cornerPreference = 2;  // DWMWCP_ROUND
+    DwmSetWindowAttribute(state_->hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */,
+                          &cornerPreference, sizeof(cornerPreference));
+    const DWORD borderColor = 0xFFFFFFFE;  // DWMWA_COLOR_NONE
+    DwmSetWindowAttribute(state_->hwnd, 34 /* DWMWA_BORDER_COLOR */, &borderColor,
+                          sizeof(borderColor));
+  }
   // IDI_APPICON is the generated tile icon (resource id 1 in app.rc).
   HICON icon = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(1),
                                              IMAGE_ICON, 0, 0,
@@ -265,6 +286,10 @@ void WebViewWindow::onControllerReady(ICoreWebView2Controller* controller) {
     settings->put_AreHostObjectsAllowed(FALSE);
     settings->put_IsZoomControlEnabled(FALSE);
     settings->put_IsBuiltInErrorPageEnabled(TRUE);
+    // The custom chrome implements caption drag/double-click/system-menu in the
+    // injected script + host (see __dragStart/__systemMenu). WebView2's own
+    // non-client-region support is left off: mixing both would start two move
+    // loops, and the page's app-region CSS is inert without it.
   }
 
   // The prelude is host config (the shim may only READ __FP_SHELL); the shim is
@@ -282,8 +307,102 @@ void WebViewWindow::onControllerReady(ICoreWebView2Controller* controller) {
       "+(e.filename||'')+':'+(e.lineno||''));});"
       "window.addEventListener('unhandledrejection',function(e){var r=e.reason;"
       "s('error','unhandledrejection: '+String(r&&(r.stack||r.message)||r));});})();";
-  const std::string script = App::instance().preludeScript() + "\n" +
-                             kBridgeShimSource + "\n" + kConsoleHook;
+  // Main-window chrome: three Windows-style caption buttons over the page's own
+  // top bar, plus the drag/right-click forwarding that makes that bar behave like
+  // a real caption. Colors are inherited from the bar so the buttons follow the
+  // light/dark UI without extra plumbing.
+  static const char* const kWindowChromeScript = R"FPCSS(
+(function () {
+  if (window.__fpWindowChromeInstalled) return;
+  window.__fpWindowChromeInstalled = true;
+  function post(method, args) {
+    try { window.chrome.webview.postMessage({ id: 0, method: method, args: args }); } catch (e) {}
+  }
+  var CSS = [
+    '#fp-window-controls{position:fixed;top:0;right:0;height:40px;display:flex;align-items:stretch;z-index:2147483000;-webkit-app-region:no-drag;font-family:"Segoe UI",system-ui,sans-serif;}',
+    '#fp-window-controls button{box-sizing:border-box;width:46px;height:40px;margin:0;padding:0;border:0;background:transparent;color:inherit;display:flex;align-items:center;justify-content:center;cursor:default;-webkit-app-region:no-drag;transition:background-color .1s;}',
+    '#fp-window-controls button:hover{background:rgba(128,128,128,.18);}',
+    '#fp-window-controls button:active{background:rgba(128,128,128,.28);}',
+    '#fp-window-controls button[data-action="close"]:hover{background:#c42b1c;color:#fff;}',
+    '#fp-window-controls button[data-action="close"]:active{background:#b22a1b;color:#fff;}',
+    '#fp-window-controls svg{width:10px;height:10px;display:block;}',
+    '#fp-window-controls .fp-restore-icon{display:none;}',
+    '.top-bar{padding-right:158px !important;}'
+  ].join('');
+  function icon(inner) { return '<svg viewBox="0 0 10 10" aria-hidden="true">' + inner + '</svg>'; }
+  function install() {
+    if (document.getElementById('fp-window-controls')) return;
+    var style = document.createElement('style');
+    style.id = 'fp-window-chrome-style';
+    style.textContent = CSS;
+    document.head.appendChild(style);
+    var bar = document.querySelector('.top-bar');
+    var controls = document.createElement('div');
+    controls.id = 'fp-window-controls';
+    controls.innerHTML =
+      '<button type="button" data-action="minimize" aria-label="Minimize">' + icon('<path d="M1 5h8" stroke="currentColor" stroke-width="1"/>') + '</button>' +
+      '<button type="button" data-action="maximize" aria-label="Maximize"><span class="fp-max-icon">' + icon('<rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"/>') + '</span><span class="fp-restore-icon">' + icon('<path d="M3 1.5h5.5V7" fill="none" stroke="currentColor" stroke-width="1"/><rect x="1.5" y="3" width="5.5" height="5.5" fill="none" stroke="currentColor" stroke-width="1"/>') + '</span></button>' +
+      '<button type="button" data-action="close" aria-label="Close">' + icon('<path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" stroke-width="1.1"/>') + '</button>';
+    if (bar) {
+      bar.appendChild(controls);
+    } else {
+      // Onboarding has no top bar; its step strip is the drag handle instead.
+      document.body.appendChild(controls);
+      controls.style.color = '#555';
+    }
+    controls.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+    controls.addEventListener('click', function (e) {
+      var button = e.target.closest('button');
+      if (!button) return;
+      e.preventDefault();
+      e.stopPropagation();
+      post('__windowControl', [button.getAttribute('data-action')]);
+    });
+    // Caption dragging: the shim's -webkit-app-region mapping is WebKit-only,
+    // and WebView2's non-client support is deliberately off (see
+    // onControllerReady). These listeners hand mousedown/right-click on the
+    // page's title regions to the host, which starts the native move loop or
+    // shows the system menu. The host reads the cursor itself, so no DPR math.
+    var DRAG_SEL = '.top-bar, .sidebar, .sidebar-header, .sidebar-logo, .onboarding-steps';
+    var NO_DRAG_SEL = '.top-bar-right, .sidebar-nav, .sidebar-footer, .nav-item,' +
+      ' button, input, textarea, select, a, [contenteditable], #fp-window-controls';
+    function inDragRegion(target) {
+      return !!(target && target.closest && target.closest(DRAG_SEL) &&
+                !target.closest(NO_DRAG_SEL));
+    }
+    window.addEventListener('mousedown', function (e) {
+      if (e.button !== 0 || !inDragRegion(e.target)) return;
+      e.preventDefault();
+      post('__dragStart', []);
+    }, true);
+    window.addEventListener('contextmenu', function (e) {
+      if (!inDragRegion(e.target)) return;
+      e.preventDefault();
+      post('__systemMenu', []);
+    }, true);
+    window.__fpWindowState = function (maximized) {
+      var button = controls.querySelector('[data-action="maximize"]');
+      if (!button) return;
+      var maxIcon = button.querySelector('.fp-max-icon');
+      var restoreIcon = button.querySelector('.fp-restore-icon');
+      if (maxIcon) maxIcon.style.display = maximized ? 'none' : 'flex';
+      if (restoreIcon) restoreIcon.style.display = maximized ? 'flex' : 'none';
+      button.setAttribute('aria-label', maximized ? 'Restore' : 'Maximize');
+    };
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', install);
+  } else {
+    install();
+  }
+})();
+)FPCSS";
+  std::string script = App::instance().preludeScript() + "\n" +
+                       kBridgeShimSource + "\n" + kConsoleHook;
+  if (state_->kind == WindowKind::Main) {
+    script += "\n";
+    script += kWindowChromeScript;
+  }
   state->webview->AddScriptToExecuteOnDocumentCreated(
       widen(script).c_str(),
       Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
@@ -393,6 +512,7 @@ void WebViewWindow::onControllerReady(ICoreWebView2Controller* controller) {
                   "console.error('[host] viewport '+window.innerWidth+'x'+"
                   "window.innerHeight+' dpr '+window.devicePixelRatio)");
             }
+            pushMaximizeState(true);
             return S_OK;
           })
           .Get(),
@@ -417,6 +537,16 @@ void WebViewWindow::resizeWebView() {
   RECT bounds{};
   if (!GetClientRect(state_->hwnd, &bounds)) return;
   state_->controller->put_Bounds(bounds);
+}
+
+void WebViewWindow::pushMaximizeState(bool force) {
+  if (!state_ || !state_->alive || state_->hwnd == nullptr) return;
+  const bool maximized = IsZoomed(state_->hwnd) != 0;
+  if (!force && maximizeStateKnown_ && maximized == lastMaximized_) return;
+  lastMaximized_ = maximized;
+  maximizeStateKnown_ = true;
+  state_->executeScript(std::string("window.__fpWindowState && window.__fpWindowState(") +
+                        (maximized ? "true" : "false") + ");");
 }
 
 void WebViewWindow::showWindow(int command) {
@@ -495,7 +625,29 @@ LRESULT WebViewWindow::handleMessage(HWND hwnd, UINT message, WPARAM wparam,
     }
     case WM_SIZE:
       resizeWebView();
+      pushMaximizeState();
       return 0;
+    case WM_NCCALCSIZE:
+      // The frameless main window keeps its WS_THICKFRAME resize border when
+      // floating, but a maximized window must not show that 6px border around
+      // the work area: use the monitor work area as the client rect while
+      // zoomed (the restore path falls back to the normal calculation). The
+      // WS_MAXIMIZE style bit is checked as well because IsZoomed() may still
+      // be false while the style transition is being processed.
+      if (wparam != 0 && state_->kind == WindowKind::Main &&
+          (IsZoomed(hwnd) ||
+           (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_MAXIMIZE) != 0)) {
+        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+        MONITORINFO monitor{};
+        monitor.cbSize = sizeof(monitor);
+        if (params != nullptr &&
+            GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                            &monitor)) {
+          params->rgrc[0] = monitor.rcWork;
+          return 0;
+        }
+      }
+      break;
     case WM_DPICHANGED: {
       const RECT* suggested = reinterpret_cast<const RECT*>(lparam);
       if (suggested != nullptr) {
@@ -514,6 +666,19 @@ LRESULT WebViewWindow::handleMessage(HWND hwnd, UINT message, WPARAM wparam,
         const double scale = dpi == 0 ? 1.0 : static_cast<double>(dpi) / 96.0;
         info->ptMinTrackSize.x = static_cast<LONG>(minWidth_ * scale);
         info->ptMinTrackSize.y = static_cast<LONG>(minHeight_ * scale);
+        // The main window is a WS_POPUP shell; without this a maximize would
+        // cover the taskbar instead of the monitor work area.
+        if (state_->kind == WindowKind::Main) {
+          MONITORINFO monitor{};
+          monitor.cbSize = sizeof(monitor);
+          if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                              &monitor)) {
+            info->ptMaxPosition.x = monitor.rcWork.left - monitor.rcMonitor.left;
+            info->ptMaxPosition.y = monitor.rcWork.top - monitor.rcMonitor.top;
+            info->ptMaxSize.x = monitor.rcWork.right - monitor.rcWork.left;
+            info->ptMaxSize.y = monitor.rcWork.bottom - monitor.rcWork.top;
+          }
+        }
       }
       return 0;
     }

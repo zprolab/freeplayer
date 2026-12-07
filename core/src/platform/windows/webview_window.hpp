@@ -81,6 +81,10 @@ class WebViewWindow {
   void installWebView(ICoreWebView2Environment* environment);
   void onControllerReady(ICoreWebView2Controller* controller);
   void resizeWebView();
+  /// Tell the injected window chrome whether the window is maximized so the
+  /// custom maximize/restore button shows the right glyph. `force` is used after
+  /// a navigation, when the document starts with the default (maximize) glyph.
+  void pushMaximizeState(bool force = false);
 
   std::shared_ptr<WebViewState> state_;
   std::wstring title_;
@@ -90,6 +94,8 @@ class WebViewWindow {
   int minHeight_ = 600;
   bool hidden_ = false;
   bool dark_ = true;
+  bool lastMaximized_ = false;
+  bool maximizeStateKnown_ = false;
   HINSTANCE instance_ = nullptr;
 };
 
