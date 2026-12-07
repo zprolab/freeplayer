@@ -357,17 +357,19 @@ FP_TEST(paths_canonicalize_posix_missing_tail_stays_lexical) {
   // symlink: macOS keeps temp dirs under /var -> /private/var, and POSIX CI
   // containers sometimes export a symlinked TMPDIR. canonicalize() resolves the
   // longest existing prefix with realpath() and re-appends the lexical tail, so
-  // the expectation must start from the canonical root, not the spelling the
-  // fixture was created with.
+  // build the expectations from the canonical root. Starting the input from the
+  // canonical spelling also keeps the test about the missing-tail rule instead
+  // of the host's spelling of its temp directory (Windows CI can report TEMP
+  // with different casing or a short name than GetFinalPathNameByHandleW).
   const std::string canonicalRoot = fp::paths::canonicalizePosix(root.path);
-  const std::string missing = join(root.path, "new/deeper/file.mp3");
+  const std::string missing = join(canonicalRoot, "new/deeper/file.mp3");
   fs::path expectedMissing(canonicalRoot);
   expectedMissing /= "new/deeper/file.mp3";
   expectedMissing.make_preferred();
   FP_CHECK_EQ(fp::paths::canonicalizePosix(missing),
               expectedMissing.lexically_normal().string());
   // Nothing exists under a unique name: the lexical normal form is returned.
-  const std::string nothing = join(root.path, "fp-definitely-missing/a/../b");
+  const std::string nothing = join(canonicalRoot, "fp-definitely-missing/a/../b");
   fs::path expectedNothing(canonicalRoot);
   expectedNothing /= "fp-definitely-missing/a/../b";
   expectedNothing.make_preferred();
