@@ -3,14 +3,14 @@
 本地音乐播放器：macOS 原生 App + Windows 原生宿主 + iPad/iPhone 兼容层。没有登录、没有账号、没有遥测，你的音乐文件留在你自己的设备上。
 
 - macOS 13+（Apple Silicon，M-系列芯片）
-- Windows 10/11（amd64；ARM64 版本可交叉编译，运行需要 Windows on ARM；需要 WebView2 Runtime，Windows 11 自带）
+- Windows 10/11（amd64 / ARM64 双架构发布；ARM64 只交叉编译，给 Windows on ARM 用；需要 WebView2 Runtime，Windows 11 自带）
 - iPadOS 17+（iPad）
 - iOS 17+（iPhone，独立 target，源码复用 iPad 平台层）
 - 默认完全离线。只有手动打开 "Auto-Fetch Lyrics & Covers" 并且启用对应内置插件后，遇到缺歌词/封面/元数据的歌曲，才会由你自己的机器把曲目标题、艺人、专辑发给 LRCLIB（歌词）、iTunes Search API（封面）、MusicBrainz（元数据/封面）查询。开关默认关闭。字体从写下这句话开始都是离线加载。
 
 ## 技术栈
 
-前端 React 19 + Vite；数据/元数据/响度/导入/路径策略/桥接/URL scheme 服务是一个平台中立的 C++ 核心（`core/`，同一份代码编进 macOS、iOS、Windows）。平台宿主只保留 WebView、窗口/托盘、原生对话框、音频会话和 AVFoundation（Apple）/ Media Foundation（Windows）、ImageIO / WIC、URLSession / WinHTTP 这类系统机制；SQLite 用系统库（Windows 构建时自动取 amalgamation），无 Electron、无运行时 npm 依赖，安装包很小。
+前端 React 19 + Vite；数据/元数据/响度/导入/路径策略/桥接/URL scheme 服务是一个平台中立的 C++ 核心（`core/`，同一份代码编进 macOS、iOS、Windows）。平台宿主只保留 WebView、窗口/托盘、原生对话框、音频会话和 AVFoundation（Apple）/ Media Foundation（Windows）、ImageIO / WIC、URLSession / WinHTTP 这类系统机制；SQLite 用系统库（Windows 构建时自动取 amalgamation），无 Electron、无运行时 npm 依赖，安装包很小（Windows amd64 zip 现在大概 1.2 MB）。
 
 支持格式：MP3、FLAC、WAV、OGG、M4A、AAC、Opus、AIFF。WMA、APE、WavPack、TAK、DTS、AC3、AMR 不在支持范围：WebKit / WebView2(Chromium) 没有这些格式的解码器，导入时会被跳过（而不是导入后无法播放）。
 
@@ -56,11 +56,12 @@ core/                    唯一实现树 / 唯一 CMake 入口
 构建：
 
 - macOS：`cmake -S core -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/macos --target FreePlayerShell`，或直接 `pnpm run bundle` 生成 `build/macos/FreePlayer.app`
-- Windows：`pnpm run build:windows:amd64`（产物 `build/windows-amd64/FreePlayer.exe` + `web/`）；ARM64 用 `pnpm run build:windows:arm64` 在 amd64 机器上交叉编译。CMake 会自动下载 SQLite amalgamation 与 WebView2 NuGet SDK（离线构建用 `-DFP_SQLITE_DIR=...` / `-DFP_WEBVIEW2_DIR=...`）。
+- Windows：`pnpm run build:windows:amd64`（产物 `build/windows-amd64/FreePlayer.exe` + `web/`）；ARM64 用 `pnpm run build:windows:arm64` 在 amd64 机器上交叉编译，不需要 ARM 机器。CMake 会自动下载 SQLite amalgamation 与 WebView2 NuGet SDK（离线构建用 `-DFP_SQLITE_DIR=...` / `-DFP_WEBVIEW2_DIR=...`）。打包用 `-Package`，默认开 LTO 压体积，不想开就 `-NoLto`。
 - iPad / iPhone：XcodeGen（`core/project.yml`，引用同一 core 源码树 + iOS 平台层）
 - core 测试：`cmake -S core -B build/core -DFP_SANITIZERS=ON -DFP_BUILD_MACOS_APP=OFF && cmake --build build/core && ./build/core/fp_tests`（Windows 上 `pnpm run test:windows` 会一并跑 core 单测和宿主 `--self-test`）
 - 无头冒烟：`pnpm run smoke:headless`
 - Web 重写树：`pnpm typecheck:web && pnpm test:web && pnpm build:next`（产物 `dist/`，可配合 `fp_devhost --dist dist` 联调）
+- CI：平台无关的 core 单测已经挪到 Linux 跑（clang + libc++，还会用符号链接的 TMPDIR 再跑一遍，覆盖 macOS `/var` 的情况），macOS runner 只编 Swift 宿主，Windows runner 跑 core 单测 + 宿主自检并交叉编译 ARM64 做门禁——macOS 的机器时间只花在只有它能干的事上，省钱。
 
 ## 功能
 
@@ -73,6 +74,7 @@ core/                    唯一实现树 / 唯一 CMake 入口
 - **动态音量（响度归一化）**：设置里开启后，原生层解码每首歌（Apple 用 AVFoundation、Windows 用 Media Foundation），计算 BS.1770 综合响度（LUFS）与采样峰值，把结果记到 `tracks` 行；播放时自动用 `目标响度 − 实测响度` 调整增益，并按峰值上限（−1 dBFS）防止削波。目标可设 −30 到 −6 LUFS，默认 −18 LUFS（ReplayGain 2.0 参考）。曲线标定与 pyloudnorm 一致；没有测量结果或功能关闭时，仍回退到文件自带的 ReplayGain 标签。开启后旧曲库会在后台逐批补测，新导入的曲目导入完成后自动补测，设置页显示进度，也可以手动 "Analyze now" 重试解码失败的曲目。
 - **音频输出中断恢复**：系统音频被其他 App 占用、通话/Siri 打断、输出设备切换或休眠唤醒后，WebKit 可能让 `<audio>` 继续"播放"但 AudioContext 不再出声。现在监听 `statechange`，把 Safari 的 `interrupted` 状态按 suspended 处理并重试 `resume()`；同时用元素时钟和 AudioContext 时钟做看门狗，发现"元素在走、上下文时钟冻住"时重建 AudioContext 和 `<audio>` 元素（`MediaElementAudioSourceNode` 每个元素只能创建一次，所以必须换元素），保留播放位置与播放状态。macOS 侧用 CoreAudio 监听默认输出设备变化和独占访问（hog mode）的释放，iOS 侧监听 AVAudioSession 中断结束与路由变化，主动让页面在新的输出设备上重建音频链路；macOS 休眠唤醒也会主动触发。Windows 由 Chromium/WebView2 自己处理输出设备切换，页面侧看门狗同样生效。
 - **全局媒体键**：播放/暂停、上一首、下一首，窗口在后台也能响应。iPad/iPhone 上会把正在播放的信息同步到控制中心（锁屏/控制中心的按钮接线见"已知限制"）。
+- **Windows 宿主**：Win32 窗口 + WebView2，UI 和 macOS 共用同一份 web bundle；本地 loopback HTTP 同时服务 `dist/` 和带 Range 的库内音频（`<audio>` 能拖进度），桥走 `window.chrome.webview`。带托盘菜单（显示/隐藏、播放控制、退出）、关闭到托盘、全局媒体键、原生文件夹/文件选择器、登录项、独立 EQ 窗口和单实例；标题栏用系统原生的，深色模式自动跟随。
 - **波形可视化**：播放时实时画波形（Web Audio Analyser），自带频谱图。
 - **均衡器**：10 段（31Hz~16kHz），内置几个预设，独立小窗调节，设置全局持久化。
 - **沉浸模式**：全屏无干扰播放界面。
@@ -85,6 +87,7 @@ core/                    唯一实现树 / 唯一 CMake 入口
 - iPad/iPhone 只写 Now Playing 信息，锁屏/控制中心/耳机键的播放控制尚未注册（`MPRemoteCommandCenter` 只在 macOS 侧接）。
 - Windows 宿主需要 Microsoft Edge WebView2 Runtime（Windows 11 自带，Windows 10 需要安装）；媒体键通过全局热键注册，被其他程序占用时对应按键不会触发；ARM64 包只能在 Windows on ARM 上运行（amd64 Windows 不能执行 ARM64）。
 - Windows 上 `pnpm run dev`（Vite 开发服务器 + 原生外壳热加载）仍是 macOS 专用流程；Windows 开发用 `pnpm build` + `pnpm run build:windows:amd64` 构建并运行 `build/windows-amd64/FreePlayer.exe`。
+- Windows 发布工具链是 MSVC（`cl.exe`）；clang-cl 23 试过：能编能跑、测试全过，但 exe 大约大 24%，core 测试也没测出性能差别，所以没换。想用 clang 的警告/诊断可以在本地试，发布别用它。
 
 ## 插件
 
@@ -120,7 +123,7 @@ pnpm run install:app  # 可选（macOS）：构建并安装到 /Applications
 pnpm run dev          # 可选（macOS）：起 Vite 开发服务器并编译运行原生外壳
 ```
 
-Windows 开发需要 Visual Studio（C++ 桌面工作负载）、CMake/Ninja、Node 20+ 与 pnpm 11；
+Windows 开发需要 Visual Studio 2022/2026（C++ 桌面工作负载，MSVC）、CMake/Ninja、Node 20+ 与 pnpm 11；
 CMake 会自动取 SQLite amalgamation 和 WebView2 SDK，不需要单独装原生依赖：
 
 ```powershell
@@ -130,7 +133,7 @@ pnpm run build:windows:amd64        # → build/windows-amd64/FreePlayer.exe
 .\build\windows-amd64\FreePlayer.exe  # WebView2 Runtime 由系统提供
 ```
 
-`scripts/build-windows.ps1` 的 `-Test` 会跑 core 单测与宿主自检，`-Package` 会输出 `build/release/` 下的 zip；ARM64 交叉编译用 `-Arch arm64`（不需要 ARM 机器，但运行需要 Windows on ARM）。
+`scripts/build-windows.ps1` 的 `-Test` 会跑 core 单测与宿主自检，`-Package` 会输出 `build/release/` 下的 zip，并默认开 LTO（`-NoLto` 关掉）；amd64 zip 现在大概 1.17 MB，arm64 约 1.12 MB。ARM64 交叉编译用 `-Arch arm64`（不需要 ARM 机器，但只能在 Windows on ARM 上跑）。
 
 测试与检查：
 
@@ -139,6 +142,7 @@ pnpm test                 # vitest：音频引擎、均衡器、metadata、播�
 pnpm lint                 # eslint（CI 里与 test/build 同为门禁）
 bash scripts/test-simulator.sh unit   # iOS 模拟器 XCTest（需要 Xcode）
 pnpm run test:windows     # Windows：core 单测 + 宿主 --self-test（导入/响度/封面/歌词）
+.\build\windows-amd64\FreePlayer.exe --self-test   # 不建窗口，单跑宿主自检
 ```
 
 打包：
@@ -148,10 +152,11 @@ pnpm run build        # vite build → dist/
 pnpm run bundle       # 打包 FreePlayer.app
 pnpm run dist         # build + bundle → zip + dmg，输出到 build/release/
 pnpm run build:windows:package  # Windows amd64：构建 + 测试 + zip（默认启用 LTO）
+pwsh scripts/build-windows.ps1 -Arch arm64 -SkipWeb -Package  # Windows ARM64
 ```
 
 产物命名：`FreePlayer-<version>-mac-arm64-<timestamp>.{zip,dmg}`（macOS）、
-`FreePlayer-<version>-win-<amd64|arm64>-<timestamp>.zip`（Windows；两个架构各一个 zip，内含 `FreePlayer.exe`、`web/` 与许可证文件）。
+`FreePlayer-<version>-win-<amd64|arm64>-<timestamp>.zip`（Windows；两个架构各一个 zip，内含 `FreePlayer.exe`、`web/` 与许可证文件）。release workflow 会断言 amd64 和 arm64 两份 zip 都在，缺一个直接失败，不会只发一半。
 
 ### iPad / iPhone 构建
 
