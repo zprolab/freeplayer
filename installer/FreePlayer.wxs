@@ -1,0 +1,67 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="FreePlayer $(var.DisplayVersion)"
+           Manufacturer="FreePlayer contributors"
+           Version="$(var.MsiVersion)"
+           ProductCode="$(var.ProductCode)"
+           UpgradeCode="$(var.UpgradeCode)"
+           Scope="perUser"
+           Compressed="yes"
+           Language="1033"
+           InstallerVersion="500">
+
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPCOMMENTS" Value="FreePlayer local music player" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of FreePlayer is already installed." />
+
+    <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Per-user install: no elevation, no Program Files, no machine-wide state. -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="FreePlayer">
+          <Directory Id="WEBFOLDER" Name="web">
+            <Directory Id="WEBASSETS" Name="assets" />
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="FreePlayer" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="FreePlayer" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="WebFiles" />
+      <ComponentGroupRef Id="WebAssets" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.ExePath)" />
+      <Files Include="$(var.DocsDir)\LICENSE" />
+      <Files Include="$(var.DocsDir)\THIRD-PARTY-NOTICES.txt" />
+      <Files Include="$(var.DocsDir)\SOURCE-DISTRIBUTION.md" />
+    </ComponentGroup>
+    <ComponentGroup Id="WebFiles" Directory="WEBFOLDER">
+      <Files Include="$(var.WebDir)\index.html" />
+    </ComponentGroup>
+    <ComponentGroup Id="WebAssets" Directory="WEBASSETS">
+      <Files Include="$(var.WebDir)\assets\*" />
+    </ComponentGroup>
+
+    <Component Id="StartMenuShortcut" Directory="AppMenuFolder" Guid="$(var.ShortcutGuid)">
+      <Shortcut Id="StartMenuShortcut"
+                Name="FreePlayer"
+                Description="Local music player"
+                Target="[INSTALLFOLDER]FreePlayer.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon"
+                Advertise="no" />
+      <RemoveFolder Id="RemoveAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\FreePlayer" Name="StartMenuShortcut"
+                     Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

@@ -55,6 +55,9 @@ The script fetches the SQLite amalgamation and the WebView2 SDK through CMake
 runs the portable core tests and the host `--self-test`, and writes
 `build/release/FreePlayer-<version>-win-<arch>-<timestamp>.zip`.
 `-Package` enables link-time optimisation (pass `-NoLto` to disable it).
+The per-user MSI installers are built from the same build directories by
+`scripts/build-msi.ps1` (WiX v5); they do not bundle the WebView2 Runtime — the
+app asks before opening Microsoft's online bootstrapper if it is missing.
 `-Arch arm64` cross-compiles the ARM64 build on the same amd64 machine (running it
 requires Windows on ARM).
 

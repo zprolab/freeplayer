@@ -49,6 +49,7 @@ core/                    唯一实现树 / 唯一 CMake 入口
 ├── tools/devhost/       无头宿主：loopback HTTP + 真 dist + headless Chrome 冒烟
 ├── tests/               C++ 单测（含平台中立性门禁）
 └── CMakeLists.txt       唯一构建入口（fpcore / fp_tests / fp_devhost / macOS App / Windows App）
+installer/               Windows MSI（WiX v5）安装包定义，见 `scripts/build-msi.ps1`
 ```
 
 桥接调用链：渲染层 `window.freeplayer` → 主机传输（WebKit / HTTP / WebView2 / Android）→ **core 的方法注册表优先**（`fp_core_has_method` / `fp_core_invoke`），只有平台专属方法（对话框、托盘、登录项、打开 EQ 窗等）留在宿主。宿主不再知道桥方法清单、URL scheme 的 MIME/Range/库内策略、导航锁定规则或诊断文件格式，这些都从 core 的 C ABI 拿。
@@ -136,6 +137,16 @@ pnpm run build:windows:amd64        # → build/windows-amd64/FreePlayer.exe
 
 `scripts/build-windows.ps1` 的 `-Test` 会跑 core 单测与宿主自检，`-Package` 会输出 `build/release/` 下的 zip，并默认开 LTO（`-NoLto` 关掉）；amd64 zip 现在大概 1.17 MB，arm64 约 1.12 MB。ARM64 交叉编译用 `-Arch arm64`（不需要 ARM 机器，但只能在 Windows on ARM 上跑）。
 
+MSI 安装包是 per-user 的（装到 `%LOCALAPPDATA%\Programs\FreePlayer`，不需要管理员权限），不内嵌 WebView2 Runtime。先构建对应架构的宿主，再：
+
+```powershell
+pnpm run build:msi            # → build/release/FreePlayer-<version>-win-{amd64,arm64}.msi
+pnpm run build:msi:amd64      # 只打 amd64
+pnpm run build:msi:arm64      # 只打 ARM64
+```
+
+生成 MSI 需要 WiX v5：`dotnet tool install --global wix --version 5.0.2`。首次启动时如果系统没有 WebView2 Runtime，FreePlayer 会弹窗询问，确认后打开微软官方的 WebView2 在线安装程序（约 2 MB，运行时本身是联网下载的）；装完重新打开即可。
+
 测试与检查：
 
 ```sh
@@ -154,10 +165,13 @@ pnpm run bundle       # 打包 FreePlayer.app
 pnpm run dist         # build + bundle → zip + dmg，输出到 build/release/
 pnpm run build:windows:package  # Windows amd64：构建 + 测试 + zip（默认启用 LTO）
 pwsh scripts/build-windows.ps1 -Arch arm64 -SkipWeb -Package  # Windows ARM64
+pnpm run build:msi              # Windows MSI：amd64 + arm64（需要 WiX v5）
 ```
 
 产物命名：`FreePlayer-<version>-mac-arm64-<timestamp>.{zip,dmg}`（macOS）、
-`FreePlayer-<version>-win-<amd64|arm64>-<timestamp>.zip`（Windows；两个架构各一个 zip，内含 `FreePlayer.exe`、`web/` 与许可证文件）。release workflow 会断言 amd64 和 arm64 两份 zip 都在，缺一个直接失败，不会只发一半。
+`FreePlayer-<version>-win-<amd64|arm64>-<timestamp>.zip`（Windows 便携版；两个架构各一个 zip，内含 `FreePlayer.exe`、`web/` 与许可证文件）、
+`FreePlayer-<version>-win-<amd64|arm64>.msi`（Windows 安装版；per-user、不含 WebView2）。
+release workflow 会断言两个 Windows 架构的 zip 和 MSI 都在，缺一个直接失败，不会只发一半。
 
 ### iPad / iPhone 构建
 

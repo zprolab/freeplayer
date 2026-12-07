@@ -70,6 +70,67 @@ void showWebViewError(HWND owner, const std::string& message) {
               L"FreePlayer", MB_ICONERROR | MB_OK);
 }
 
+// The Evergreen Bootstrapper is a ~2 MB online installer that downloads the
+// correct (x64/ARM64) WebView2 Runtime. It is deliberately not bundled in the
+// MSI: the runtime is large, updated by Microsoft, and most Windows 11 systems
+// already have it.
+constexpr wchar_t kWebView2BootstrapUrl[] =
+    L"https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+bool hasWebView2Runtime() {
+  // Microsoft's documented installer detection: the Evergreen Runtime (and the
+  // per-user install) registers its version in the EdgeUpdate client key. Check
+  // both registry views plus HKCU because the runtime may be x86/x64/ARM64 and
+  // per-user or per-machine.
+  constexpr wchar_t kClientGuid[] = L"{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+  const wchar_t* const clientNames[] = {
+      L"SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\",
+      L"SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\",
+  };
+  auto hasVersionValue = [](HKEY root, const std::wstring& subkey) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, subkey.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS) {
+      return false;
+    }
+    wchar_t version[64]{};
+    DWORD size = sizeof(version);
+    DWORD type = 0;
+    const LONG result = RegQueryValueExW(key, L"pv", nullptr, &type,
+                                         reinterpret_cast<LPBYTE>(version), &size);
+    RegCloseKey(key);
+    return result == ERROR_SUCCESS && type == REG_SZ && size > 2 && version[0] != L'\0';
+  };
+  for (const wchar_t* prefix : clientNames) {
+    const std::wstring subkey = std::wstring(prefix) + kClientGuid;
+    if (hasVersionValue(HKEY_LOCAL_MACHINE, subkey)) return true;
+    if (hasVersionValue(HKEY_CURRENT_USER, subkey)) return true;
+  }
+
+  // Loader fallback covers fixed-version runtimes that are not in EdgeUpdate.
+  LPWSTR version = nullptr;
+  const HRESULT hr = GetAvailableCoreWebView2BrowserVersionString(nullptr, &version);
+  const bool present = SUCCEEDED(hr) && version != nullptr && version[0] != L'\0';
+  if (version != nullptr) CoTaskMemFree(version);
+  return present;
+}
+
+void promptWebView2Download(HWND owner) {
+  const int answer = MessageBoxW(
+      owner,
+      L"FreePlayer needs the Microsoft Edge WebView2 Runtime, but it is not "
+      L"installed on this PC.\n\n"
+      L"Download and run Microsoft's official WebView2 installer now? "
+      L"(about 2 MB; it downloads the runtime from Microsoft.)\n\n"
+      L"After the runtime is installed, start FreePlayer again.",
+      L"FreePlayer", MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND | MB_DEFBUTTON1);
+  if (answer != IDYES) return;
+  const HINSTANCE result = ShellExecuteW(owner, L"open", kWebView2BootstrapUrl,
+                                         nullptr, nullptr, SW_SHOWNORMAL);
+  if (reinterpret_cast<INT_PTR>(result) <= 32) {
+    showWebViewError(owner, "Could not open the WebView2 download link.");
+  }
+}
+
 // One environment for the whole process: multiple controllers (main + EQ) share
 // it, and the user data folder is the per-user cache.
 ComPtr<ICoreWebView2Environment>& environmentSlot() {
@@ -224,13 +285,26 @@ bool WebViewWindow::create(HINSTANCE instance, bool hidden) {
     UpdateWindow(state_->hwnd);
   }
 
+  // Check the runtime before creating the WebView2 environment: when it is
+  // missing, ask the user and offer Microsoft's online bootstrapper instead of
+  // showing an empty window. The MSI/zip deliberately do not bundle WebView2.
+  if (!hasWebView2Runtime()) {
+    promptWebView2Download(state_->hwnd);
+    App::instance().quit();
+    return true;
+  }
+
   // Start WebView2 once the HWND exists; navigation waits for the controller.
   const auto state = state_;
   const std::string userData = App::instance().webViewUserDataDir();
   EnsureWebViewEnvironment(userData, [this, state](ICoreWebView2Environment* env) {
     if (!state->alive) return;
     if (env == nullptr) {
-      showWebViewError(state->hwnd, "WebView2 is not available on this system.");
+      if (!hasWebView2Runtime()) {
+        promptWebView2Download(state->hwnd);
+      } else {
+        showWebViewError(state->hwnd, "WebView2 is not available on this system.");
+      }
       App::instance().quit();
       return;
     }
