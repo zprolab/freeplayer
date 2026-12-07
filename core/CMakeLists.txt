@@ -179,16 +179,18 @@ endif()
 # Size budget (D9: "same order as the 493 KB macOS binary"). Release builds are
 # optimised for size and drop dead sections. -fno-rtti is safe here: the core
 # uses no dynamic_cast/typeid (grep it before re-enabling RTTI).
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU|AppleClang")
-  target_compile_options(fpcore PRIVATE
-    $<$<CONFIG:Release>:-Oz;-fno-rtti;-ffunction-sections;-fdata-sections>)
-elseif(MSVC)
+# MSVC and clang-cl both report MSVC=true and accept the MSVC spellings
+# (/O1 /GR- /Gy); the GCC-style flags below are for non-Windows clang/GCC only.
+if(MSVC)
   target_compile_options(fpcore PRIVATE $<$<CONFIG:Release>:/O1;/GR-;/Gy>)
   # Separate expressions: a `;` inside one unquoted generator expression would
   # be expanded as a CMake list separator.
   target_link_options(fpcore INTERFACE
     $<$<CONFIG:Release>:/OPT:REF>
     $<$<CONFIG:Release>:/OPT:ICF>)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU|AppleClang")
+  target_compile_options(fpcore PRIVATE
+    $<$<CONFIG:Release>:-Oz;-fno-rtti;-ffunction-sections;-fdata-sections>)
 endif()
 
 # Headless dev/smoke host: serves dist/ over loopback HTTP, exposes the bridge
