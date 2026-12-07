@@ -147,6 +147,8 @@ pnpm run build:msi:arm64      # 只打 ARM64
 
 生成 MSI 需要 WiX v5：`dotnet tool install --global wix --version 5.0.2`。首次启动时如果系统没有 WebView2 Runtime，FreePlayer 会弹窗询问，确认后打开微软官方的 WebView2 在线安装程序（约 2 MB，运行时本身是联网下载的）；装完重新打开即可。
 
+MSI 的升级行为：同一个架构的安装包共用 `UpgradeCode`，每次版本升级用递增的 `ProductVersion`，所以用户装过旧版后再双击新版 MSI 会**覆盖升级**（“应用和功能”里始终只有一条），不会并排装两份；同一版本再次安装走修复；装更低版本会被拒绝（不可降级）。
+
 测试与检查：
 
 ```sh

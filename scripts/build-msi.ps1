@@ -17,19 +17,61 @@ param(
   [ValidateSet('amd64', 'arm64', 'both')][string]$Arch = 'both',
   [switch]$Build,
   [switch]$SkipWeb,
-  [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build\release')
+  [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build\release'),
+  # Optional override, mainly for testing upgrade/downgrade paths. Release builds
+  # use package.json.
+  [string]$Version = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $InstallerDir = Join-Path $Root 'installer'
-$PackageVersion = (Get-Content (Join-Path $Root 'package.json') -Raw | ConvertFrom-Json).version
-# MSI ProductVersion is numeric (four fields max); map "2.0.0-alpha.4" to 2.0.0.4.
-$baseVersion = ($PackageVersion -split '-')[0]
-$preRelease = ($PackageVersion -split '-', 2)[1]
-$preNumer = 0
-if ($preRelease -match '\.(\d+)$') { $preNumer = [int]$Matches[1] }
-$msiVersion = "$baseVersion.$preNumer"
+$PackageVersion = if ($Version) { $Version } else { (Get-Content (Join-Path $Root 'package.json') -Raw | ConvertFrom-Json).version }
+
+# MSI ProductVersion has only THREE numeric fields (major.minor.build, each up
+# to 255/255/65535); Windows Installer ignores a fourth field when comparing
+# versions for upgrades. Map semver so patch/prerelease ordering survives:
+#   alpha.N -> x.y.(z*1000 + 0*100 + N)
+#   beta.N  -> x.y.(z*1000 + 1*100 + N)
+#   rc.N    -> x.y.(z*1000 + 2*100 + N)
+#   final   -> x.y.(z*1000 + 999)
+# So alpha.4=2.0.4 < alpha.5=2.0.5 < beta.1=2.0.101 < rc.1=2.0.201 <
+# final=2.0.999 < 2.0.1-alpha.1=2.0.1001. This is what makes a newer MSI a
+# real major upgrade instead of a second side-by-side install.
+function ConvertTo-MsiVersion([string]$Semver) {
+  $core = $Semver
+  $pre = ''
+  if ($Semver.Contains('-')) {
+    $parts = $Semver -split '-', 2
+    $core = $parts[0]
+    $pre = $parts[1]
+  }
+  $numbers = @($core.Split('.') | ForEach-Object { [int]$_ })
+  if ($numbers.Count -lt 3) { throw "unsupported version '$Semver' (expected x.y.z)" }
+  $major, $minor, $patch = $numbers[0], $numbers[1], $numbers[2]
+  if ($major -gt 255 -or $minor -gt 255 -or $patch -gt 64) {
+    throw "version '$Semver' does not fit MSI's 3-field ProductVersion mapping"
+  }
+  $build = $patch * 1000
+  if (-not $pre) {
+    $build += 999
+  } else {
+    $phase = 300
+    $number = 0
+    if ($pre -match '^(?i)(alpha|beta|rc)(?:\.(\d+))?$') {
+      $phase = switch ($Matches[1].ToLowerInvariant()) { 'alpha' { 0 } 'beta' { 100 } 'rc' { 200 } }
+      if ($Matches[2]) { $number = [int]$Matches[2] }
+    } elseif ($pre -match '^(\d+)$') {
+      $number = [int]$Matches[1]
+    }
+    if ($number -lt 0 -or $number -ge 100) {
+      throw "prerelease number in '$Semver' must be below 100 for MSI version mapping"
+    }
+    $build += $phase + $number
+  }
+  return "$major.$minor.$build"
+}
+$msiVersion = ConvertTo-MsiVersion $PackageVersion
 
 # Stable UpgradeCodes per architecture; ProductCodes are deterministic per
 # version so rebuilding the same version repairs/replaces instead of stacking.
@@ -62,7 +104,8 @@ function Build-Msi([string]$TargetArch) {
   $webDir = Join-Path $buildDir 'web'
   if ($Build -or -not (Test-Path $exe) -or -not (Test-Path (Join-Path $webDir 'index.html'))) {
     Write-Host "==> building the $TargetArch host"
-    $buildArgs = @('-Arch', $TargetArch, '-SkipWeb:$SkipWeb')
+    $buildArgs = @('-Arch', $TargetArch)
+    if ($SkipWeb) { $buildArgs += '-SkipWeb' }
     & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\build-windows.ps1') @buildArgs
     if ($LASTEXITCODE -ne 0) { throw "build-windows.ps1 failed for $TargetArch" }
   }
