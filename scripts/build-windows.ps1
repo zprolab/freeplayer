@@ -34,6 +34,13 @@ Build and run fp_tests.exe plus the host `--self-test` gate.
 
 .PARAMETER Package
 Produce build/release/FreePlayer-<version>-win-<arch>-<timestamp>.zip.
+Packaging enables LTO (smaller binary, slower link); pass -NoLto to disable it.
+
+.PARAMETER Lto
+Force link-time optimisation for any build (implied by -Package).
+
+.PARAMETER NoLto
+Disable the LTO that -Package enables.
 
 .EXAMPLE
 pwsh scripts/build-windows.ps1 -Arch amd64 -Test -Package
@@ -45,6 +52,8 @@ param(
   [switch]$SkipWeb,
   [switch]$Test,
   [switch]$Package,
+  [switch]$Lto,
+  [switch]$NoLto,
   [string]$BuildDir
 )
 
@@ -112,7 +121,16 @@ $cmakeArgs = @(
   '-G', 'Ninja',
   "-DCMAKE_BUILD_TYPE=$Configuration",
   '-DFP_BUILD_MACOS_APP=OFF'
-) -join ' '
+)
+$useLto = $false
+if ($Configuration -eq 'Release' -and -not $NoLto) {
+  if ($Lto -or $Package) { $useLto = $true }
+}
+# Always pass the switch explicitly: a build directory that once enabled LTO
+# would otherwise keep FP_LTO=ON from its CMake cache.
+$cmakeArgs += if ($useLto) { '-DFP_LTO=ON' } else { '-DFP_LTO=OFF' }
+Write-Host "==> LTO: $(if ($useLto) { 'on' } else { 'off' })"
+$cmakeArgs = $cmakeArgs -join ' '
 $buildTarget = if ($Test) { 'FreePlayer fp_tests' } else { 'FreePlayer' }
 $command = "call `"$vsvars`" >nul && cmake $cmakeArgs && cmake --build `"$BuildDir`" --target $buildTarget"
 cmd.exe /d /c $command

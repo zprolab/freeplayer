@@ -54,6 +54,7 @@ The script fetches the SQLite amalgamation and the WebView2 SDK through CMake
 (`-DFP_SQLITE_DIR` / `-DFP_WEBVIEW2_DIR` for fully offline builds),
 runs the portable core tests and the host `--self-test`, and writes
 `build/release/FreePlayer-<version>-win-<arch>-<timestamp>.zip`.
+`-Package` enables link-time optimisation (pass `-NoLto` to disable it).
 `-Arch arm64` cross-compiles the ARM64 build on the same amd64 machine (running it
 requires Windows on ARM).
 

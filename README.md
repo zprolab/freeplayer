@@ -147,7 +147,7 @@ pnpm run test:windows     # Windows：core 单测 + 宿主 --self-test（导入/
 pnpm run build        # vite build → dist/
 pnpm run bundle       # 打包 FreePlayer.app
 pnpm run dist         # build + bundle → zip + dmg，输出到 build/release/
-pnpm run build:windows:package  # Windows amd64：构建 + 测试 + zip
+pnpm run build:windows:package  # Windows amd64：构建 + 测试 + zip（默认启用 LTO）
 ```
 
 产物命名：`FreePlayer-<version>-mac-arm64-<timestamp>.{zip,dmg}`（macOS）、

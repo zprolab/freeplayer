@@ -47,7 +47,16 @@ option(FP_FETCH_SQLITE
        "Download the SQLite amalgamation when no system SQLite is found (Windows)" ON)
 option(FP_FETCH_WEBVIEW2
        "Download the WebView2 SDK when it is not in the NuGet cache (Windows)" ON)
+option(FP_LTO
+       "Enable link-time optimisation for Release builds on Windows (smaller/slower to link)" OFF)
 option(FP_WERROR "Treat warnings as errors" OFF)
+
+# Link-time optimisation: applied to every C/C++ target created below. Kept
+# Windows-only so the Apple host (Swift) and the POSIX targets keep their
+# existing build behaviour.
+if(WIN32 AND FP_LTO)
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
 
 # Sanitizers are scoped to the C++ targets below: add_compile_options() would
 # also hand -fsanitize to swiftc, which rejects it.
@@ -106,6 +115,13 @@ if(NOT SQLite3_FOUND AND FP_SQLITE_DIR)
   if(EXISTS "${FP_SQLITE_DIR}/sqlite3.c" AND EXISTS "${FP_SQLITE_DIR}/sqlite3.h")
     add_library(fp_sqlite STATIC "${FP_SQLITE_DIR}/sqlite3.c")
     target_include_directories(fp_sqlite PUBLIC "${FP_SQLITE_DIR}")
+    # Windows compiles the amalgamation itself, so it can drop features the
+    # core never calls (loadable extensions, deprecated APIs, shared cache).
+    # macOS/iOS/Linux use the system SQLite and are unaffected.
+    target_compile_definitions(fp_sqlite PRIVATE
+      SQLITE_OMIT_LOAD_EXTENSION
+      SQLITE_OMIT_DEPRECATED
+      SQLITE_OMIT_SHARED_CACHE)
     add_library(SQLite3::SQLite3 ALIAS fp_sqlite)
     set(SQLite3_FOUND TRUE)
   endif()
@@ -183,6 +199,12 @@ endif()
 # (/O1 /GR- /Gy); the GCC-style flags below are for non-Windows clang/GCC only.
 if(MSVC)
   target_compile_options(fpcore PRIVATE $<$<CONFIG:Release>:/O1;/GR-;/Gy>)
+  if(FP_LTO)
+    # /GL comes from CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE; /Gw lets LTCG
+    # also remove/merge unused global data, /Zc:inline drops unreferenced
+    # inline functions before the link.
+    target_compile_options(fpcore PRIVATE $<$<CONFIG:Release>:/Gw;/Zc:inline>)
+  endif()
   # Separate expressions: a `;` inside one unquoted generator expression would
   # be expanded as a CMake list separator.
   target_link_options(fpcore INTERFACE
@@ -423,6 +445,9 @@ if(WIN32 AND FP_BUILD_WINDOWS_APP)
     _WIN32_WINNT=0x0A00
     FP_CORE_VERSION="${PROJECT_VERSION}")
   target_compile_options(FreePlayer PRIVATE ${FP_SAN_FLAGS} /W4 /utf-8 /permissive-)
+  if(FP_LTO)
+    target_compile_options(FreePlayer PRIVATE $<$<CONFIG:Release>:/Gw;/Zc:inline>)
+  endif()
   target_link_options(FreePlayer PRIVATE
     ${FP_SAN_FLAGS}
     "/MANIFEST:EMBED"
