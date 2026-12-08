@@ -1,49 +1,42 @@
-# FreePlayer 2.0.0-alpha.4
+# FreePlayer 2.0.0-alpha.5
 
 ## This is an alpha, not a production release
 
 2.0 is the engine rewrite (portable C++ core + thin native hosts). The UI is
-unchanged from alpha.3; alpha.4 finishes the web-layer architecture refactor
-that started after the 2026-12-06 code review.
+unchanged from alpha.4; alpha.5 ships the Windows host, so the same web bundle
+and the same core now run natively on Windows in addition to macOS and
+iPad/iPhone.
 
 **Back up your library before launching it.** The first run upgrades
 `tracks.db` to schema v2 (library-relative paths). The upgrade is one-way:
-1.x cannot open a v2 database. alpha.3 and alpha.4 share schema v2, so
-upgrading from alpha.3 does not migrate the database again.
+1.x cannot open a v2 database. alpha.3, alpha.4 and alpha.5 share schema v2, so
+upgrading from alpha.4 does not migrate the database again.
 
-## What changed in alpha.4
+## What changed in alpha.5
 
-This release implements the 2026-12-06 review (11 P1 findings) and its target
-architecture (PR-1…PR-5).
-
-- **Contract single source.** `web/contract/contract.manifest.json` generates
-  the Tier-A result types and runtime validators; `pnpm lint` fails if the
-  generated files drift. `pnpm contract:verify` checks 17 methods against the
-  REAL C++ core in the headless smoke, and the FakeBridge test host validates
-  every covered reply through the same generated validators.
-- **Three state owners.** A TransportStore now owns player + queue + play mode;
-  `setMode` is the only writer (queue + persisted `play_mode`), so shuffle/
-  repeat-one survive a restart. The library store keeps a by-id index, so the
-  current track never degrades to a filtered search row. Session state is a
-  separate store; the shell reducer owns no transport fields.
-- **The compatibility seam is gone.** `web/core/client.ts` is deleted; its 26
-  call sites moved to `web/platform/*` named ports. `as unknown as` is down
-  from 15 to 0 and a gate rejects new ones. `MainContent` uses the real screen
-  prop contracts (5 casts removed).
-- **Errors are visible and lifecycle is symmetric.** Bridge failures are
-  classified (`timeout/closed/denied/badShape/native`); a single ErrorBus feeds
-  an ErrorSurface banner, and user-facing catches must report or be explicitly
-  marked silent. Native push channels are a multicast hub; Backbone disposal
-  releases its listeners.
-- **Audio/import/metadata authority.** The AudioGraph is the only volume/mute
-  executor (muted maps to gain 0; rebuilt elements are re-filled from state).
-  Imports can be cancelled; each batch has a 60s timeout and one retry.
-  Plugin metadata writes and the core `updateTrack` no longer overwrite
-  `meta_source='user'` fields.
-- **Gates.** 606 behaviour tests, 158 web/domain tests, 396 C++ tests, strict
-  typecheck, lint (zero `any`, zero assertion escapes, architecture, error
-  reporting, contract check), Vite build and the real-core Chrome smoke all
-  pass. The smoke screenshot is pixel-identical to alpha.3.
+- **Native Windows host.** Win32 window + WebView2, no Electron and no Node at
+  runtime: the host serves `dist/` and Range-capable library audio from a
+  loopback HTTP server and talks to the page over `window.chrome.webview`.
+  Tray menu (show/hide, playback, quit), close-to-tray, global media keys,
+  native file/folder pickers, run-at-login, the separate EQ window and single
+  instance. The window is frameless with self-drawn caption buttons (drag,
+  double-click maximize, system menu on right-click); dark mode follows the OS.
+- **Windows installers.** Every Windows release ships both architectures, as a
+  portable zip and a per-user MSI: `FreePlayer-<version>-win-{amd64,arm64}.msi`
+  installs to `%LOCALAPPDATA%\Programs\FreePlayer` with a Start-menu shortcut
+  and needs no administrator rights. A newer MSI upgrades in place (one entry
+  in Apps & features); installing an older one is refused. The MSI does not
+  embed the WebView2 Runtime: if it is missing, FreePlayer asks before opening
+  Microsoft's online installer.
+- **Smaller release binaries.** Windows release builds use LTO and compile the
+  SQLite amalgamation with the features the core never calls omitted.
+- **CI.** Platform-neutral core tests now run on Linux (clang + libc++, plus a
+  symlinked-TMPDIR pass that covers macOS `/var`); the Windows runner runs the
+  core tests and the host `--self-test` and cross-compiles ARM64, so a broken
+  Windows build fails CI instead of a release.
+- **Build scripts.** Windows builds work from a checkout whose path contains
+  spaces, and `pnpm build:msi` runs on stock Windows PowerShell instead of
+  requiring PowerShell 7.
 
 ## Known issues (non-blocking, tracked)
 
@@ -61,6 +54,11 @@ architecture (PR-1…PR-5).
 - macOS build is ad-hoc signed (not notarized): first launch requires
   right-click → Open, or `xattr -d com.apple.quarantine <path>`.
 - macOS 13+ / Apple Silicon; iPadOS 17+ / iOS 17+.
+- Windows 10/11 on amd64 or ARM64. The Windows host needs the Microsoft Edge
+  WebView2 Runtime (bundled with Windows 11; install it on Windows 10);
+  the ARM64 builds only run on Windows on ARM.
+- The Windows caption buttons are drawn by the page, not by the system, so
+  hovering the maximize button does not open the Win11 snap-layout flyout;
+  snapping via Win+arrow keys or dragging to a screen edge works.
 - iPad/iPhone `.ipa`s are unsigned Release arm64 device builds (no signing
   team): sideload with your own signing tool.
-- Windows host is still not part of this alpha.
