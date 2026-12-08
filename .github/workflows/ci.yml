@@ -2,7 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches:
+      - master
+      # Feature branch for the Windows port: pushes here should run CI even
+      # while there is no open PR. Remove/extend this list when the branch is
+      # merged or renamed.
+      - feat/windows-support
     # Tags run the gates too: release.yml only publishes, and a v* tag used to
     # bypass lint/test entirely (ci.yml did not trigger on tags).
     tags: ['v*']
