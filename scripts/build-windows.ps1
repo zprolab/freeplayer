@@ -130,9 +130,12 @@ if ($Configuration -eq 'Release' -and -not $NoLto) {
 # would otherwise keep FP_LTO=ON from its CMake cache.
 $cmakeArgs += if ($useLto) { '-DFP_LTO=ON' } else { '-DFP_LTO=OFF' }
 Write-Host "==> LTO: $(if ($useLto) { 'on' } else { 'off' })"
-$cmakeArgs = $cmakeArgs -join ' '
+# This command line is handed to cmd.exe, which splits on whitespace, so any
+# argument carrying a space (a checkout under e.g. "C:\Users\Eason Zhang\...")
+# must be quoted or CMake sees the path truncated at the first space.
+$quotedArgs = $cmakeArgs | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }
 $buildTarget = if ($Test) { 'FreePlayer fp_tests' } else { 'FreePlayer' }
-$command = "call `"$vsvars`" >nul && cmake $cmakeArgs && cmake --build `"$BuildDir`" --target $buildTarget"
+$command = "call `"$vsvars`" >nul && cmake $($quotedArgs -join ' ') && cmake --build `"$BuildDir`" --target $buildTarget"
 cmd.exe /d /c $command
 if ($LASTEXITCODE -ne 0) { throw "Windows build failed with exit code $LASTEXITCODE" }
 

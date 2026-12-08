@@ -17,7 +17,9 @@ param(
   [ValidateSet('amd64', 'arm64', 'both')][string]$Arch = 'both',
   [switch]$Build,
   [switch]$SkipWeb,
-  [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build\release'),
+  # Windows PowerShell 5.1 evaluates parameter defaults before $PSScriptRoot is
+  # set, so the real default is resolved below from $Root.
+  [string]$OutDir = '',
   # Optional override, mainly for testing upgrade/downgrade paths. Release builds
   # use package.json.
   [string]$Version = ''
@@ -25,6 +27,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
+if (-not $OutDir) { $OutDir = Join-Path $Root 'build\release' }
 $InstallerDir = Join-Path $Root 'installer'
 $PackageVersion = if ($Version) { $Version } else { (Get-Content (Join-Path $Root 'package.json') -Raw | ConvertFrom-Json).version }
 
@@ -106,7 +109,13 @@ function Build-Msi([string]$TargetArch) {
     Write-Host "==> building the $TargetArch host"
     $buildArgs = @('-Arch', $TargetArch)
     if ($SkipWeb) { $buildArgs += '-SkipWeb' }
-    & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\build-windows.ps1') @buildArgs
+    # Reuse whichever PowerShell runs this script: `pnpm build:msi` launches
+    # Windows PowerShell, which exists on stock machines where pwsh (7+) does not.
+    $psHost = (Get-Process -Id $PID).Path
+    # Out-Host keeps the child's console output out of this function's return
+    # value; otherwise every line it prints would be collected into $built and
+    # the summary loop below would try to Get-Item a log line instead of an MSI.
+    & $psHost -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\build-windows.ps1') @buildArgs | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "build-windows.ps1 failed for $TargetArch" }
   }
   if (-not (Test-Path $exe)) { throw "missing $exe" }
