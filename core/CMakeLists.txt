@@ -27,6 +27,26 @@ endif()
 
 project(fpcore VERSION 0.1.0 LANGUAGES C CXX)
 
+# Windows has two clang spellings. clang-cl reports MSVC=true; the upstream
+# clang driver (`clang --target=x86_64-pc-windows-msvc`) reports a GNU-like
+# command line but still targets the MSVC ABI: same CRT, same Windows SDK, same
+# WRL/COM headers. Detect the second one so Windows can be built with the same
+# LLVM toolchain as macOS/iOS/Linux instead of also requiring cl.exe.
+set(FP_CLANG_MSVC_ABI OFF)
+if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
+  execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -dumpmachine
+                  OUTPUT_VARIABLE _fp_clang_triple OUTPUT_STRIP_TRAILING_WHITESPACE
+                  ERROR_QUIET)
+  if(_fp_clang_triple MATCHES "windows-msvc")
+    set(FP_CLANG_MSVC_ABI TRUE)
+  else()
+    message(FATAL_ERROR
+      "On Windows the upstream clang driver must target the MSVC ABI "
+      "(-DCMAKE_CXX_FLAGS=--target=x86_64-pc-windows-msvc); this clang reports "
+      "'${_fp_clang_triple}'.")
+  endif()
+endif()
+
 # The source tree is UTF-8 (Chinese test strings and UI comments). MSVC assumes
 # the active ANSI code page otherwise, which turns a trailing lead byte into a
 # "newline in string literal" (C2001) on a line that is perfectly valid UTF-8.
@@ -341,10 +361,11 @@ endif()
 #   - SQLite amalgamation (see above; -DFP_SQLITE_DIR for offline builds),
 #   - Microsoft.Web.WebView2 (NuGet package, -DFP_WEBVIEW2_DIR for offline).
 if(WIN32 AND FP_BUILD_WINDOWS_APP)
-  if(NOT MSVC)
+  if(NOT MSVC AND NOT FP_CLANG_MSVC_ABI)
     message(FATAL_ERROR
-      "The WebView2 host uses the WRL COM headers and is built with MSVC "
-      "(Visual Studio 2022/2026 or Build Tools). Use a clang-cl build at your own risk.")
+      "The WebView2 host uses the WRL COM headers, which need an MSVC-ABI "
+      "compiler: MSVC (Visual Studio 2022/2026 or Build Tools), clang-cl, or "
+      "clang with a *-windows-msvc target triple.")
   endif()
 
   enable_language(RC)
@@ -444,14 +465,33 @@ if(WIN32 AND FP_BUILD_WINDOWS_APP)
     WIN32_LEAN_AND_MEAN NOMINMAX
     _WIN32_WINNT=0x0A00
     FP_CORE_VERSION="${PROJECT_VERSION}")
-  target_compile_options(FreePlayer PRIVATE ${FP_SAN_FLAGS} /W4 /utf-8 /permissive-)
-  if(FP_LTO)
-    target_compile_options(FreePlayer PRIVATE $<$<CONFIG:Release>:/Gw;/Zc:inline>)
+  # Both MSVC and the clang driver targeting the MSVC ABI accept the diagnostic
+  # and link options below, but spell them differently: /W4 vs -Wall, and linker
+  # switches either bare (/MANIFEST:EMBED) or through -Wl, on the clang driver.
+  if(MSVC)
+    target_compile_options(FreePlayer PRIVATE ${FP_SAN_FLAGS} /W4 /utf-8 /permissive-)
+  else()
+    target_compile_options(FreePlayer PRIVATE ${FP_SAN_FLAGS} -Wall -Wextra -Wno-unused-parameter)
   endif()
-  target_link_options(FreePlayer PRIVATE
-    ${FP_SAN_FLAGS}
-    "/MANIFEST:EMBED"
-    "/MANIFESTINPUT:${FP_WINDOWS_DIR}/app.manifest")
+  if(FP_LTO)
+    if(MSVC)
+      target_compile_options(FreePlayer PRIVATE $<$<CONFIG:Release>:/Gw;/Zc:inline>)
+    else()
+      target_compile_options(FreePlayer PRIVATE
+        $<$<CONFIG:Release>:-ffunction-sections;-fdata-sections>)
+    endif()
+  endif()
+  if(MSVC)
+    target_link_options(FreePlayer PRIVATE
+      ${FP_SAN_FLAGS}
+      "/MANIFEST:EMBED"
+      "/MANIFESTINPUT:${FP_WINDOWS_DIR}/app.manifest")
+  else()
+    target_link_options(FreePlayer PRIVATE
+      ${FP_SAN_FLAGS}
+      "-Wl,/MANIFEST:EMBED"
+      "-Wl,/MANIFESTINPUT:${FP_WINDOWS_DIR}/app.manifest")
+  endif()
   target_link_libraries(FreePlayer PRIVATE
     fpcore
     "${FP_WEBVIEW2_LOADER}"

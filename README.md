@@ -88,7 +88,7 @@ installer/               Windows MSI（WiX v5）安装包定义，见 `scripts/b
 - iPad/iPhone 只写 Now Playing 信息，锁屏/控制中心/耳机键的播放控制尚未注册（`MPRemoteCommandCenter` 只在 macOS 侧接）。
 - Windows 宿主需要 Microsoft Edge WebView2 Runtime（Windows 11 自带，Windows 10 需要安装）；媒体键通过全局热键注册，被其他程序占用时对应按键不会触发；ARM64 包只能在 Windows on ARM 上运行（amd64 Windows 不能执行 ARM64）。
 - Windows 上 `pnpm run dev`（Vite 开发服务器 + 原生外壳热加载）仍是 macOS 专用流程；Windows 开发用 `pnpm build` + `pnpm run build:windows:amd64` 构建并运行 `build/windows-amd64/FreePlayer.exe`。
-- Windows 发布工具链是 MSVC（`cl.exe`）；clang-cl 23 试过：能编能跑、测试全过，但 exe 大约大 24%，core 测试也没测出性能差别，所以没换。想用 clang 的警告/诊断可以在本地试，发布别用它。
+- Windows 发布工具链是 MSVC（`cl.exe`）。也支持上游 clang 驱动（`-Toolchain clang`，即 `clang --target=...-windows-msvc` + lld，不是 clang-cl）：396 个 core 单测和宿主自检全过，ARM64 同样交叉编译，`-Oz` + LTO 下 exe 比 MSVC 小约 21%（amd64 1.47 MB vs 1.87 MB）。代价是 clang 仍需要 MSVC 的 CRT 和 Windows SDK 头文件/库，只是不再调用 cl.exe；默认仍是 MSVC。
 - Windows 的自绘标题栏是页面里的按钮，不是原生 caption 控件，所以 Win11 里把鼠标悬停在最大化按钮上不会弹出贴靠布局浮层（点最大化/双击标题栏/拖到屏幕边缘都正常）；要好用贴靠直接用系统的 Win+方向键或拖到边缘。
 
 ## 插件
@@ -135,7 +135,7 @@ pnpm run build:windows:amd64        # → build/windows-amd64/FreePlayer.exe
 .\build\windows-amd64\FreePlayer.exe  # WebView2 Runtime 由系统提供
 ```
 
-`scripts/build-windows.ps1` 的 `-Test` 会跑 core 单测与宿主自检，`-Package` 会输出 `build/release/` 下的 zip，并默认开 LTO（`-NoLto` 关掉）；amd64 zip 现在大概 1.17 MB，arm64 约 1.12 MB。ARM64 交叉编译用 `-Arch arm64`（不需要 ARM 机器，但只能在 Windows on ARM 上跑）。
+`scripts/build-windows.ps1` 的 `-Test` 会跑 core 单测与宿主自检，`-Package` 会输出 `build/release/` 下的 zip，并默认开 LTO（`-NoLto` 关掉）；amd64 zip 现在大概 1.17 MB，arm64 约 1.12 MB。ARM64 交叉编译用 `-Arch arm64`（不需要 ARM 机器，但只能在 Windows on ARM 上跑）。想换成上游 clang 编（`clang --target=...-windows-msvc` + lld，一个前端打通三平台）加 `-Toolchain clang`，MSI 打包同理：`pwsh scripts/build-windows.ps1 -Arch amd64 -Toolchain clang`、`pwsh scripts/build-msi.ps1 -Arch amd64 -Toolchain clang`。
 
 MSI 安装包是 per-user 的（装到 `%LOCALAPPDATA%\Programs\FreePlayer`，不需要管理员权限），不内嵌 WebView2 Runtime。先构建对应架构的宿主，再：
 

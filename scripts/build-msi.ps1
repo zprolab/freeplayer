@@ -17,6 +17,8 @@ param(
   [ValidateSet('amd64', 'arm64', 'both')][string]$Arch = 'both',
   [switch]$Build,
   [switch]$SkipWeb,
+  # Passed through to build-windows.ps1 when the host has to be built.
+  [ValidateSet('msvc', 'clang')][string]$Toolchain = 'msvc',
   # Windows PowerShell 5.1 evaluates parameter defaults before $PSScriptRoot is
   # set, so the real default is resolved below from $Root.
   [string]$OutDir = '',
@@ -109,6 +111,7 @@ function Build-Msi([string]$TargetArch) {
     Write-Host "==> building the $TargetArch host"
     $buildArgs = @('-Arch', $TargetArch)
     if ($SkipWeb) { $buildArgs += '-SkipWeb' }
+    if ($Toolchain -ne 'msvc') { $buildArgs += @('-Toolchain', $Toolchain) }
     # Reuse whichever PowerShell runs this script: `pnpm build:msi` launches
     # Windows PowerShell, which exists on stock machines where pwsh (7+) does not.
     $psHost = (Get-Process -Id $PID).Path
