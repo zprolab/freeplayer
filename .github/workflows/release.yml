@@ -1,5 +1,7 @@
 name: Release
 
+# A tag is the only thing that publishes. The gates run here rather than in
+# ci.yml so a release is checked once: ci.yml deliberately ignores tags.
 on:
   push:
     tags:
@@ -8,15 +10,22 @@ on:
 permissions:
   contents: write
 
+# Never cancel a release half way: a partially uploaded release is worse than a
+# slow one. Re-running a failed job is an explicit operator decision.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '22'
+
 jobs:
-  # ── Windows amd64 + ARM64 release zips and MSIs ──
-  # One zip and one MSI per architecture is a release requirement. The Windows
-  # MSIs are per-user and do not bundle the WebView2 Runtime: the app prompts to
-  # download it from Microsoft when it is missing. Cross-built on windows-latest
-  # (MSVC ships the arm64 toolchain); artifacts are uploaded and attached below.
-  windows:
-    name: Windows packages (amd64 + arm64)
-    runs-on: windows-latest
+  # ── gates ──────────────────────────────────────────────────────────────────
+  # Expensive packaging that ends in a failed test, or a release whose tag
+  # disagrees with package.json, is worse than failing fast.
+  gate:
+    name: Gates (tag, lint, types, tests, core)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
@@ -24,77 +33,9 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Cache native SDKs (SQLite amalgamation + WebView2)
-        uses: actions/cache@v4
-        with:
-          path: |
-            build/windows-amd64/third_party
-            build/windows-arm64/third_party
-            build/windows-amd64/_deps
-            build/windows-arm64/_deps
-          key: windows-native-sqlite-3460100-webview2-3719.77
-      - name: Build and package Windows amd64
-        shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch amd64 -Test -Package
-      - name: Build and package Windows ARM64
-        shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64 -SkipWeb -Package
-      - name: Install WiX Toolset
-        shell: pwsh
-        run: |
-          dotnet tool install --global wix --version 5.0.2
-          if ($LASTEXITCODE -ne 0) { dotnet tool update --global wix --version 5.0.2 }
-          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append
-      - name: Build MSI installers (amd64 + arm64)
-        shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-msi.ps1 -Arch both
-      - name: Assert one zip and one MSI per architecture
-        shell: pwsh
-        run: |
-          $zips = Get-ChildItem build/release/FreePlayer-*-win-*.zip -ErrorAction SilentlyContinue
-          $msis = Get-ChildItem build/release/FreePlayer-*-win-*.msi -ErrorAction SilentlyContinue
-          foreach ($arch in @('amd64', 'arm64')) {
-            if (-not ($zips | Where-Object { $_.Name -match "-win-$arch-" })) {
-              throw "missing Windows $arch release zip (found: $($zips.Name -join ', '))"
-            }
-            if (-not ($msis | Where-Object { $_.Name -match "-win-$arch\.msi$" })) {
-              throw "missing Windows $arch MSI (found: $($msis.Name -join ', '))"
-            }
-          }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-release
-          path: |
-            build/release/FreePlayer-*-win-*.zip
-            build/release/FreePlayer-*-win-*.msi
-          if-no-files-found: error
-
-  release:
-    name: Package and publish
-    needs: windows
-    runs-on: macos-26
-    steps:
-      # full history + tags so bundle.sh/package.sh/build-ios.sh detect the
-      # tag and stamp the clean <version> (no -g<hash> suffix) into the apps
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      # ── release gates ──
-      # Run BEFORE the builds: an expensive packaging run that ends in a failed
-      # test, or publishes binaries whose tag disagrees with package.json, is
-      # worse than failing fast. Nothing here may be weakened/removed.
       - name: Assert tag matches package.json version
         run: |
           VERSION="v$(node -p "require('./package.json').version")"
@@ -103,47 +44,151 @@ jobs:
             exit 1
           fi
           echo "tag $GITHUB_REF_NAME matches package.json version $VERSION"
-
-      - name: Lint and unit tests
-        run: pnpm lint && pnpm test
-
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Web tests
+        run: pnpm test && pnpm test:web
       - name: Core unit tests (Release)
-        # release.yml used to be the one workflow that never ran the C++ suite,
-        # even though the macOS app links this exact core.
         run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libsqlite3-dev clang libc++-dev libc++abi-dev
           cmake -S core -B build/core -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DFP_SANITIZERS=OFF -DFP_BUILD_MACOS_APP=OFF
-          cmake --build build/core
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_FLAGS="-stdlib=libc++" \
+            -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++" \
+            -DFP_BUILD_MACOS_APP=OFF
+          cmake --build build/core --target fp_tests
           ./build/core/fp_tests
 
-      # ── macOS ──
-      # pnpm dist = vite build → bundle.sh (versioned .app) → package.sh
-      # (zip + dmg via staging dir so the DMG volume root is FreePlayer.app)
-      - name: Build and package macOS app (zip + dmg)
-        run: pnpm dist
-
-      # ── iPad ipa ──
-      # unsigned arm64 device build so the release ships a real-device build
-      # sideloadable on jailbroken devices / via any signing tool — no cert
-      # or device needed on the runner.
-      - name: Build iPad ipa (unsigned, device arm64)
-        run: pnpm build:ipad:ipa
-
-      # ── iPhone ipa ──
-      - name: Build iPhone ipa (unsigned, device arm64)
-        run: pnpm build:iphone:ipa
-
-      # ── Windows zips (built by the `windows` job) ──
-      - uses: actions/download-artifact@v4
+  # ── Windows zips + MSIs (clang, amd64 + arm64) ─────────────────────────────
+  # The app is built with the upstream clang driver (clang --target=...-msvc)
+  # and lld; ARM64 is cross-compiled here too. The MSIs are per-user and do not
+  # bundle the WebView2 Runtime: the app offers Microsoft's installer when the
+  # runtime is missing.
+  windows:
+    name: Windows artifacts (amd64 + arm64)
+    needs: gate
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build web bundle
+        run: pnpm build
+      - name: 'amd64: tests + zip'
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch amd64 -SkipWeb -Test -Package
+      - name: 'arm64: zip'
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64 -SkipWeb -Package
+      - name: Install WiX Toolset
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { dotnet tool update --global wix --version 5.0.2 }
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: amd64 + arm64 MSIs
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-msi.ps1 -Arch both
+      - uses: actions/upload-artifact@v4
         with:
           name: windows-release
-          path: build/release
+          retention-days: 7
+          path: |
+            build/release/FreePlayer-*-win-*.zip
+            build/release/FreePlayer-*-win-*.msi
+          if-no-files-found: error
 
-      # ── release notes ──
-      # A hand-written .github/RELEASE-NOTES.md, when present, leads the notes.
-      # The generated log alone only lists one-line commit subjects, which hides
-      # exactly the thing a user needs told: fixes for defects that failed
-      # SILENTLY in the previous release (saved data that was never saved, etc.).
+  # ── macOS zip + dmg ────────────────────────────────────────────────────────
+  macos:
+    name: macOS artifacts (zip + dmg)
+    needs: gate
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # tags + full history: bundle.sh/package.sh stamp the clean <version>
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # pnpm dist = vite build -> bundle.sh (versioned .app) -> package.sh
+      # (zip + dmg, staged so the DMG volume root is FreePlayer.app)
+      - name: Build and package macOS app
+        run: pnpm dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          retention-days: 7
+          path: |
+            build/release/FreePlayer-*-mac-arm64-*.zip
+            build/release/FreePlayer-*-mac-arm64-*.dmg
+          if-no-files-found: error
+
+  # ── iPad + iPhone ipas ─────────────────────────────────────────────────────
+  # Unsigned arm64 device builds: sideloadable on jailbroken devices or with any
+  # signing tool. No certificate or device is needed on the runner.
+  ios:
+    name: iOS artifacts (iPad + iPhone ipa)
+    needs: gate
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: iPad ipa (unsigned, device arm64)
+        run: pnpm build:ipad:ipa
+      - name: iPhone ipa (unsigned, device arm64)
+        run: pnpm build:iphone:ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-release
+          retention-days: 7
+          path: build/release/FreePlayer-*-ios-arm64-unsigned-*.ipa
+          if-no-files-found: error
+
+  # ── publish ────────────────────────────────────────────────────────────────
+  # Collect every platform's artifacts, then verify, checksum and publish. This
+  # is the only job that talks to the GitHub API, so a failed platform build
+  # leaves no half-published release.
+  publish:
+    name: Publish GitHub release
+    needs: [windows, macos, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # notes: previous tag (git describe) and the commits since it
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-release'
+          path: build/release
+          merge-multiple: true
       - name: Generate release notes
         run: |
           VER=$(node -p "require('./package.json').version")
@@ -163,16 +208,6 @@ jobs:
             else
               git log --oneline --no-merges -20 HEAD
             fi
-            if [ ! -f "$NOTES" ]; then
-              echo ""
-              echo "### Notes"
-              echo ""
-              echo "- macOS build is ad-hoc signed (not notarized): first launch requires right-click → Open, or \`xattr -d com.apple.quarantine <path>\`."
-              echo "- macOS 13+ / Apple Silicon only."
-              echo "- Windows zips (win-amd64, win-arm64) are portable builds; Windows MSIs (win-amd64, win-arm64) are per-user installers (no administrator needed). Both require the Microsoft Edge WebView2 Runtime (bundled with Windows 11; install it on Windows 10) — if it is missing, FreePlayer asks before opening Microsoft's online installer. The ARM64 builds only run on Windows on ARM."
-              echo "- iPad \`.ipa\` is an unsigned Release arm64 device build (no signing team) — sideloadable via a jailbreak, Filza, or your own signing tool."
-              echo "- iPhone \`.ipa\` is an unsigned Release arm64 device build — same as iPad but for iPhone."
-            fi
             # GPLv3 §6: every release must point at its Corresponding Source.
             echo ""
             echo "## License and source"
@@ -181,33 +216,26 @@ jobs:
             echo "- Corresponding source for this release: https://github.com/zprolab/FreePlayer/tree/${GITHUB_REF_NAME}"
             echo "- Third-party components and network data sources: \`THIRD-PARTY-NOTICES.txt\` (also shipped inside the app)."
           } > /tmp/release-notes.md
-
-      # ── publish ──
-      - name: Create GitHub Release
+      - name: Verify artifacts, checksum, publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(node -p "require('./package.json').version")
-          # 2.0.0-alpha.1 and friends are previews: publish them as GitHub
-          # prereleases so they never become the "Latest release".
-          PRERELEASE=""
-          if [[ "$VER" == *-* ]]; then PRERELEASE="--prerelease"; fi
           # iPad ipa is named FreePlayer-$VER-... (TARGET=FreePlayer in
           # build-ios.sh); iPhone carries the FreePlayer-iPhone- prefix.
-          MAC_ARTIFACTS=$(ls build/release/FreePlayer-$VER-mac-arm64-* | tr '\n' ' ')
-          WIN_ARTIFACTS=$(ls build/release/FreePlayer-$VER-win-* | tr '\n' ' ')
-          # The release must ship BOTH Windows architectures, as zips and MSIs.
-          # The build job asserts this, but check again here so a partial
-          # artifact download can never publish a release with only one arch.
+          MAC_ARTIFACTS=$(ls build/release/FreePlayer-$VER-mac-arm64-* 2>/dev/null | tr '\n' ' ')
+          WIN_ARTIFACTS=$(ls build/release/FreePlayer-$VER-win-* 2>/dev/null | tr '\n' ' ')
+          IPAD_IPA=$(ls build/release/FreePlayer-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
+          IPHONE_IPA=$(ls build/release/FreePlayer-iPhone-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
+          # Both Windows architectures, as zip and as MSI, is a release
+          # requirement: never publish with only one of them.
           echo "$WIN_ARTIFACTS" | grep -q -- "-win-amd64-" || { echo "::error::missing Windows amd64 zip"; exit 1; }
           echo "$WIN_ARTIFACTS" | grep -q -- "-win-arm64-" || { echo "::error::missing Windows arm64 zip"; exit 1; }
           echo "$WIN_ARTIFACTS" | grep -q -- "-win-amd64.msi" || { echo "::error::missing Windows amd64 MSI"; exit 1; }
           echo "$WIN_ARTIFACTS" | grep -q -- "-win-arm64.msi" || { echo "::error::missing Windows arm64 MSI"; exit 1; }
-          IPAD_IPA=$(ls build/release/FreePlayer-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
-          IPHONE_IPA=$(ls build/release/FreePlayer-iPhone-$VER-ios-arm64-unsigned-* 2>/dev/null || true)
-          # A missing glob must fail the release, not silently ship without
-          # that artifact (this already bit once — the iPad glob mismatch).
-          [ -n "$MAC_ARTIFACTS" ] && [ -n "$WIN_ARTIFACTS" ] && [ -n "$IPAD_IPA" ] && [ -n "$IPHONE_IPA" ] || {
+          echo "$MAC_ARTIFACTS" | grep -q -- "-mac-arm64-.*\.zip" || { echo "::error::missing macOS zip"; exit 1; }
+          echo "$MAC_ARTIFACTS" | grep -q -- "-mac-arm64-.*\.dmg" || { echo "::error::missing macOS dmg"; exit 1; }
+          [ -n "$IPAD_IPA" ] && [ -n "$IPHONE_IPA" ] || {
             echo "==> missing release artifacts (mac/windows/ipad/iphone):" >&2
             echo "    mac:    ${MAC_ARTIFACTS:-<none>}" >&2
             echo "    windows: ${WIN_ARTIFACTS:-<none>}" >&2
@@ -216,8 +244,7 @@ jobs:
             exit 1
           }
           # Checksums for exactly the assets being uploaded (same globs), so a
-          # corrupt/truncated download is detectable by users. A missing file
-          # would fail the shasum call as well as the check above.
+          # corrupt or truncated download is detectable by users.
           SHA256SUMS=build/release/SHA256SUMS
           (
             cd build/release
@@ -225,8 +252,11 @@ jobs:
               $(for f in $MAC_ARTIFACTS $WIN_ARTIFACTS $IPAD_IPA $IPHONE_IPA; do basename "$f"; done) \
               > SHA256SUMS
           )
-          echo "==> SHA256SUMS:"
           cat "$SHA256SUMS"
+          # 2.0.0-alpha.1 and friends are previews: publish them as prereleases
+          # so they never become the "Latest release".
+          PRERELEASE=""
+          if [[ "$VER" == *-* ]]; then PRERELEASE="--prerelease"; fi
           gh release create "$GITHUB_REF_NAME" \
             --title "FreePlayer $GITHUB_REF_NAME" \
             --notes-file /tmp/release-notes.md \
