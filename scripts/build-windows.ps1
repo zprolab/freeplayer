@@ -27,12 +27,12 @@ is why CI only compiles it.
 Debug or Release (default Release).
 
 .PARAMETER Toolchain
-msvc (default) or clang. `clang` builds with the upstream LLVM driver
+clang (default) or msvc. `clang` builds with the upstream LLVM driver
 (`clang.exe --target=...-windows-msvc`) and lld instead of cl.exe; the MSVC CRT,
 Windows SDK and WRL headers are still required. Both Windows architectures
 cross-compile from an amd64 machine. With -Oz + LTO (what this script passes)
-the clang binary is about 20% smaller than the MSVC one, but releases still
-default to MSVC.
+the clang binary is about 20% smaller than the MSVC one, which is why it is the
+default; `msvc` keeps the cl.exe build available.
 
 .PARAMETER SkipWeb
 Reuse the existing dist/ instead of running `pnpm build`.
@@ -57,10 +57,10 @@ pwsh scripts/build-windows.ps1 -Arch amd64 -Test -Package
 param(
   [ValidateSet('amd64', 'arm64', 'x64')][string]$Arch = 'amd64',
   [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
-  # msvc (default) or clang. clang means the upstream LLVM driver
+  # clang (default) or msvc. clang means the upstream LLVM driver
   # (clang.exe --target=<triple>-windows-msvc), not clang-cl: same CRT, Windows
   # SDK and WRL headers, but one compiler frontend for every platform.
-  [ValidateSet('msvc', 'clang')][string]$Toolchain = 'msvc',
+  [ValidateSet('msvc', 'clang')][string]$Toolchain = 'clang',
   [switch]$SkipWeb,
   [switch]$Test,
   [switch]$Package,

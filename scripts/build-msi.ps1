@@ -18,7 +18,7 @@ param(
   [switch]$Build,
   [switch]$SkipWeb,
   # Passed through to build-windows.ps1 when the host has to be built.
-  [ValidateSet('msvc', 'clang')][string]$Toolchain = 'msvc',
+  [ValidateSet('msvc', 'clang')][string]$Toolchain = 'clang',
   # Windows PowerShell 5.1 evaluates parameter defaults before $PSScriptRoot is
   # set, so the real default is resolved below from $Root.
   [string]$OutDir = '',
