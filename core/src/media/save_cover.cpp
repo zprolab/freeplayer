@@ -29,6 +29,7 @@
 #include "../host.hpp"
 #include "fp/log.hpp"
 #include "fp/platform.hpp"
+#include "fp/platform.hpp"
 
 namespace fp {
 namespace media {
@@ -49,7 +50,7 @@ std::string joinPath(const std::string& directory, const std::string& leaf) {
   if (directory.empty()) return leaf;
   const char last = directory.back();
   if (last == '/' || last == '\\') return directory + leaf;
-  return directory + "/" + leaf;
+  return directory + platform::separator() + leaf;
 }
 
 /// Directory part of a path ("" when there is no separator), i.e.

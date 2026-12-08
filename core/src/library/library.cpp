@@ -18,6 +18,7 @@
 
 #include "fp/log.hpp"
 #include "fp/paths.hpp"
+#include "fp/platform.hpp"
 #include "fp/schema.hpp"
 
 namespace fp {
@@ -35,7 +36,7 @@ std::string joinPath(const std::string& dir, const std::string& leaf) {
   if (dir.empty()) return leaf;
   const char last = dir.back();
   if (last == '/' || last == '\\') return dir + leaf;
-  return dir + "/" + leaf;
+  return dir + platform::separator() + leaf;
 }
 
 /// sqlite3 creates a database file but not its parent directory

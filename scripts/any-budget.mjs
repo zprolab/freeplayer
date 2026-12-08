@@ -6,9 +6,10 @@
 // boundary needs it, use `unknown` plus a guard instead.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const LIMIT = 0;
-const ROOT = new URL('../web', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../web', import.meta.url));
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

@@ -415,7 +415,11 @@ struct LegacyLibrary {
   ~LegacyLibrary() { fptest::removeDir(dir); }
 
   std::string absolute(const std::string& relative) const {
-    return (fs::path(root) / relative).string();
+    // make_preferred(): the relative part may carry '/', while the Library
+    // API always emits the host separator.
+    fs::path joined = fs::path(root) / relative;
+    joined.make_preferred();
+    return joined.string();
   }
 };
 

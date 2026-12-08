@@ -13,6 +13,7 @@
 #include "fp/core.hpp"
 #include "fp/json.hpp"
 #include "fp/library.hpp"
+#include "fp/platform.hpp"
 #include "test_util.hpp"
 
 namespace {
@@ -36,14 +37,16 @@ struct MediaFixture {
 
   explicit MediaFixture(const std::string& tag) {
     dir = fptest::tempDir(tag);
-    library = dir + "/library";
+    library = fptest::joinNative(dir, "library");
     std::filesystem::create_directories(library);
     fp::Json config = fp::Json::object();
-    config.set("config_db", fp::Json::string(dir + "/freeplayer.db"));
+    config.set("config_db",
+               fp::Json::string(fptest::joinNative(dir, "freeplayer.db")));
     config.set("library_dir", fp::Json::string(library));
-    config.set("platform", fp::Json::string("macos"));
+    config.set("platform", fp::Json::string(
+                                fp::platform::separator() == '\\' ? "windows" : "macos"));
     config.set("app_support", fp::Json::string(dir));
-    config.set("diagnostics_dir", fp::Json::string(dir + "/logs"));
+    config.set("diagnostics_dir", fp::Json::string(fptest::joinNative(dir, "logs")));
     started = fp_core_start(config.dump().c_str()) == 0;
   }
 

@@ -203,13 +203,13 @@ struct ImportFixture {
 
   explicit ImportFixture(const std::string& tag) {
     root = fptest::tempDir(tag);
-    libraryDir = root + "/library";
-    sourceDir = root + "/source";
+    libraryDir = fptest::joinNative(root, "library");
+    sourceDir = fptest::joinNative(root, "source");
     std::error_code ec;
     fs::create_directories(libraryDir, ec);
     fs::create_directories(sourceDir, ec);
     std::string error;
-    FP_CHECK(library.openConfig(root + "/config.db", &error));
+    FP_CHECK(library.openConfig(fptest::joinNative(root, "config.db"), &error));
     FP_CHECK(library.switchTracks(libraryDir, &error));
   }
   ~ImportFixture() {
@@ -220,7 +220,7 @@ struct ImportFixture {
   fp::paths::LibraryPolicy policy() {
     fp::paths::LibraryPolicy value;
     value.libraryRoot = libraryDir;
-    value.style = fp::paths::Style::Posix;
+    value.style = fptest::styleForPath(libraryDir);
     value.canonicalize = &fp::paths::canonicalizePosix;
     fp::Library* handle = &library;
     value.recordedSymlinkTarget = [handle](const std::string& path) {
@@ -231,10 +231,10 @@ struct ImportFixture {
   }
 
   std::string source(const std::string& name) const {
-      return (fs::path(sourceDir) / name).string();
-    }
+    return fptest::joinNative(sourceDir, name);
+  }
   std::string libraryPath(const std::string& relative) const {
-    return (fs::path(libraryDir) / relative).string();
+    return fptest::joinNative(libraryDir, relative);
   }
   std::string writeSource(const std::string& name, const Bytes& bytes) {
     return writeFile(source(name), bytes);
@@ -523,10 +523,10 @@ FP_TEST(import_run_sanitizes_cross_os_directory_names) {
   // D6 round trip: the absolute path -> tracks.db relative form -> absolute
   // path. A surviving backslash would make the stored form gain a path level.
   const std::string stored = fp::paths::toStoredRelative(
-      fixture.libraryDir, backslashTarget, fp::paths::Style::Posix);
+      fixture.libraryDir, backslashTarget, fixture.policy().style);
   FP_CHECK_EQ(stored, std::string("AC_DC/.._evil/Backslash.flac"));
   FP_CHECK_EQ(fp::paths::fromStoredRelative(fixture.libraryDir, stored,
-                                            fp::paths::Style::Posix),
+                                            fixture.policy().style),
               backslashTarget);
   // The library resolves the same track through both spellings, so the row was
   // written with the sanitized absolute path, not the raw tag.

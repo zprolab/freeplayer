@@ -29,15 +29,15 @@ struct TempLibrary {
   explicit TempLibrary(const std::string& tag) {
     dir = fptest::tempDir(tag);
     std::string error;
-    FP_CHECK(library.openConfig(dir + "/config.db", &error));
-    FP_CHECK(library.openTracks(dir + "/tracks.db", &error));
+    FP_CHECK(library.openConfig(fptest::joinNative(dir, "config.db"), &error));
+    FP_CHECK(library.openTracks(fptest::joinNative(dir, "tracks.db"), &error));
   }
   ~TempLibrary() {
     library.closeAll();
     fptest::removeDir(dir);
   }
   std::string path(const std::string& name) const {
-    return (std::filesystem::path(dir) / name).string();
+    return fptest::joinNative(dir, name);
   }
 };
 

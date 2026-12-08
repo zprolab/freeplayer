@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // FreePlayer — generate the Swift bridge-shim constant from the single JS shim.
 //
 // `core/bridge/fp-shim.js` is the one copy of the `window.freeplayer` surface.
@@ -30,6 +29,10 @@ export const SWIFT_PATH = path.join(REPO_ROOT, 'core', 'src', 'platform', 'apple
 const SWIFT_OPEN = '    static let source = #"""\n';
 const SWIFT_CLOSE = '"""#';
 const SWIFT_MARKER = 'static let source = #"""\n';
+
+/** Repository text is LF; a Windows checkout with core.autocrlf may hand back
+ * CRLF. Compare and generate in the LF normal form so `--check` agrees with CI. */
+const normalizeEol = (text) => text.replace(/\r\n/g, '\n');
 
 const HEADER = `// FreePlayer — injected renderer bridge script (host adapter).
 //
@@ -73,22 +76,25 @@ export function renderSwift(source) {
 
 /** The JS text carried by a generated Swift file, or null when unparseable. */
 export function extractSwiftSource(swift) {
-  const start = swift.indexOf(SWIFT_MARKER);
+  const text = normalizeEol(swift);
+  const start = text.indexOf(SWIFT_MARKER);
   if (start < 0) return null;
   const bodyStart = start + SWIFT_MARKER.length;
-  const close = swift.lastIndexOf(SWIFT_CLOSE);
+  const close = text.lastIndexOf(SWIFT_CLOSE);
   if (close < bodyStart) return null;
-  return swift.slice(bodyStart, close);
+  return text.slice(bodyStart, close);
 }
 
 function main(argv) {
   const check = argv.includes('--check');
-  const source = readFileSync(SHIM_PATH, 'utf8');
+  const source = normalizeEol(readFileSync(SHIM_PATH, 'utf8'));
   const expected = renderSwift(source);
   const relative = path.relative(REPO_ROOT, SWIFT_PATH);
 
   if (check) {
-    const current = existsSync(SWIFT_PATH) ? readFileSync(SWIFT_PATH, 'utf8') : null;
+    const current = existsSync(SWIFT_PATH)
+      ? normalizeEol(readFileSync(SWIFT_PATH, 'utf8'))
+      : null;
     if (current !== expected) {
       console.error(`${relative} is stale. Run: node scripts/gen-bridge-shim.mjs`);
       process.exitCode = 1;

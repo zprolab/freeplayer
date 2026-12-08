@@ -4,8 +4,9 @@
 // ratcheted so a slice can only reduce it.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = new URL('..', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BUDGET = JSON.parse(readFileSync(join(ROOT, 'scripts/architecture-budget.json'), 'utf8'));
 const LOWER_LAYERS = ['web/domain', 'web/bridge', 'web/contract'];
 const FORBIDDEN_UPWARD = ['@web/app', '@/app', '@web/shell', '@/shell', '@web/features', '@/features', '@web/ui', '@/ui'];
