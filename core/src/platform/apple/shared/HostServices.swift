@@ -237,6 +237,12 @@ final class HttpBox {
         // credential storage — the request is a read-only metadata fetch.
         configuration.httpCookieAcceptPolicy = .never
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // URLSession's default User-Agent names the app but carries no contact
+        // details; MusicBrainz's API asks for both, so identify the project.
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        configuration.httpAdditionalHeaders = [
+            "User-Agent": "FreePlayer/\(version) (https://github.com/zprolab/freeplayer)",
+        ]
         session = URLSession(configuration: configuration, delegate: redirectBlocker,
                              delegateQueue: nil)
     }

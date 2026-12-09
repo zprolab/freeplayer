@@ -468,8 +468,13 @@ void httpGetWorker(const std::string& url, HttpCompletion* completion) {
     return;
   }
 
+  // MusicBrainz and friends ask callers to identify the application *and* give
+  // them a way to make contact, so the UA carries the project URL.
+  const std::wstring userAgent =
+      L"FreePlayer/" + win::widen(FP_CORE_VERSION) +
+      L" (https://github.com/zprolab/freeplayer)";
   HINTERNET session = WinHttpOpen(
-      (L"FreePlayer/" + win::widen(FP_CORE_VERSION)).c_str(),
+      userAgent.c_str(),
       WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
       WINHTTP_NO_PROXY_BYPASS, 0);
   if (session == nullptr) {
