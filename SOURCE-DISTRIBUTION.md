@@ -25,8 +25,14 @@ lockfile, is the complete source used to build the shipped binary.
 ## Build requirements
 
 - macOS 13 or newer, Apple Silicon (macOS host)
-- Windows 10/11 with Visual Studio 2022/2026 (Desktop development with C++),
-  CMake and Ninja (Windows host; amd64 builds amd64 and cross-builds ARM64)
+- Windows 10/11 with:
+  - LLVM 23.1.6 (clang, lld/lld-link on PATH): the Windows host is built with
+    the upstream clang driver by default. Releases are built with this exact
+    version; `scripts/setup-llvm.ps1` installs it for CI.
+  - Visual Studio 2022/2026 Build Tools with the C++ workload: clang targets the
+    MSVC ABI, so the MSVC CRT, the Windows SDK headers/libraries and `rc.exe`
+    are still required. `-Toolchain msvc` builds with cl.exe instead.
+  - CMake and Ninja (amd64 builds amd64 and cross-builds ARM64)
 - Xcode Command Line Tools (Swift, Clang, CMake, Ninja); XcodeGen for iOS builds
 - Node.js 20 or newer and pnpm 11
 
@@ -46,11 +52,16 @@ pnpm run bundle       # -> build/macos/FreePlayer.app
 ```powershell
 pnpm install --frozen-lockfile
 pnpm build                                   # web bundle -> dist/
-pnpm run build:windows:amd64                 # -> build/windows-amd64/FreePlayer.exe
+pnpm run build:windows:amd64                 # clang: -> build/windows-amd64/FreePlayer.exe
 pwsh scripts/build-windows.ps1 -Arch amd64 -Test -Package
+pwsh scripts/build-windows.ps1 -Arch arm64 -SkipWeb -Package
+pwsh scripts/build-msi.ps1 -Arch both        # needs WiX v5 (dotnet tool)
 ```
 
-The script fetches the SQLite amalgamation and the WebView2 SDK through CMake
+The default toolchain is the upstream clang driver (`clang
+--target=x86_64-pc-windows-msvc` + lld) linked against the MSVC CRT; pass
+`-Toolchain msvc` to build with cl.exe instead. The script fetches the SQLite
+amalgamation and the WebView2 SDK through CMake
 (`-DFP_SQLITE_DIR` / `-DFP_WEBVIEW2_DIR` for fully offline builds),
 runs the portable core tests and the host `--self-test`, and writes
 `build/release/FreePlayer-<version>-win-<arch>-<timestamp>.zip`.
@@ -81,10 +92,11 @@ pnpm build:iphone:device
 - The host links only against OS frameworks and SQLite (public domain). macOS
   and iOS use the system SQLite; the Windows build compiles the public-domain
   SQLite amalgamation (https://sqlite.org) and statically links the Microsoft
-  WebView2 SDK loader (Microsoft.Web.WebView2 NuGet package, subject to
-  Microsoft's terms; the WebView2 Runtime itself is an OS component). No other
-  third-party C/C++ library is vendored, so there is no separate native source
-  archive to obtain.
+  WebView2 SDK loader (Microsoft.Web.WebView2 NuGet package, BSD 3-Clause; its
+  licence and third-party notices are reproduced in
+  `THIRD-PARTY-NOTICES.txt`. The WebView2 Runtime itself is an OS component). No
+  other third-party C/C++ library is vendored, so there is no separate native
+  source archive to obtain.
 - Build-only tooling (Vite, Terser, Lightning CSS, ESLint, Vitest, XcodeGen,
   @resvg/resvg-js) is not part of the shipped program.
 

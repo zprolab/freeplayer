@@ -197,7 +197,7 @@ bash scripts/build-ios.sh --iphone --no-simulator --device XXX --team YYY --ipa 
 FreePlayer 是自由软件，许可证为 **GNU GPL v3 或更高版本（GPL-3.0-or-later）**。
 
 - [LICENSE](LICENSE)：完整许可证文本（GPLv3 官方文本未改动，前面是版权行与 "or later" 声明）。
-- [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)：随应用分发的第三方组件（React/React DOM/Scheduler 的 MIT 文本、引用字体的说明）以及网络数据源（MusicBrainz、Cover Art Archive、LRCLIB、iTunes Search API）的使用边界。
+- [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)：随应用分发的第三方组件——React/React DOM/Scheduler 的 MIT 文本、已安装字体（JetBrains Mono，仅引用不内嵌）的 OFL 说明、Windows 二进制静态链接的 Microsoft WebView2 SDK 的 BSD 3-Clause 文本及其 NOTICE——以及网络数据源（MusicBrainz、Cover Art Archive、LRCLIB、iTunes Search API）的使用边界。
 - [SOURCE-DISTRIBUTION.md](SOURCE-DISTRIBUTION.md)：GPLv3 §6 要求的对应源码位置与构建方法；二进制版本号（`<version>` 或 `<version>-<短 hash>`）对应仓库的 tag/commit，依赖由 `pnpm-lock.yaml` 锁定。
 - 应用内也可查看：Settings → About → License / Third-Party Notices；首次启动向导会展示许可证全文。
 - iOS `.ipa` 是未签名/自行签名的侧载包，**不通过 App Store 分发**（GPLv3 与 App Store 条款不兼容）。
