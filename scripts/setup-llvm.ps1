@@ -33,8 +33,10 @@ if (Test-Path $clang) {
   curl.exe -L --fail --retry 3 -o $archive $url
   if ($LASTEXITCODE -ne 0) { throw "could not download $url" }
 
-  # zstd and tar both ship with the windows runner image.
-  & zstd -d -f -o $tarball $archive
+  # zstd and tar both ship with the windows runner image. The LLVM archive is
+  # compressed with a 1 GiB window, above zstd's 128 MiB default decompression
+  # limit, so raise it explicitly (the runner has enough RAM).
+  & zstd -d --memory=2048MB -f -o $tarball $archive
   if ($LASTEXITCODE -ne 0) { throw "zstd could not decompress $archive" }
   New-Item -ItemType Directory -Force $InstallDir | Out-Null
   & tar -xf $tarball -C $InstallDir --strip-components=1
