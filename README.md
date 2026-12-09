@@ -62,7 +62,7 @@ installer/               Windows MSI（WiX v5）安装包定义，见 `scripts/b
 - core 测试：`cmake -S core -B build/core -DFP_SANITIZERS=ON -DFP_BUILD_MACOS_APP=OFF && cmake --build build/core && ./build/core/fp_tests`（Windows 上 `pnpm run test:windows` 会一并跑 core 单测和宿主 `--self-test`）
 - 无头冒烟：`pnpm run smoke:headless`
 - Web 重写树：`pnpm typecheck:web && pnpm test:web && pnpm build:next`（产物 `dist/`，可配合 `fp_devhost --dist dist` 联调）
-- CI：五个并行 job——Web（lint、类型、两套单测、打包）、Core + 无头冒烟（Linux，clang + libc++，含符号链接 TMPDIR 复跑）、Windows（clang：amd64 core 单测 + 宿主自检，ARM64 交叉编译）、macOS 宿主（只编 Swift/WebKit）、iOS（设备包 + 模拟器单测）。tag 不再跑 CI：Release 自己带 gate job，一次发版只检查一遍。
+- CI：五个并行 job——Web（lint、类型、两套单测、打包）、Core + 无头冒烟（Linux，clang + libc++，含符号链接 TMPDIR 复跑）、Windows（clang：amd64 core 单测 + 宿主自检，ARM64 交叉编译）、macOS 宿主（只编 Swift/WebKit）、iOS（设备包 + 模拟器单测）。Windows runner 会先用 `scripts/setup-llvm.ps1` 装固定版本的 LLVM——镜像自带的 clang 可能比 MSVC STL 要求的老（STL 14.52 要求 Clang ≥ 22）。tag 不再跑 CI：Release 自己带 gate job，一次发版只检查一遍。
 
 ## 功能
 
