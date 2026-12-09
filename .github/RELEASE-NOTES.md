@@ -1,42 +1,32 @@
-# FreePlayer 2.0.0-alpha.5
+# FreePlayer 2.0.0-alpha.6
 
 ## This is an alpha, not a production release
 
-2.0 is the engine rewrite (portable C++ core + thin native hosts). The UI is
-unchanged from alpha.4; alpha.5 ships the Windows host, so the same web bundle
-and the same core now run natively on Windows in addition to macOS and
-iPad/iPhone.
+2.0 is the engine rewrite (portable C++ core + thin native hosts). alpha.6 has
+no user-visible behaviour change: it changes how the Windows binaries are
+built and how a release is produced.
 
 **Back up your library before launching it.** The first run upgrades
 `tracks.db` to schema v2 (library-relative paths). The upgrade is one-way:
-1.x cannot open a v2 database. alpha.3, alpha.4 and alpha.5 share schema v2, so
-upgrading from alpha.4 does not migrate the database again.
+1.x cannot open a v2 database. alpha.3 through alpha.6 share schema v2, so
+upgrading from alpha.5 does not migrate the database again.
 
-## What changed in alpha.5
+## What changed in alpha.6
 
-- **Native Windows host.** Win32 window + WebView2, no Electron and no Node at
-  runtime: the host serves `dist/` and Range-capable library audio from a
-  loopback HTTP server and talks to the page over `window.chrome.webview`.
-  Tray menu (show/hide, playback, quit), close-to-tray, global media keys,
-  native file/folder pickers, run-at-login, the separate EQ window and single
-  instance. The window is frameless with self-drawn caption buttons (drag,
-  double-click maximize, system menu on right-click); dark mode follows the OS.
-- **Windows installers.** Every Windows release ships both architectures, as a
-  portable zip and a per-user MSI: `FreePlayer-<version>-win-{amd64,arm64}.msi`
-  installs to `%LOCALAPPDATA%\Programs\FreePlayer` with a Start-menu shortcut
-  and needs no administrator rights. A newer MSI upgrades in place (one entry
-  in Apps & features); installing an older one is refused. The MSI does not
-  embed the WebView2 Runtime: if it is missing, FreePlayer asks before opening
-  Microsoft's online installer.
-- **Smaller release binaries.** Windows release builds use LTO and compile the
-  SQLite amalgamation with the features the core never calls omitted.
-- **CI.** Platform-neutral core tests now run on Linux (clang + libc++, plus a
-  symlinked-TMPDIR pass that covers macOS `/var`); the Windows runner runs the
-  core tests and the host `--self-test` and cross-compiles ARM64, so a broken
-  Windows build fails CI instead of a release.
-- **Build scripts.** Windows builds work from a checkout whose path contains
-  spaces, and `pnpm build:msi` runs on stock Windows PowerShell instead of
-  requiring PowerShell 7.
+- **Windows binaries are built with clang.** The Windows host now compiles with
+  the same LLVM frontend as macOS, iOS and Linux (`clang
+  --target=...-windows-msvc` plus lld), still against the MSVC CRT and Windows
+  SDK. One compiler frontend for every platform, and the release is smaller:
+  the amd64 executable drops from 1.87 MB to 1.47 MB, the amd64 MSI from
+  1,004 KB to 803 KB, the ARM64 MSI from 958 KB to 807 KB. `-Toolchain msvc`
+  keeps the cl.exe build available.
+- **CI and the release pipeline were rebuilt.** CI is five parallel jobs (web,
+  core + headless smoke, Windows, macOS host, iOS) instead of seven with
+  overlapping setup. A tag no longer runs the whole CI suite and then repeats
+  lint and tests in the release: `release.yml` starts with one gate job, builds
+  the Windows, macOS and iOS artifacts in parallel, and only publishes once
+  every platform has uploaded. Windows CI installs the LLVM release the build is
+  validated against instead of using whatever the runner image carries.
 
 ## Known issues (non-blocking, tracked)
 
