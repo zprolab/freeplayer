@@ -43,6 +43,21 @@ export class QueueStore {
     this.emit();
   }
 
+  /**
+   * Replace the queue and start on `startId` in one step. Seeding the shuffle
+   * order only after `index` points at the opened track pins that track first
+   * in the pass; setting mode and tracks separately rebuilt the order while the
+   * queue had no current track, so a fresh play in shuffle mode re-rolled it and
+   * the track the user picked could come back later in the same pass.
+   */
+  load(tracks: readonly TrackRef[], startId: number, mode: PlayMode): void {
+    this.mode = mode;
+    this.tracks = [...tracks];
+    this.index = this.tracks.findIndex((track) => track.id === startId);
+    this.shuffled = mode === 'shuffle' ? buildShuffleOrder(this.tracks, this.current?.id ?? -1) : [];
+    this.emit();
+  }
+
   select(index: number): TrackRef | null {
     if (index < 0 || index >= this.tracks.length) return null;
     this.index = index;

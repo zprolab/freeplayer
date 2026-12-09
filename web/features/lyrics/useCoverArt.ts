@@ -16,32 +16,31 @@ function coverPathOf(track: unknown): string | null {
 }
 
 export function useCoverArt(track: unknown): string | null {
-  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const coverPath = coverPathOf(track);
+  // Only the last *fetched* cover is state. The URL the screen shows is derived
+  // from the path of the track it is currently rendering, so switching tracks
+  // drops the previous artwork immediately instead of keeping it until the new
+  // fetch resolves (or fails, which used to leave the old cover up for good).
+  const [resolved, setResolved] = useState<{ path: string; url: string } | null>(null);
 
   useEffect(() => {
     let stale = false;
-    const coverPath = coverPathOf(track);
-    if (coverPath) {
-      const cached = getCachedCover(coverPath);
-      if (cached) {
-        setCoverUrl(cached);
-        return;
-      }
-      getBackbone().client.invoke('getCover', coverPath)
-        .then((url) => {
-          if (!stale && typeof url === 'string' && url) {
-            setCachedCover(coverPath, url);
-            setCoverUrl(url);
-          }
-        })
-        // File-read errors must not surface as unhandled rejections; the
-        // stale flag still blocks late resolutions from setting state.
-        .catch(() => null);
-    } else {
-      setCoverUrl(null);
-    }
+    // A cached cover needs no fetch; the derived value below already returns it.
+    if (!coverPath || getCachedCover(coverPath)) return;
+    getBackbone().client.invoke('getCover', coverPath)
+      .then((url) => {
+        if (!stale && typeof url === 'string' && url) {
+          setCachedCover(coverPath, url);
+          setResolved({ path: coverPath, url });
+        }
+      })
+      // File-read errors must not surface as unhandled rejections; the stale
+      // flag still blocks late resolutions from setting state.
+      .catch(() => null);
     return () => { stale = true; };
-  }, [track]);
+  }, [coverPath]);
 
-  return coverUrl;
+  if (!coverPath) return null;
+  if (resolved !== null && resolved.path === coverPath) return resolved.url;
+  return getCachedCover(coverPath);
 }

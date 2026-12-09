@@ -105,9 +105,7 @@ export function usePlayback() {
       const track = state.currentTrack || state.tracks[0];
       if (!track) return;
       const seed = state.tracks.length > 0 ? state.tracks : [track];
-      queueStore.setMode(state.playMode);
-      queueStore.setTracks(seed);
-      queueStore.selectById(track.id);
+      queueStore.load(seed, track.id, state.playMode);
       playTrack(track);
       return;
     }
@@ -166,9 +164,7 @@ export function usePlayback() {
   }, [controller, dispatch]);
 
   const playTrackFromList = useCallback(async (track: Track, trackList: Track[]): Promise<void> => {
-    queueStore.setMode(state.playMode);
-    queueStore.setTracks(trackList);
-    queueStore.selectById(track.id);
+    queueStore.load(trackList, track.id, state.playMode);
 
     await playTrack(track);
   }, [state.playMode, playTrack]);

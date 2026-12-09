@@ -141,12 +141,15 @@ Json Library::getStats(const std::string& metric) {
                      " GROUP BY t.artist ORDER BY " +
                          artistOrder(rank) + " LIMIT 20",
                      {}));
+  // `started_at` is written by SQLite's datetime('now'), i.e. UTC text. Group by
+  // the listener's local day: the renderer labels each bucket with that date, so
+  // UTC buckets would file an evening listen (local time) under the previous day.
   stats.set("dailyStats",
             queryAll(tracks_,
-                     "SELECT date(started_at) AS date,"
+                     "SELECT date(started_at, 'localtime') AS date,"
                      " COALESCE(SUM(duration_seconds), 0) AS total_time,"
                      " COUNT(*) AS plays"
-                     " FROM play_history GROUP BY date(started_at)"
+                     " FROM play_history GROUP BY date(started_at, 'localtime')"
                      " ORDER BY date DESC LIMIT 30",
                      {}));
   return stats;

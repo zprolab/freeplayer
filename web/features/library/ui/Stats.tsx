@@ -147,6 +147,11 @@ const Stats = memo(function Stats({ registry, onOpenPlugins }: StatsProps) {
 
   if (!stats) return null;
 
+  // The chart layout fits 14 bars; dailyStats carries up to 30 days, so show the
+  // newest 14 and label the panel for what it actually renders.
+  const chartDays = stats.dailyStats.slice(0, 14).reverse();
+  const maxDayTime = Math.max(...chartDays.map((day) => day.total_time), 1);
+
   const overview = (
     <>
       {/* Overview cards */}
@@ -274,13 +279,12 @@ const Stats = memo(function Stats({ registry, onOpenPlugins }: StatsProps) {
       </div>
 
       {/* Daily listening chart */}
-      {stats.dailyStats.length > 0 && (
+      {chartDays.length > 0 && (
         <div className="stats-panel stats-panel--full">
-          <h3 className="panel-title">Listening History (30 days)</h3>
+          <h3 className="panel-title">Listening History (last 14 days)</h3>
           <div className="daily-chart">
-            {stats.dailyStats.slice(0, 14).reverse().map((day) => {
-              const maxTime = Math.max(...stats.dailyStats.map(d => d.total_time), 1);
-              const barHeight = (day.total_time / maxTime) * 100;
+            {chartDays.map((day) => {
+              const barHeight = (day.total_time / maxDayTime) * 100;
               return (
                 <div key={day.date} className="chart-bar-group">
                   <div className="chart-bar-wrapper">

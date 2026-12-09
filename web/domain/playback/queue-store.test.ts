@@ -73,4 +73,26 @@ describe('QueueStore', () => {
     queue.setMode('shuffle');
     expect(notified).toBe(3);
   });
+
+  it('load() opens the requested track and pins it first in a shuffle pass', () => {
+    const queue = new QueueStore();
+    queue.load(tracks, 3, 'shuffle');
+    expect(queue.current?.id).toBe(3);
+    expect(queue.snapshot.shuffled[0]?.id).toBe(3);
+    // One pass covers the whole queue exactly once, starting from the opener.
+    const seen = [queue.current?.id];
+    for (let step = 0; step < 2; step += 1) {
+      const move = queue.advance();
+      if (move.kind === 'play') seen.push(move.track.id);
+    }
+    expect(new Set(seen)).toEqual(new Set([1, 2, 3]));
+  });
+
+  it('load() in sequential mode starts on the requested track', () => {
+    const queue = new QueueStore();
+    queue.load(tracks, 1, 'sequential');
+    expect(queue.current?.id).toBe(1);
+    expect(queue.advance()).toMatchObject({ kind: 'play', track: { id: 2 }, index: 1 });
+    expect(queue.snapshot.shuffled).toEqual([]);
+  });
 });
